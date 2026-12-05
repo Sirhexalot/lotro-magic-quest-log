@@ -267,7 +267,7 @@ replaced; anything else is refused.
 ### Where the catalog comes from
 
 The shipped catalog is built from **our own DAT export**, not from Companion
-XML. `tools/build_catalog_from_export.py` reads `quests.json`, `deeds.json`,
+XML. `lotro_dat_exporter.catalogue` reads `quests.json`, `deeds.json`,
 `areas.json`, `locations.json` and `manifest.json` from
 `lotro-data`, the category enums
 (`enums/enum-names.json`, also read from the client) and **the game's own maps**
@@ -278,7 +278,7 @@ as a territory fallback.
 
 The builder first writes the **neutral catalogue** (`catalogue.json`, one detail
 file per language, `edges-<lang>.json`) outside the plugin; the Lua files are
-format-only output of `tools/catalogue_lua.py` from that JSON. The website reads
+format-only output of `lotro_dat_exporter/writers/lua_writer.py` from that JSON. The website reads
 the same catalogue instead of the Lua. Format, hidden-entry reasons, edge
 vocabulary and the acceptance checks are in
 [`docs/catalogue-format.md`](docs/catalogue-format.md).

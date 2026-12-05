@@ -96,16 +96,20 @@ Einträge.
 
 ```sh
 # Builder: DAT-Export → catalogue.json (+ details, edges) und Lua
-MagicQuestLog/.venv/bin/python MagicQuestLog/tools/build_catalog_from_export.py \
-  --export <export> --enums <enum-names.json> --lore <lore> \
-  --moormap <Defaults.lua> --landblocks <landblocks.xml> \
-  --npcs <npcs> --did-positions <positions.jsonl> \
-  --placed-entities <raw.jsonl> --rewards <rewards.json> \
-  --catalogue ~/.cache/llb-catalogue --output plugin/MagicQuestLog/Data
+cd lotro-dat-exporter
+python3 -m lotro_dat_exporter.catalogue \
+  --export ../lotro-data/full-dat-en-de-fr-2026-11-03 \
+  --enums ../lotro-data/enums/enum-names.json --lore <Companion>/app/data/lore \
+  --moormap ../lotro-data/moormap/Defaults.lua --landblocks <Companion>/app/data/lore/landblocks.xml \
+  --npcs ../lotro-data/npcs-2026-11-03 \
+  --did-positions ../lotro-data/did-positions-2026-11-03/positions.jsonl \
+  --placed-entities ../lotro-data/placed-2026-11-03/raw.jsonl \
+  --rewards ../lotro-data/rewards-2026-11-06/rewards.json \
+  --catalogue ~/.cache/llb-catalogue --output ../MagicQuestLog/plugin/MagicQuestLog/Data
 
 # nur der Lua-Writer (aus einem vorhandenen Katalog)
-MagicQuestLog/.venv/bin/python MagicQuestLog/tools/build_lua_from_catalogue.py \
-  --catalogue ~/.cache/llb-catalogue --output plugin/MagicQuestLog/Data
+python3 -m lotro_dat_exporter.writers.lua_writer \
+  --catalogue ~/.cache/llb-catalogue --output ../MagicQuestLog/plugin/MagicQuestLog/Data
 
 # Website
 python3 lotro-log-book/build_daten.py --sprache de --katalog ~/.cache/llb-catalogue

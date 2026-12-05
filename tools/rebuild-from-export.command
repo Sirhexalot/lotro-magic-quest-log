@@ -24,6 +24,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 DATA_ROOT="${MQL_DATA:-$HOME/Developer/Lotro/lotro-data}"
+EXPORTER="${MQL_EXPORTER:-$HOME/Developer/Lotro/lotro-dat-exporter}"
 EXPORT="${1:-${MQL_EXPORT:-}}"
 PLUGIN_DIR="${2:-${MQL_PLUGINS:-}}"
 LANDBLOCKS="${3:-${MQL_LANDBLOCKS:-}}"
@@ -117,9 +118,10 @@ echo "maps:       $LORE (game maps)"
 echo "moormap:    ${MOORMAP:-none} (map numbers for the button only)"
 echo "landblocks: ${LANDBLOCKS:-none}"
 echo "catalogue:  $CATALOGUE"
+echo "exporter:   $EXPORTER (python -m lotro_dat_exporter.catalogue)"
 
 echo "1/4 build the catalog"
-python3 "$HERE/build_catalog_from_export.py" "${ARGS[@]}"
+(cd "$EXPORTER" && python3 -m lotro_dat_exporter.catalogue "${ARGS[@]}")
 
 echo "2/4 check the data"
 "$VENV/bin/python" "$HERE/verify_catalog.py"
