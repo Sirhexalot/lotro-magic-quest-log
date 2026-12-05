@@ -1,0 +1,144 @@
+# Katalogformat: `catalogue.json`
+
+Stand: 05.12.2026. Der neutrale Katalog ist die gemeinsame Bau-Eingabe für
+Plugin und Website. Der Builder entscheidet einmal, was die Daten sagen; die
+beiden Konsumenten formatieren daraus nur noch ihre eigene Datei.
+
+```
+DAT-Export  →  Builder  →  catalogue.json + details + edges
+                             ├─ Lua-Writer  → Quests_/Deeds_/QuestDetails_*.lua
+                             └─ Web-Leser   → web/daten-*.js
+```
+
+## Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `catalogue.json` | Kern: Aufgaben, Taten, Gebietsbaum, Name-Map, Quellen-Hashes, Zähler |
+| `catalogue-details-<lang>.json` | Beschreibung, Schritte, Ziele, Belohnungen je Eintrag (eine Datei je Sprache, **kein** 1.000er-Schnitt) |
+| `edges-<lang>.json` | Projektion der fertigen Felder als Kanten (siehe unten) |
+
+Der 1.000er-Schnitt der Detailblöcke, die kurzen Lua-Schlüssel (`n`, `vl`, `v`)
+und `blk` stehen **nicht** im Katalog: Sie entstehen erst im Lua-Writer, weil
+sie nur dem Client-Format dienen.
+
+## Felder eines Eintrags
+
+Aufgaben (`quests`):
+
+`id`, `name`, `level`, `path` (`key`/`label`), `monster_play`, `step_count`,
+`scaling`, `giver_position`, `next_quest`, `previous_quests`, `repeatable`,
+`daily_reset`, `time_limit`, `fellowship`, `instance`, `lotro_points`,
+`reputation` (`faction_id`/`tier`), `giver`, `requires_quests`, `requires_any`,
+`min_level`, `requires_other`, `session_play`, `mutually_exclusive`.
+
+Taten (`deeds`) haben denselben Kern ohne die aufgaben-spezifischen Felder,
+zusätzlich `replaced_by`.
+
+Details (je Sprache, für Aufgaben und Taten gleich):
+
+`description`, `steps` (`index`, `text`, `goals`: `text`, `condition`, `count`),
+`targets` (`map_id`, `moormap`, `latitude`, `longitude`, `step`),
+`rewards` (`kind`, `name`, `quality`, `level`, `count`, `bound`, `item_id`),
+`hunting_hints`, `quest_hints`.
+
+Positionen behalten ihre Schlüsselreihenfolge aus den Spieldaten; Jagdhinweise
+tragen zusätzlich `did`, `territory`, `species`, `source`.
+
+## Versteckte Einträge
+
+Test- und Entwicklerinhalte werden **nicht** vom Builder gelöscht. Sie stehen im
+Katalog mit `"hidden": true` und `"hidden_reason"`:
+
+| Grund | Regel |
+|---|---|
+| `filtered` | `overrides.json` → `hidden_ids` oder Kategorie `Test`/`Level Up` |
+| `placeholder` | Titel enthält `DNT` oder `HIDING CONTENT` |
+| `zone` | Gebiet in `HIDDEN_ZONES` oder Gebietsname in `HIDDEN_AREA_WORDS` |
+
+Lua-Writer und Web-Leser filtern genau diese Einträge. Die Daten sind damit
+vollständig, und „warum fehlt Eintrag X“ hat eine Antwort in den Daten statt nur
+in einer Filterregel. Die Zähler im Manifest zählen wie bisher nur sichtbare
+Einträge.
+
+## Gebietsbaum
+
+`area_tree` enthält die benutzten Pfadknoten mit stabilen Schlüsseln
+(`region:Eriador`, `zone:The Shire`, `area:The Shire:Bree`), Namen in DE/EN/FR
+und dem Elternknoten. `area_names` bildet den englischen Gebietsnamen auf die
+drei Sprachen ab (dieselbe Zuordnung, die die Website vorher aus `areas.json`
+gelesen hat).
+
+## Kanten
+
+`edges-<lang>.json` ist eine reine Projektion, keine zweite Wahrheit: dieselben
+Felder, eine Richtung, `source` nennt das Herkunftsfeld. Vokabular (geschlossen):
+
+`prerequisite · reward · ingredient · sold_by · member_of · located_in ·
+detects · grants · result · dropped_in · bartered_for · part_of · same_as ·
+requires_class · requires_level`
+
+Der Aufgaben-/Taten-Builder erzeugt derzeit:
+
+| `kind` | von | nach | `source` | Attribute |
+|---|---|---|---|---|
+| `prerequisite` | Aufgabe | Aufgabe | `v` / `vo` | `operator`: `and` / `or` |
+| `reward` | Aufgabe, Tat | Gegenstand | `rw` | `quantity`, `selectable` |
+| `located_in` | Aufgabe, Tat | Gebiet | `p` | `level`: `region`/`zone`/`area` |
+
+`ingredient`, `sold_by`, `detects` und die Gegenstands-Kanten kommen mit den
+Gegenstands-, Rezept- und Händler-Generatoren; das Vokabular steht schon jetzt
+fest, damit später keine Kante bricht. Eine Kante je (`from`, `to`, `kind`);
+wiederholte Belohnungen summieren `quantity`. Kanten entstehen nur für sichtbare
+Einträge.
+
+## Befehle
+
+```sh
+# Builder: DAT-Export → catalogue.json (+ details, edges) und Lua
+MagicQuestLog/.venv/bin/python MagicQuestLog/tools/build_catalog_from_export.py \
+  --export <export> --enums <enum-names.json> --lore <lore> \
+  --moormap <Defaults.lua> --landblocks <landblocks.xml> \
+  --npcs <npcs> --did-positions <positions.jsonl> \
+  --placed-entities <raw.jsonl> --rewards <rewards.json> \
+  --catalogue ~/.cache/llb-catalogue --output plugin/MagicQuestLog/Data
+
+# nur der Lua-Writer (aus einem vorhandenen Katalog)
+MagicQuestLog/.venv/bin/python MagicQuestLog/tools/build_lua_from_catalogue.py \
+  --catalogue ~/.cache/llb-catalogue --output plugin/MagicQuestLog/Data
+
+# Website
+python3 lotro-log-book/build_daten.py --sprache de --katalog ~/.cache/llb-catalogue
+
+# Feldvergleich zweier Builds
+MagicQuestLog/.venv/bin/python MagicQuestLog/tools/compare_catalogue.py \
+  --catalogue <alt> <neu>
+MagicQuestLog/.venv/bin/python MagicQuestLog/tools/compare_catalogue.py \
+  --lua <alt> <neu>
+```
+
+Ein bequemer Komplettlauf ist `tools/rebuild-from-export.command`; er schreibt
+Lua, Katalog und führt `verify_catalog.py` und `test_plugin.py` aus.
+
+## Abnahme (05.12.2026)
+
+- `Quests_*.lua`, `Deeds_*.lua`, `QuestDetails_*.lua` und `manifest.json`
+  byte-identisch zum eingefrorenen Stand (Referenz:
+  `~/.cache/llb-catalogue-reference`, gebaut aus `full-dat-en-de-fr-2026-11-03`
+  und `rewards-2026-11-06`).
+- `web/daten-<lang>.js` und `web/daten-taten-<lang>.js` für DE/EN/FR identisch
+  zur alten Lua-Pipeline (6 von 6 Dateien).
+- Feldvergleich über `compare_catalogue.py`: keine Unterschiede.
+
+## Offene Punkte
+
+- **Paket statt `sys.path`:** `lotro-dat-exporter` soll ein Python-Paket werden;
+  Website und Plugin importieren dann. Der Builder liegt bis dahin im
+  Plugin-Repo.
+- **`rewards-stats-*`:** Der Zusatzexport enthält Statistikfelder, vier weitere
+  Rahmen und vier andere deutsche Gegenstandsnamen. Der Katalog nutzt bewusst
+  den Basisexport; eine Übernahme ist eine eigene Datenentscheidung, keine
+  Formatfrage.
+- **Volle Abdeckung:** Gegenstände, Rezepte, Händler, Sets, Instanzen usw.
+  folgen nach Beziehungsdichte; Kantenvokabular und `docs/sources.md` wachsen
+  dort weiter.

@@ -10,9 +10,9 @@
 #
 # Usage:  rebuild-from-export.command [EXPORT_DIR] [PLUGIN_DIR] [LANDBLOCKS_XML]
 #
-# EXPORT_DIR     output of Companion-Test/source-exporter (quests.json, deeds.json,
+# EXPORT_DIR     output of lotro-dat-exporter (quests.json, deeds.json,
 #                areas.json, locations.json, manifest.json). Default: the newest
-#                full-dat-* folder below ../../Companion-Test/source-exporter.
+#                full-dat-* folder below ~/Developer/Lotro/lotro-data (MQL_DATA).
 # PLUGIN_DIR     the game's Plugins folder, where the plugin is installed afterwards.
 # LANDBLOCKS_XML Companion's app/data/lore/landblocks.xml. Default: looked up in the
 #                usual Companion install locations.
@@ -23,18 +23,18 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-WORKSPACE="$(cd "$ROOT/.." && pwd)"
+DATA_ROOT="${MQL_DATA:-$HOME/Developer/Lotro/lotro-data}"
 EXPORT="${1:-${MQL_EXPORT:-}}"
 PLUGIN_DIR="${2:-${MQL_PLUGINS:-}}"
 LANDBLOCKS="${3:-${MQL_LANDBLOCKS:-}}"
-ENUMS="$WORKSPACE/Companion-Test/source-exporter/enums/enum-names.json"
+ENUMS="$DATA_ROOT/enums/enum-names.json"
 VENV="$ROOT/.venv"
 
 if [ -z "$EXPORT" ]; then
-	EXPORT="$(ls -d "$WORKSPACE"/Companion-Test/source-exporter/full-dat-* 2>/dev/null | sort | tail -1 || true)"
+	EXPORT="$(ls -d "$DATA_ROOT"/full-dat-* 2>/dev/null | sort | tail -1 || true)"
 fi
 if [ -z "$EXPORT" ]; then
-	echo "ERROR: no export folder given and none found under Companion-Test/source-exporter." >&2
+	echo "ERROR: no export folder given and none found under $DATA_ROOT." >&2
 	echo "Usage: $0 <EXPORT_DIR> [PLUGIN_DIR] [LANDBLOCKS_XML]" >&2
 	exit 1
 fi
@@ -50,6 +50,8 @@ fi
 MOORMAP=""
 if [ -n "$PLUGIN_DIR" ] && [ -f "$PLUGIN_DIR/GaranStuff/MoorMap/Defaults.lua" ]; then
 	MOORMAP="$PLUGIN_DIR/GaranStuff/MoorMap/Defaults.lua"
+elif [ -f "$DATA_ROOT/moormap/Defaults.lua" ]; then
+	MOORMAP="$DATA_ROOT/moormap/Defaults.lua"
 else
 	echo "NOTE: MoorMap not found. Positions stay, but the MoorMap button has no map numbers." >&2
 fi
@@ -98,15 +100,23 @@ DIDGEO="${MQL_DIDGEO:-$(dirname "$EXPORT")/did-positions-2026-11-03/positions.js
 [ -f "$DIDGEO" ] && ARGS+=(--did-positions "$DIDGEO")
 PLACED="${MQL_PLACED:-$(dirname "$EXPORT")/placed-2026-11-03/raw.jsonl}"
 [ -f "$PLACED" ] && ARGS+=(--placed-entities "$PLACED")
-# Belohnungen: der zuletzt erzeugte Belohnungsexport neben dem Hauptexport.
-REWARDS="${MQL_REWARDS:-$(ls -d "$(dirname "$EXPORT")"/rewards-*/rewards.json 2>/dev/null | sort | tail -1 || true)}"
+# Belohnungen: der Belohnungsexport neben dem Hauptexport. Der Zusatzexport
+# `rewards-stats-*` bringt Statistikfelder und vier zusätzliche Rahmen mit und
+# ändert vier deutsche Gegenstandsnamen; der Katalog nimmt bewusst den Basisexport,
+# damit ein Rebuild byte-gleich bleibt. Mit MQL_REWARDS ist alles übersteuerbar.
+REWARDS="${MQL_REWARDS:-$(ls -d "$(dirname "$EXPORT")"/rewards-*/rewards.json 2>/dev/null | grep -v '/rewards-stats-' | sort | tail -1 || true)}"
 [ -n "$REWARDS" ] && [ -f "$REWARDS" ] && ARGS+=(--rewards "$REWARDS")
+# Der neutrale Katalog (catalogue.json + details + edges) liegt außerhalb des
+# Plugins: er ist Bau-Eingabe für Lua und Website, nicht Teil des Client-Pakets.
+CATALOGUE="${MQL_CATALOGUE:-$HOME/.cache/llb-catalogue}"
+ARGS+=(--catalogue "$CATALOGUE")
 
 echo "source:     $EXPORT"
 echo "enums:      $ENUMS"
 echo "maps:       $LORE (game maps)"
 echo "moormap:    ${MOORMAP:-none} (map numbers for the button only)"
 echo "landblocks: ${LANDBLOCKS:-none}"
+echo "catalogue:  $CATALOGUE"
 
 echo "1/4 build the catalog"
 python3 "$HERE/build_catalog_from_export.py" "${ARGS[@]}"

@@ -1,7 +1,7 @@
 # Magic Quest Log
 
-Aktiver lokaler Projektordner: `/Users/adrian/Developer/MagicQuestLog`.
-Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLog` bleibt vorerst als Sicherung bestehen und wird nicht parallel weiterbearbeitet.
+Aktiver lokaler Projektordner: `/Users/adrian/Developer/Lotro/MagicQuestLog`.
+Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLog` ist ab 05.12.2026 nur noch Archiv und wird nicht weiterbearbeitet. Die DAT-Exporte liegen lokal unter `/Users/adrian/Developer/Lotro/lotro-data`; iCloud bleibt unangetastet.
 
 ## Umfang und Schutz persönlicher Daten
 
@@ -21,4 +21,6 @@ Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLo
 
 ## Quellen und Bau
 
-README und `packaging/publish-notes.md` vor Build oder Veröffentlichung lesen. Externe Exportdaten und Companion-Lore liegen weiterhin außerhalb dieses Repositories; relative Pfade zum früheren Elternordner müssen beim Bauen explizit ersetzt werden. Ein Spieltest darf nicht aus einem Stub-Test abgeleitet werden.
+README und `packaging/publish-notes.md` vor Build oder Veröffentlichung lesen. Die DAT-Exporte liegen unter `/Users/adrian/Developer/Lotro/lotro-data` (`MQL_DATA` überschreibt den Ort); iCloud ist nur Archiv. Companion-Lore liegt weiterhin unter `~/Applications/LOTRO-Companion-Test`. Ein Spieltest darf nicht aus einem Stub-Test abgeleitet werden.
+
+Der Katalog entsteht in zwei Schritten: `tools/build_catalog_from_export.py` schreibt zuerst den neutralen Katalog (`~/.cache/llb-catalogue`: `catalogue.json`, `catalogue-details-<lang>.json`, `edges-<lang>.json`) und daraus über `tools/catalogue_lua.py` die Lua-Dateien. Test- und Entwicklerinhalte stehen dort mit `hidden: true`; erst der Lua-Writer filtert sie. Format und Abnahme: `docs/catalogue-format.md`.

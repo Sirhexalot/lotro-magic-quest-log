@@ -14,7 +14,7 @@ from lupa.lua51 import LuaRuntime
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_maps  # noqa: E402
 
-MOORMAP = Path('/Users/adrian/Documents/The Lord of the Rings Online/Plugins/GaranStuff/MoorMap/Defaults.lua')
+MOORMAP = Path.home() / 'Developer/Lotro/lotro-data/moormap/Defaults.lua'
 
 
 def norm(name):

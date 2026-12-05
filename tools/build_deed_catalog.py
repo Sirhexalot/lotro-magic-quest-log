@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,14 +22,20 @@ sys.path.insert(0, str(HIER))
 from build_catalog_from_export import build  # noqa: E402
 
 HAUS = Path.home()
-EXPORT = (HAUS / 'Documents/07_Hobbys/Lotro/Companion-Test/source-exporter'
-          / 'full-dat-en-de-fr-2026-11-03')
+# The DAT export lives next to the repositories now; iCloud stays the archive.
+# MQL_DATA points at a different copy (e.g. a fresh export) without editing code.
+DATA = Path(os.environ.get('MQL_DATA', HAUS / 'Developer/Lotro/lotro-data'))
+EXPORT = DATA / 'full-dat-en-de-fr-2026-11-03'
 LORE = HAUS / 'Applications/LOTRO-Companion-Test/LotRO Companion/app/data/lore'
-MOORMAP = HAUS / 'Documents/The Lord of the Rings Online/Plugins/GaranStuff/MoorMap/Defaults.lua'
+MOORMAP = DATA / 'moormap/Defaults.lua'
 
 
 def neueste_rewards(export: Path) -> Path | None:
-    kandidaten = sorted(export.parent.glob('rewards-*/rewards.json'))
+    # The base export is the catalog's reference. `rewards-stats-*` adds stat
+    # fields, four extra frames and four other German item names; taking it
+    # silently would change the catalogue against the frozen reference.
+    kandidaten = sorted(path for path in export.parent.glob('rewards-*/rewards.json')
+                        if 'rewards-stats-' not in str(path))
     return kandidaten[-1] if kandidaten else None
 
 
@@ -70,9 +77,10 @@ def main() -> int:
         placed if placed.is_file() else None,
         rewards if rewards and rewards.is_file() else None,
         only='deeds',
+        catalogue_dir=args.output,
+        write_lua_files=False,
     )
-    written = sorted(p.name for p in args.output.glob('Deeds_*.lua'))
-    print('deeds: %s' % ', '.join(written))
+    print('catalogue: %s' % (args.output / 'catalogue.json'))
     for locale, data in report['locales'].items():
         print('  %s: %d deeds' % (locale, data['counts']['deeds']))
     return 0

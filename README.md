@@ -269,12 +269,19 @@ replaced; anything else is refused.
 The shipped catalog is built from **our own DAT export**, not from Companion
 XML. `tools/build_catalog_from_export.py` reads `quests.json`, `deeds.json`,
 `areas.json`, `locations.json` and `manifest.json` from
-`Companion-Test/source-exporter`, the category enums
+`lotro-data`, the category enums
 (`enums/enum-names.json`, also read from the client) and **the game's own maps**
 from LOTRO Companion's lore data (`parchmentMaps.xml`, `maps/maps/maps.xml`,
 `maps/links.xml`; used with Damien's permission). No Companion application is
 involved; the import is plain Python. `app/data/lore/landblocks.xml` is used only
 as a territory fallback.
+
+The builder first writes the **neutral catalogue** (`catalogue.json`, one detail
+file per language, `edges-<lang>.json`) outside the plugin; the Lua files are
+format-only output of `tools/catalogue_lua.py` from that JSON. The website reads
+the same catalogue instead of the Lua. Format, hidden-entry reasons, edge
+vocabulary and the acceptance checks are in
+[`docs/catalogue-format.md`](docs/catalogue-format.md).
 
 **Which map a position is on** comes from the game data (`tools/game_maps.py`):
 the parchment maps give the list, each map's region and its parent map; maps.xml
@@ -297,12 +304,12 @@ MagicQuestLog/tools/rebuild-from-export.command \
 
 Arguments can also come from `MQL_EXPORT`, `MQL_PLUGINS` and `MQL_LANDBLOCKS`.
 Without the first argument the newest `full-dat-*` folder below
-`Companion-Test/source-exporter` is used; without the third, `landblocks.xml` is
-looked up in the usual Companion install locations. The script builds, runs
-`verify_catalog.py` and `test_plugin.py`, prints the counts from `manifest.json`
-and installs into `PLUGIN_DIR`.
+`~/Developer/Lotro/lotro-data` (`MQL_DATA`) is used; without the third,
+`landblocks.xml` is looked up in the usual Companion install locations. The
+script builds, runs `verify_catalog.py` and `test_plugin.py`, prints the counts
+from `manifest.json` and installs into `PLUGIN_DIR`.
 
-Result: 15,209 quests and 5,534 deeds per language, identical ids and identical
+Result: 15,118 quests and 5,528 deeds per language, identical ids and identical
 tree structure in all three languages (verified). 483 test/developer entries are
 hidden. 11,583 quests get a zone (formerly 9,963) and 8,403 have a verified map
 position (formerly 10,051).
@@ -401,16 +408,16 @@ is taken over once.
 
 ## Where the catalog data comes from
 
-The shipped catalog is built from **our own DAT export**. `Companion-Test/source-exporter`
+The shipped catalog is built from **our own DAT export**. `lotro-dat-exporter`
 reads the client's data files directly and writes JSON; see its README for the
 exporter and its licence questions. The importer needs no Companion application.
 
 | Source | Provides |
 |---|---|
-| `Companion-Test/source-exporter/full-dat-*/` | `quests.json`, `deeds.json`, `areas.json`, `locations.json`, `manifest.json` |
-| `Companion-Test/source-exporter/enums/enum-names.json` | the category enums (also read from the client) |
+| `~/Developer/Lotro/lotro-data/full-dat-*/` | `quests.json`, `deeds.json`, `areas.json`, `locations.json`, `manifest.json` |
+| `~/Developer/Lotro/lotro-data/enums/enum-names.json` | the category enums (also read from the client) |
 | LOTRO Companion → `app/data/lore/parchmentMaps.xml`, `maps/maps/maps.xml`, `maps/links.xml` | the game's maps: list, region, parent, bounds |
-| `GaranStuff/MoorMap/Defaults.lua` | only MoorMap's map numbers, for the "Show in MoorMap" button |
+| `~/Developer/Lotro/lotro-data/moormap/Defaults.lua` | only MoorMap's map numbers, for the "Show in MoorMap" button |
 | `LOTRO Companion` → `app/data/lore/landblocks.xml` | optional territory fallback |
 
 The old XML path (`build_catalog.py`, `rebuild.command`), which read Companion's
