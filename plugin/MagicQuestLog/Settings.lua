@@ -7,7 +7,13 @@ local S = {};
 MagicQuestLog.Settings = S;
 
 local KEY = "MagicQuestLogSettings";
-local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false, filter = "all" };
+local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false, filter = "all",
+	questFilters = {
+		groupNone = true, groupSmall = true, groupFellowship = true,
+		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
+		typeSkirmish = true, typeFestival = true, typeEpic = true, typeOther = true,
+		typeCraft = true, typeClass = true, typeRace = true,
+	} };
 
 -- Positions are stored as text, never as numbers. The client writes numbers with
 -- the locale's decimal separator ("239,000000" on a German client), which is not
@@ -16,7 +22,7 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- Placement, the switches, the list filter and whether objectives are shown (off by
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
-	"showObjectives", "filter" };
+	"showObjectives", "filter", "questFilters" };
 local FILTERS = { all = true, open = true, done = true, available = true };
 
 function S.Load()
@@ -29,10 +35,26 @@ function S.Load()
 	-- entries; copying everything turned them into part of the settings, and every
 	-- later save wrote them again.
 	local settings = {};
-	for key, value in pairs(DEFAULTS) do settings[key] = value; end
+	for key, value in pairs(DEFAULTS) do
+		if key == "questFilters" then
+			settings[key] = {};
+			for filter, enabled in pairs(value) do settings[key][filter] = enabled; end
+		else
+			settings[key] = value;
+		end
+	end
 	if stored ~= nil then
 		for _, name in ipairs(KNOWN) do
-			if stored[name] ~= nil then settings[name] = stored[name]; end
+			if name == "questFilters" and type(stored[name]) == "table" then
+				for filter in pairs(settings.questFilters) do
+					if stored[name][filter] ~= nil then
+						settings.questFilters[filter] = stored[name][filter] == true
+							or stored[name][filter] == "true";
+					end
+				end
+			elseif stored[name] ~= nil then
+				settings[name] = stored[name];
+			end
 		end
 	end
 	for _, name in ipairs(PLACEMENTS) do

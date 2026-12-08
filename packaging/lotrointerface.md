@@ -9,7 +9,7 @@ Author-only notes live in [publish-notes.md](publish-notes.md). The formatted te
 |---|---|
 | Category | LotRO Stand-Alone Plugins → Other |
 | Name | **Magic Quest Log** (must match the `.plugin` file exactly) |
-| Version | 0.2.0 |
+| Version | 0.6.0 |
 | File | `dist/MagicQuestLog-<version>.zip` |
 | Author | Adrian |
 | Homepage | https://github.com/Sirhexalot/lotro-magic-quest-log |

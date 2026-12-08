@@ -191,6 +191,7 @@ function MagicQuestLog.Load(plugin)
 	MagicQuestLog.ShowCharacter(context.name);
 	MagicQuestLog.tracker = MagicQuestLog.Live.New({
 		index = MagicQuestLog.Live.Index(quests, deeds),
+		deedIndex = MagicQuestLog.Live.DeedIndex(deeds),
 		completed = live.completed,
 		unresolved = live.unresolved,
 		onChange = function(id)

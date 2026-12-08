@@ -1,6 +1,6 @@
 # Katalogformat: `catalogue.json`
 
-Stand: 05.12.2026. Der neutrale Katalog ist die gemeinsame Bau-Eingabe für
+Stand: 08.12.2026. Der neutrale Katalog ist die gemeinsame Bau-Eingabe für
 Plugin und Website. Der Builder entscheidet einmal, was die Daten sagen; die
 beiden Konsumenten formatieren daraus nur noch ihre eigene Datei.
 
@@ -97,22 +97,26 @@ Einträge.
 ```sh
 # Builder: DAT-Export → catalogue.json (+ details, edges) und Lua
 cd lotro-dat-exporter
-python3 -m lotro_dat_exporter.catalogue \
+python3 -m llb.catalogue --no-lua \
   --export ../lotro-data/full-dat-en-de-fr-2026-11-03 \
-  --enums ../lotro-data/enums/enum-names.json --lore <Companion>/app/data/lore \
-  --moormap ../lotro-data/moormap/Defaults.lua --landblocks <Companion>/app/data/lore/landblocks.xml \
+  --enums ../lotro-data/enums/enum-names.json \
+  --moormap ../lotro-data/moormap/Defaults.lua --landblocks ../lotro-data/landblock-areas.json \
+  --map-definitions ../lotro-data/map-definitions.json \
   --npcs ../lotro-data/npcs-2026-11-03 \
   --did-positions ../lotro-data/did-positions-2026-11-03/positions.jsonl \
   --placed-entities ../lotro-data/placed-2026-11-03/raw.jsonl \
-  --rewards ../lotro-data/rewards-2026-11-06/rewards.json \
-  --catalogue ~/.cache/llb-catalogue --output ../MagicQuestLog/plugin/MagicQuestLog/Data
+  --rewards ../lotro-data/rewards-2026-12-07/rewards.json \
+  --catalogue ~/.cache/llb-catalogue
 
 # nur der Lua-Writer (aus einem vorhandenen Katalog)
-python3 -m lotro_dat_exporter.writers.lua_writer \
-  --catalogue ~/.cache/llb-catalogue --output ../MagicQuestLog/plugin/MagicQuestLog/Data
+(cd ../lotro-dat-exporter && python3 -m llb.writers.lua_writer \
+  --catalogue ~/.cache/llb-catalogue --output ../MagicQuestLog/plugin/MagicQuestLog/Data)
+
+# Plugin aus dem veröffentlichten Katalog bauen, prüfen und installieren
+MagicQuestLog/tools/rebuild-from-catalogue.command
 
 # Website
-python3 lotro-log-book/build_daten.py --sprache de --katalog ~/.cache/llb-catalogue
+cd ../lotro-log-book && python3 build_daten.py --sprache de --katalog ~/.cache/llb-catalogue
 
 # Feldvergleich zweier Builds
 MagicQuestLog/.venv/bin/python MagicQuestLog/tools/compare_catalogue.py \
@@ -121,8 +125,10 @@ MagicQuestLog/.venv/bin/python MagicQuestLog/tools/compare_catalogue.py \
   --lua <alt> <neu>
 ```
 
-Ein bequemer Komplettlauf ist `tools/rebuild-from-export.command`; er schreibt
-Lua, Katalog und führt `verify_catalog.py` und `test_plugin.py` aus.
+Ein bequemer Komplettlauf für das Plugin ist `tools/rebuild-from-catalogue.command`:
+Er holt die neue Katalogdatei samt Prüfsummen, schreibt die Lua-Dateien und führt
+`verify_catalog.py` und `test_plugin.py` aus. Der Website-Bau liest denselben
+Katalog aus `~/.cache/llb-catalogue`.
 
 ## Abnahme (05.12.2026)
 

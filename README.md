@@ -40,7 +40,8 @@ Its **Progress** page also brings your older progress into the plugin (see below
   each other out only one can be taken. Both are marked in the tree ("session
   play", "not possible") and stay out of the numbers. The details say why.
 - **Progress** from two sources: what LOTRO Companion knew, brought in through
-  the map site, and the quest chat channel for what you finish while playing. The
+  the map site, and the chat for what you finish while playing — quests from the
+  quest channel, deeds from the advancement channel. The
   tree and the headline then show "finished / total" (e.g. `(163/276)`) and the
   details a green check. Without an import the totals are labelled as partial
   ("finished (known)"), because a live session cannot know older history — never
@@ -120,16 +121,30 @@ The same progress on the web map, with a character switch in the menu:
 
 ## Watching your progress
 
-The client announces completions in the quest channel as a header line plus the
-name (`Completed:`, `Abgeschlossen:`, `Terminé :`). The plugin listens there, so a
-quest you finish shows up immediately — no export, no restart.
+The client announces a finished quest in the quest channel as a header line plus
+the name (`Completed:`, `Abgeschlossen:`, `Terminé :`). Deeds arrive the same way
+on some clients; on others a finished deed is one line in the client's own
+wording, in the **advancement channel** (also accepted on the standard channel):
+
+| Client | Line |
+|---|---|
+| English | `You have completed the deed <name>` |
+| German | `Ihr habt die Tat <name> vollbracht.` |
+| French | `Vous avez accompli la prouesse <name>.` |
+
+The plugin listens on all three, so a quest or deed you finish shows up
+immediately — no companion export, no restart.
 
 What that means in practice:
 
 - Ids seen live are stored **per character** in the client's own plugin data
   (`MagicQuestLog_Live_<name>`). A live session never overwrites an import and an
   import never overwrites a live session; both are merged for display.
-- Deeds use the same header, so one handler covers quests and deeds.
+- The **name** in a deed line is searched in the deed catalog only, so a quest
+  that shares the name is never marked from it. A line that only reports progress
+  marks nothing, and a deed the catalog replaced is not looked up under its old
+  id. The quest channel's plain completed header marks whichever catalog holds
+  the name exactly once.
 - The message carries a **name, not an id**. 639 quest names and 237 deed names in
   the German catalog belong to more than one entry (race and class variants,
   repeatable lines). A shared name is **never** assigned to a guess: nothing is
@@ -233,13 +248,11 @@ list sections read "Band II > Buch 9: …", ordered by volume and then by book o
 chapter — roman and arabic numerals alike, Prolog first, Zwischenspiel after the
 books, Epilog last. Chapters sort numerically ("Kapitel 2.2" before "Kapitel 10").
 
-The examples assume `LORE_DIR` is a directory with extracted game data
-(`quests.xml`, `deeds.xml`, `geoAreas.xml`, `labels/<language>/…`) and
-`PLUGIN_DIR` is the game's `Plugins` folder.
+The examples assume `PLUGIN_DIR` is the game's `Plugins` folder.
 
 ```sh
-# the shipped path: build from our own DAT export, check it, install it
-MagicQuestLog/tools/rebuild-from-export.command "<EXPORT_DIR>" "<PLUGIN_DIR>"
+# the shipped path: take the published catalogue, check it, install it
+MagicQuestLog/tools/rebuild-from-catalogue.command "<BUILD>" "<PLUGIN_DIR>"
 
 # re-render the icons from the Lucide SVGs (read-only)
 python3 MagicQuestLog/tools/build_icons.py
@@ -248,8 +261,9 @@ python3 MagicQuestLog/tools/build_icons.py
 python3 MagicQuestLog/tools/make_release.py
 ```
 
-Both checks need a Python environment with `lupa` (Lua 5.1); either rebuild
-script creates it under `.venv/` on first use:
+Without a build name the newest published build is taken; a build directory
+path is accepted as well. The two checks need a Python environment with `lupa`
+(Lua 5.1); the rebuild script creates it under `.venv/` on first use:
 
 ```sh
 .venv/bin/python MagicQuestLog/tools/verify_catalog.py   # data: ids, structure, counts
@@ -266,53 +280,44 @@ replaced; anything else is refused.
 
 ### Where the catalog comes from
 
-The shipped catalog is built from **our own DAT export**, not from Companion
-XML. `lotro_dat_exporter.catalogue` reads `quests.json`, `deeds.json`,
-`areas.json`, `locations.json` and `manifest.json` from
-`lotro-data`, the category enums
-(`enums/enum-names.json`, also read from the client) and **the game's own maps**
-from LOTRO Companion's lore data (`parchmentMaps.xml`, `maps/maps/maps.xml`,
-`maps/links.xml`; used with Damien's permission). No Companion application is
-involved; the import is plain Python. `app/data/lore/landblocks.xml` is used only
-as a territory fallback.
+The shipped catalog is the **published neutral catalogue** the website uses, from
+[Sirhexalot/lotro-data-catalogue](https://github.com/Sirhexalot/lotro-data-catalogue).
+`lotro-dat-exporter` builds it from the client's own DAT files: quests, deeds,
+areas, positions, givers, rewards and the map each position lies on are already
+resolved there. Nothing reads a raw DAT export, a LOTRO Companion application or
+its lore folder to make a release.
 
-The builder first writes the **neutral catalogue** (`catalogue.json`, one detail
-file per language, `edges-<lang>.json`) outside the plugin; the Lua files are
-format-only output of `lotro_dat_exporter/writers/lua_writer.py` from that JSON. The website reads
-the same catalogue instead of the Lua. Format, hidden-entry reasons, edge
-vocabulary and the acceptance checks are in
+A build is pinned by its name and by the size and SHA-256 of every file, so a
+changed download is refused instead of shipped. `tools/rebuild-from-catalogue.command`
+takes the `quests` group (`catalogue.json` plus the detail file per language),
+checks it against the build manifest, unpacks it into `~/.cache/llb-plugin/`
+and writes the Lua files with `llb/writers/lua_writer.py` from
+`lotro-dat-exporter`. The Lua is only the client's file format: the neutral
+catalogue stays the one source for plugin and website. Format, hidden-entry
+reasons and acceptance checks are in
 [`docs/catalogue-format.md`](docs/catalogue-format.md).
 
-**Which map a position is on** comes from the game data (`tools/game_maps.py`):
-the parchment maps give the list, each map's region and its parent map; maps.xml
-gives the bounds. A position goes to the deepest map of its region whose bounds
-hold it, and between neighbours at the same depth to the one on which it lies
-nearer the middle. The overview maps (Eriador, Rhovanion …) have only their image
-size as bounds; for Eriador the bounds are fitted from the pixel spots of its links
-to its places, the others show no dots. Checked against the area the game files
-each quest under: 82.6 % agree, the former MoorMap-based attribution 75.5 %.
-
-**MoorMap is used for one thing only**: its map numbers, so the "Show in MoorMap"
-button opens the right map. `Defaults.lua` is read to translate a game map into
-MoorMap's number through the shared image id (the next larger game map when MoorMap
-lacks one). No bounds, regions or parents are taken from MoorMap.
+The catalogue carries what the window needs from the map data: each entry's map
+id, its MoorMap number and its coordinates. **MoorMap is used for one thing
+only**: its map numbers, so the "Show in MoorMap" button opens the right map.
 
 ```sh
-MagicQuestLog/tools/rebuild-from-export.command \
-  <export-dir> <Plugins-dir> <landblocks.xml>
+MagicQuestLog/tools/rebuild-from-catalogue.command [BUILD] [PLUGINS_DIR]
 ```
 
-Arguments can also come from `MQL_EXPORT`, `MQL_PLUGINS` and `MQL_LANDBLOCKS`.
-Without the first argument the newest `full-dat-*` folder below
-`~/Developer/Lotro/lotro-data` (`MQL_DATA`) is used; without the third,
-`landblocks.xml` is looked up in the usual Companion install locations. The
-script builds, runs `verify_catalog.py` and `test_plugin.py`, prints the counts
-from `manifest.json` and installs into `PLUGIN_DIR`.
+Further environment variables: `MQL_DATASET` (local checkout of the data
+repository, default `~/Developer/Lotro/lotro-data-catalogue`), `MQL_CATALOGUE_URL`
+(base URL used when the checkout lacks the build), `MQL_CACHE` (default
+`~/.cache/llb-plugin`) and `MQL_EXPORTER` (default
+`~/Developer/Lotro/lotro-dat-exporter`). Without a build name the newest one named
+by the dataset manifest is used. The script verifies, writes, runs
+`verify_catalog.py` and `test_plugin.py`, prints the counts from `manifest.json`
+and installs into `PLUGINS_DIR`. A character's own `Data/Progress.lua` is kept;
+only files with the generator header are replaced.
 
 Result: 15,118 quests and 5,528 deeds per language, identical ids and identical
-tree structure in all three languages (verified). 483 test/developer entries are
-hidden. 11,583 quests get a zone (formerly 9,963) and 8,403 have a verified map
-position (formerly 10,051).
+tree structure in all three languages (verified). 574 test/developer quests are
+hidden (91 of them placeholders) and 6 deeds.
 
 Some territories used to stand twice in the tree, once as a zone and once as an
 area inside a neighbouring zone: `zone:Agarnaith` next to
@@ -387,7 +392,7 @@ What gets written, per account and server, below `PluginData/<account>/<server>/
 |---|---|---|
 | `MagicQuestLog_Import_<name>.plugindata` | the map site | character, server, date, finished ids |
 | `MagicQuestLog_Characters.plugindata` | site and plugin | names for the character switch |
-| `MagicQuestLog_Live_<name>.plugindata` | the plugin | ids seen in the quest channel |
+| `MagicQuestLog_Live_<name>.plugindata` | the plugin | ids seen in the quest and advancement channels |
 
 The plugin never writes an import file, and an import naming another character is
 ignored. That the client reads a plugin data file from disk on every `Load` — so a
@@ -406,24 +411,7 @@ and needed an update after every client update. An existing `Data/Progress.lua` 
 still honoured for its own character, and live progress stored by older versions
 is taken over once.
 
-## Where the catalog data comes from
-
-The shipped catalog is built from **our own DAT export**. `lotro-dat-exporter`
-reads the client's data files directly and writes JSON; see its README for the
-exporter and its licence questions. The importer needs no Companion application.
-
-| Source | Provides |
-|---|---|
-| `~/Developer/Lotro/lotro-data/full-dat-*/` | `quests.json`, `deeds.json`, `areas.json`, `locations.json`, `manifest.json` |
-| `~/Developer/Lotro/lotro-data/enums/enum-names.json` | the category enums (also read from the client) |
-| LOTRO Companion → `app/data/lore/parchmentMaps.xml`, `maps/maps/maps.xml`, `maps/links.xml` | the game's maps: list, region, parent, bounds |
-| `~/Developer/Lotro/lotro-data/moormap/Defaults.lua` | only MoorMap's map numbers, for the "Show in MoorMap" button |
-| `LOTRO Companion` → `app/data/lore/landblocks.xml` | optional territory fallback |
-
-The old XML path (`build_catalog.py`, `rebuild.command`), which read Companion's
-quest XML and took map bounds from MoorMap, was removed in 0.4.0.
-
-### Rights, kept apart on purpose
+## Rights, kept apart on purpose
 
 - **The plugin and its tools** are this repository's own work, MIT licensed (see
   `LICENSE`). No third-party code is bundled or linked: reading the game's
@@ -431,9 +419,10 @@ quest XML and took map bounds from MoorMap, was removed in 0.4.0.
   libraries. An earlier experiment that read the client's memory was dropped for
   this reason — it needed a third-party memory library whose licence is not
   settled.
-- **The data files** come from LOTRO Companion, which is Apache-2.0 licensed. No
-  Companion code is copied or linked; the extracted files are read locally and the
-  catalog is generated from them. The extraction work is credited to that project.
+- **The neutral catalogue** is our own extraction from the client's data files,
+  published by `lotro-dat-exporter`. Where that project uses tables and lore
+  data prepared by LOTRO Companion (Apache-2.0), no Companion code is copied or
+  linked and the extraction work is credited to that project.
 - **The quest and deed texts** are game content. They belong to their rights
   holders (Standing Stone Games and the Tolkien rights holders), not to LOTRO
   Companion and not to this project. No licence here covers them.
@@ -443,19 +432,20 @@ code. It never leaves a machine on its own: it is written into `plugin/…/Data/
 locally, and it is the release archive at the top of this page that hands it to
 somebody else. Publishing plugins that carry game text is long-standing practice
 in this community, but tolerance is not permission — the only body that can grant
-that is the rights holder. `rebuild-from-export.command` exists precisely so
-anyone can build the catalog from their own installation instead of taking a
-copy.
+that is the rights holder. `rebuild-from-catalogue.command` exists precisely so
+the shipped Lua is written from the public neutral catalogue here, not handed
+over as an opaque blob.
 
 ## Limitations
 
-- The catalog needs **an exported game-data set**: the JSON export of our own
-  reader, or else extracted XML for the old path. Neither is part of this
-  repository; without a fresh export nothing can be refreshed after a game
-  update.
-- The catalog is still **one large file per language and kind** (~32 MB for
-  German). That costs time when loading. Splitting it into smaller files is the
-  next step.
+- The catalog build needs **a published catalogue build**. It is part of another
+  repository, not of this one; without a build the plugin cannot be rebuilt after
+  a client update. Producing one needs `lotro-dat-exporter` and the client's own
+  data files.
+- The catalog is still **one large file per kind**: quests are one file per
+  language (~4.8 MB) beside the lazily loaded detail blocks, deeds one file per
+  language (~6.5 MB). That costs time when loading. Splitting quests further is
+  not planned.
 - **MoorMap needs one click** on the quickslot. A slash command cannot be run
   from inside a plugin.
 - **Progress** is only as complete as its sources. A Companion import is a
@@ -488,8 +478,8 @@ copy.
   `geoAreas.parentId` is unusable for that: it hangs Gondor and Mordor off
   Rhovanion.
 - A position is placed on a game map only when the map's region matches and its
-  bounds hold the position (see "Where the catalog comes from"); 12,519 of the
-  15,209 quests have at least one placed objective. The MoorMap button appears
+  bounds hold the position (see "Where the catalog comes from"); 15,111 of the
+  15,118 quests have at least one evidenced position. The MoorMap button appears
   only where MoorMap has a map number for that map or a larger one.
 - Positions come from the original coordinates of objectives and bestowers.
   They are not always the start of the quest.
@@ -514,14 +504,30 @@ in [`packaging/lotrointerface.md`](packaging/lotrointerface.md).
 The plugin test drives the real window code against stubbed client classes:
 collapsed start, accent-insensitive search, details without raw placeholders,
 wrapped rows, the MoorMap shortcut, settings stored as text, live completion from
-the quest channel, session plays and ruled-out alternatives kept out of the
-counters, and several characters (import per character, switch, old live data
-taken over, a new import read when the window opens). The browser converter is
-tested in the map repository against a real LOTRO Companion folder, down to the
-plugin's own loader. What a headless test cannot judge — row heights, how the
-list stacks rows — is checked in the game.
+the quest and advancement channels, session plays and ruled-out alternatives kept
+out of the counters, and several characters (import per character, switch, old
+live data taken over, a new import read when the window opens). The browser
+converter is tested in the map repository against a real LOTRO Companion folder,
+down to the plugin's own loader. What a headless test cannot judge — row heights,
+how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.6.0** — deeds come in live, and the catalog has one source.
+- A finished deed is recognised from the client's own line (`You have completed
+  the deed …`, `Ihr habt die Tat … vollbracht.`, `Vous avez accompli la
+  prouesse …`) in the advancement channel and, when the client sends it there,
+  the standard channel; the quest channel's plain completed header keeps marking
+  names from both catalogs. A new deed is marked immediately, kept per character
+  and needs neither a Companion export nor a restart. A line that only reports
+  progress marks nothing, and only the deed catalog is searched for a deed line,
+  so a quest of the same name is never touched.
+- The catalog is now taken from the published neutral catalogue that the website
+  reads, pinned by build and SHA-256. `tools/rebuild-from-catalogue.command`
+  replaces the old DAT-export build; the counts and positions are the current
+  build's, not a separate plugin state.
+- `verify_catalog.py` accepts the client's own `${CLASS}`/`${PLAYER}` markers in
+  reward names, like the quest names already did.
 
 **0.5.4** — landscapes and thematic quest groups share one task tree.
 - The task list now shows landscape groups and thematic groups as equal

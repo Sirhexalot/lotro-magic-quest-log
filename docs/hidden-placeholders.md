@@ -1,7 +1,7 @@
 # Developer placeholders hidden from the catalog
 
 A title in any language has "DNT" (do not translate) as a word or contains "HIDING CONTENT".
-Rule: `is_placeholder()` in `lotro-dat-exporter/lotro_dat_exporter/catalogue/build.py`.
+Rule: `is_placeholder()` in `lotro-dat-exporter/llb/catalogue/build.py`.
 
 ## Quests (91)
 

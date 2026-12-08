@@ -3,8 +3,17 @@
 Not for the download page. The text that goes there is in
 [lotrointerface.md](lotrointerface.md).
 
-Current upload description (0.5.4): [lotrointerface-0.5.4.bbcode](lotrointerface-0.5.4.bbcode).
-The unversioned BBCode and the older Markdown below are historical, not the current upload source.
+Current upload description (0.6.0): [lotrointerface-0.6.0.bbcode](lotrointerface-0.6.0.bbcode),
+identical to [lotrointerface.bbcode](lotrointerface.bbcode). The 0.5.5 file is
+historical.
+
+The 0.6.0 archive is built, not yet uploaded:
+`dist/MagicQuestLog-0.6.0.zip`, 87 files, 16.4 MiB, SHA-256
+`ec9494361fe18b6fe528abd41df68e250271f595ced8e3ae839ad0d2124b4722`.
+Its catalog comes from the published build 2026-12-07 (15,118 quests,
+5,528 deeds, 7,810 quest givers with a position). `Data/Progress.lua` is left
+out.
+The 0.5.5 BBCode file and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,
 two ZIP destinations and troubleshooting. The public page was fetched again and

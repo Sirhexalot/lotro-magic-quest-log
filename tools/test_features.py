@@ -30,6 +30,27 @@ local avail = M.Build(quests, "", S, completed, {}, { filter = "available", leve
 assert(avail.total > 0 and avail.total < all.total, "available is a real subset")
 assert(M.Available(sample, completed, 150), "requirement met -> available")
 assert(not M.Available(sample, {}, 150), "requirement open -> not available")
+-- Content filters are independent from the old status filter. Their group is
+-- ANDed with quest type, while several choices inside one section are ORed.
+local filterRecords = {
+	{ id = "70000011", name = "normal", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000012", name = "small", gr = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000013", name = "epic", p = { { k = "theme:epic", n = "@story" } } },
+	{ id = "70000014", name = "task", p = { { k = "region:Eriador", n = "Eriador" },
+		{ k = "category:112", n = "Aufgabe" } } },
+}
+assert(M.QuestGroup(filterRecords[2]) == "small", "small fellowship classification")
+assert(M.QuestType(filterRecords[3]) == "epic", "epic classification")
+assert(M.QuestType(filterRecords[4]) == "task", "task-board classification")
+local onlyTasks = M.Build(filterRecords, "", S, nil, {}, {
+	questFilters = {
+		groupNone = true, groupSmall = true, groupFellowship = true,
+		typeNormal = false, typeTask = true, typeInstance = false, typeMission = false,
+		typeSkirmish = false, typeFestival = false, typeEpic = false, typeCraft = false,
+		typeClass = false, typeRace = false, typeOther = false,
+	},
+})
+assert(onlyTasks.total == 1, "task filter")
 local done = M.Build(quests, "", S, completed, {}, { filter = "done" })
 assert(done.total == 1, "done shows exactly the finished entry, got " .. done.total)
 -- A replaced duplicate leaves the tree; an old completion counts for the new id.

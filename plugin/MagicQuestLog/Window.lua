@@ -116,6 +116,7 @@ function Window:Constructor(strings, catalogs)
 	self.level = false;
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
+	self.questFilters = stored.questFilters or {};
 	self.showObjectives = false;
 	-- The built tree is cached; expanding a node must not rebuild and re-sort
 	-- 15k records again.
@@ -330,6 +331,12 @@ function Window:Constructor(strings, catalogs)
 		button.Click = function() self:SetFilter(name); end
 		self.filterButtons[name] = button;
 	end
+	self.questFilterButton = Turbine.UI.Lotro.Button();
+	self.questFilterButton:SetParent(self);
+	self.questFilterButton:SetSize(112, 20);
+	self.questFilterButton:SetFont(self.small);
+	self.questFilterButton:SetText(strings.questfilter);
+	self.questFilterButton.Click = function() self:OpenQuestFilter(); end;
 
 	-- Objectives and steps stay hidden until asked for, so the solution is not in
 	-- view right away. The choice is kept.
@@ -370,7 +377,123 @@ function Window:Constructor(strings, catalogs)
 		end
 	end;
 	self:ShowDetails(nil);
+	self:BuildQuestFilterWindow();
 	-- No tree here: the first build comes from ShowCharacter with the progress.
+end
+
+function Window:BuildQuestFilterWindow()
+	-- The live client supplies the LOTRO-framed window. The headless test harness
+	-- only exposes the generic window, so keep the small dialog testable there too.
+	local ok, dialog = pcall(function() return Turbine.UI.Lotro.Window(); end);
+	if not ok then
+		local genericOk, generic = pcall(function() return Turbine.UI.Window(); end);
+		dialog = genericOk and generic or Turbine.UI.Control();
+	end
+	dialog:SetSize(430, 370);
+	dialog:SetText(self.strings.questfiltertitle);
+	dialog:SetResizable(false);
+	dialog:SetOpacity(1);
+	dialog:SetMouseVisible(true);
+	dialog:SetZOrder(300);
+	dialog:SetVisible(false);
+	self.questFilterWindow = dialog;
+	self.questFilterChecks = {};
+
+	local function checkbox(key, text, left, top, width)
+		local checkboxOk, control = pcall(function() return Turbine.UI.Lotro.CheckBox(); end);
+		if not checkboxOk then
+			control = Turbine.UI.Control();
+			control.checked = false;
+			control.SetChecked = function(self, value) self.checked = value == true; end;
+			control.IsChecked = function(self) return self.checked == true; end;
+		end
+		control:SetParent(dialog);
+		control:SetPosition(left, top);
+		control:SetSize(width, 22);
+		control:SetFont(self.small);
+		control:SetText(text);
+		control:SetChecked(self.questFilters[key] == true);
+		self.questFilterChecks[key] = control;
+		return control;
+	end
+	local function label(text, top)
+		local control = makeLabel(dialog, self.small, self.gold);
+		control:SetPosition(18, top);
+		control:SetSize(390, 20);
+		control:SetText(text);
+	end
+
+	label(self.strings.filtergroup, 16);
+	checkbox("groupNone", self.strings.filtergroupnone, 18, 38, 390);
+	checkbox("groupSmall", self.strings.filtersmall, 18, 62, 190);
+	checkbox("groupFellowship", self.strings.filterfellowship, 218, 62, 190);
+
+	label(self.strings.filtertype, 94);
+	local types = {
+		{ "typeNormal", self.strings.filternormal },
+		{ "typeTask", self.strings.filtertask },
+		{ "typeInstance", self.strings.filterinstance },
+		{ "typeMission", self.strings.filtermission },
+		{ "typeSkirmish", self.strings.filterskirmish },
+		{ "typeFestival", self.strings.filterfestival },
+		{ "typeEpic", self.strings.filterepic },
+		{ "typeCraft", self.strings.filtercraft },
+		{ "typeClass", self.strings.filterclass },
+		{ "typeRace", self.strings.filterrace },
+		{ "typeOther", self.strings.filterother },
+	};
+	for index, entry in ipairs(types) do
+		local column = (index - 1) % 2;
+		local row = math.floor((index - 1) / 2);
+		checkbox(entry[1], entry[2], 18 + column * 200, 116 + row * 24, 198);
+	end
+
+	local reset = Turbine.UI.Lotro.Button();
+	reset:SetParent(dialog);
+	reset:SetSize(110, 22);
+	reset:SetPosition(18, 324);
+	reset:SetFont(self.small);
+	reset:SetText(self.strings.filterreset);
+	reset.Click = function()
+		for key, control in pairs(self.questFilterChecks) do
+			control:SetChecked(true);
+		end
+	end;
+	local apply = Turbine.UI.Lotro.Button();
+	apply:SetParent(dialog);
+	apply:SetSize(110, 22);
+	apply:SetPosition(300, 324);
+	apply:SetFont(self.small);
+	apply:SetText(self.strings.filterapply);
+	apply.Click = function()
+		local settingsNow = MagicQuestLog.Settings.Get();
+		for key, control in pairs(self.questFilterChecks) do
+			self.questFilters[key] = control:IsChecked() == true;
+			settingsNow.questFilters[key] = self.questFilters[key];
+		end
+		MagicQuestLog.Settings.Save();
+		dialog:SetVisible(false);
+		self.treeCacheKey = nil;
+		self:Rebuild();
+	end;
+	dialog.VisibleChanged = function()
+		if not dialog:IsVisible() then return; end
+		for key, control in pairs(self.questFilterChecks) do
+			control:SetChecked(self.questFilters[key] == true);
+		end
+	end;
+end
+
+function Window:OpenQuestFilter()
+	if self.questFilterWindow == nil then self:BuildQuestFilterWindow(); end
+	local dialog = self.questFilterWindow;
+	local display = Turbine.UI.Display;
+	local left = self:GetLeft() + math.floor((self:GetWidth() - dialog:GetWidth()) / 2);
+	local top = self:GetTop() + 52;
+	left = math.max(10, math.min(left, display:GetWidth() - dialog:GetWidth() - 10));
+	top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
+	dialog:SetPosition(left, top);
+	dialog:SetVisible(true);
 end
 
 --- Run a search now. A single character would match most of the catalog, so it
@@ -407,10 +530,11 @@ function Window:Layout()
 		self.filterButtons[name]:SetPosition(filterLeft, ROW + 26);
 		filterLeft = filterLeft + 90;
 	end
-	self.countLabel:SetPosition(filterLeft + 8, ROW + 27);
+	local countLeft = filterLeft + 8;
+	self.countLabel:SetPosition(countLeft, ROW + 27);
 	self.countLabel:SetSize(270, 20);
 	self.characterButton:SetPosition(width - MARGIN - 150, ROW + 26);
-	local characterLeft = filterLeft + 8 + 270 + 8;
+	local characterLeft = countLeft + 278;
 	self.characterLabel:SetPosition(characterLeft, ROW + 27);
 	self.characterLabel:SetSize(math.max(60, width - MARGIN - 150 - 8 - characterLeft), 20);
 
@@ -418,9 +542,11 @@ function Window:Layout()
 	local bodyHeight = math.max(120, height - bodyTop - MARGIN - FOOTER);
 	local treeWidth = math.max(260, math.floor((width - MARGIN * 3) * 0.44));
 	self.tree:SetPosition(MARGIN, bodyTop);
-	self.tree:SetSize(treeWidth, bodyHeight);
+	local treeHeight = math.max(80, bodyHeight - 30);
+	self.tree:SetSize(treeWidth, treeHeight);
 	self.treeScroll:SetPosition(treeWidth - 14, 0);
-	self.treeScroll:SetHeight(bodyHeight - 2);
+	self.treeScroll:SetHeight(treeHeight - 2);
+	self.questFilterButton:SetPosition(MARGIN, bodyTop + bodyHeight - 22);
 
 	local detailLeft = MARGIN + treeWidth + 24;
 	local detailWidth = math.max(200, width - detailLeft - MARGIN);
@@ -476,12 +602,20 @@ function Window:Rebuild(force)
 	if self:IsVisible() then self.measuredVisible = true; end
 	-- Only kind, query or progress change the tree. Expanding is a display
 	-- change, so it must not rebuild and re-sort the whole catalog.
+	local filterKey = {};
+	for _, name in ipairs({ "groupNone", "groupSmall", "groupFellowship", "typeNormal", "typeTask",
+		"typeInstance", "typeMission", "typeSkirmish", "typeFestival", "typeEpic", "typeCraft",
+		"typeClass", "typeRace", "typeOther" }) do
+		filterKey[#filterKey + 1] = self.questFilters[name] and "1" or "0";
+	end
 	local key = self.kind .. "\1" .. tostring(self.query) .. "\1" .. (self.completed and "known" or "?")
-		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. self.filter .. "\1" .. tostring(self.level);
+		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. self.filter .. "\1" .. tostring(self.level)
+		.. "\1" .. table.concat(filterKey);
 	if force or self.treeCacheKey ~= key or self.root == nil then
 		local buildStarted = perf.Now();
 		self.root = Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context,
-			{ filter = self.filter, level = self.level or nil });
+			{ filter = self.filter, level = self.level or nil,
+				questFilters = self.kind == "quests" and self.questFilters or nil });
 		perf.Record("Model.Build", buildStarted);
 		self.treeCacheKey = key;
 		-- New counts and names: rows made for the old tree are stale.
@@ -500,6 +634,7 @@ function Window:Rebuild(force)
 		button:SetVisible(name ~= "available" or (self.kind == "quests" and self.completed ~= false));
 		if name ~= "all" then button:SetEnabled(self.completed ~= false); end
 	end
+	self.questFilterButton:SetVisible(self.kind == "quests");
 	for _, child in ipairs(self.root.order) do self:AddNode(child, 0, "|"); end
 	perf.Record("ClearItems + AddItem", fillStarted, " (" .. #self.rows .. " Zeilen)");
 	perf.Record("Rebuild gesamt", started, " (Lineal: " .. self.perfRulerCount .. " / "
@@ -975,7 +1110,6 @@ function Window:SetCharacter(name, date, current, count, missing)
 	self.characterButton:SetText(self.strings.character);
 	local parts = {};
 	if not current and name ~= nil then parts[#parts + 1] = string.format(self.strings.viewing, name); end
-	if date ~= nil then parts[#parts + 1] = self.strings.importedon .. " " .. date; end
 	if missing and name ~= nil then parts[#parts + 1] = string.format(self.strings.noimport, name); end
 	self.characterLabel:SetText(table.concat(parts, " · "));
 end

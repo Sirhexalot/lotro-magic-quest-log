@@ -86,6 +86,82 @@ function M.Available(record, completed, level)
 	return true;
 end
 
+-- Quest filters use stable path keys where possible. Task-board categories are
+-- localized in the catalog, so their well-known category key is preferred and
+-- the visible label is only a conservative fallback.
+local function pathHas(record, key)
+	for _, part in ipairs(record.p or {}) do
+		if part.k == key then return true; end
+	end
+	return false;
+end
+
+local function pathCategory(record)
+	local keys, labels = {}, {};
+	for _, part in ipairs(record.p or {}) do
+		local key = tostring(part.k or "");
+		if string.sub(key, 1, 9) == "category:" then
+			keys[#keys + 1] = key;
+			labels[#labels + 1] = M.Normalize(part.n);
+		end
+	end
+	return table.concat(keys, "\1"), table.concat(labels, "\1");
+end
+
+function M.QuestGroup(record)
+	if record.gr == 1 then return "small"; end
+	if record.gr == 2 then return "fellowship"; end
+	return "none";
+end
+
+function M.QuestType(record)
+	local categoryKeys, labels = pathCategory(record);
+	if pathHas(record, "theme:epic") then return "epic"; end
+	if pathHas(record, "theme:class") then return "class"; end
+	if pathHas(record, "theme:origin") then return "race"; end
+	if pathHas(record, "theme:craft") then return "craft"; end
+	if pathHas(record, "theme:festivals") then return "festival"; end
+	if pathHas(record, "theme:missions") then return "mission"; end
+	if pathHas(record, "theme:instances") then
+		if string.find(labels, "skirmish", 1, true)
+			or string.find(labels, "scharmutzel", 1, true)
+			or string.find(labels, "escarmouche", 1, true) then
+			return "skirmish";
+		end
+		return "instance";
+	end
+	-- 112 is the client category used by the original Task-board catalog.
+	if string.find(categoryKeys, "category:112", 1, true)
+		or string.find(labels, "task", 1, true)
+		or string.find(labels, "aufgabe", 1, true)
+		or string.find(labels, "tache", 1, true)
+		or string.find(labels, "bulletin", 1, true) then
+		return "task";
+	end
+	return "normal";
+end
+
+function M.QuestFilterMatch(record, filters)
+	filters = filters or {};
+	local group = M.QuestGroup(record);
+	local kind = M.QuestType(record);
+	local groupAllowed = (group == "small" and filters.groupSmall)
+		or (group == "fellowship" and filters.groupFellowship)
+		or (group == "none" and filters.groupNone);
+	local typeAllowed = (kind == "normal" and filters.typeNormal)
+		or (kind == "task" and filters.typeTask)
+		or (kind == "instance" and filters.typeInstance)
+		or (kind == "mission" and filters.typeMission)
+		or (kind == "skirmish" and filters.typeSkirmish)
+		or (kind == "festival" and filters.typeFestival)
+		or (kind == "epic" and filters.typeEpic)
+		or (kind == "craft" and filters.typeCraft)
+		or (kind == "class" and filters.typeClass)
+		or (kind == "race" and filters.typeRace)
+		or (kind == "other" and filters.typeOther);
+	return groupAllowed == true and typeAllowed == true;
+end
+
 --- List section of an entry below its area: the names of path parts three and
 --- deeper, a part that only repeats the area ("Imlad Morgul: Cirith Ungol") cut
 --- to its own name. Returns the name ("" for the area itself) and its kind:
@@ -132,7 +208,7 @@ end
 --- counts how many of its entries are finished, so the tree can show "n/total".
 --- Without that set no count is invented: done stays nil.
 --- options.filter: "all", "open", "done" or "available"; options.level: the
---- character's level for "available".
+--- character's level for "available"; options.questFilters: content checkboxes.
 -- Order of the first level: the game's regions in the order of the world, then
 -- everything unknown, and "Weitere Inhalte" last: in the game you look for a
 -- landscape first.
@@ -207,6 +283,7 @@ end
 function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
+	local questFilters = options.questFilters;
 	local root = { key = "root", name = "root", children = {}, order = {}, items = {}, total = 0 };
 	if completed ~= nil then root.done = 0; end
 	local key = M.ContextKey(context);
@@ -275,6 +352,9 @@ function M.Build(records, query, strings, completed, context, options)
 		-- The old half of a duplicate stays in the catalog for progress and
 		-- lookup, but never appears a second time in the tree.
 		if record.replaced_by ~= nil then shown = false; end
+		if shown and questFilters ~= nil then
+			shown = M.QuestFilterMatch(record, questFilters);
+		end
 		if shown and filter ~= "all" and completed ~= nil then
 			if filter == "done" then shown = finished;
 			elseif filter == "open" then shown = counts and not finished;

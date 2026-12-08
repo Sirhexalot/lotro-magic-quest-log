@@ -92,7 +92,10 @@ def check(locale, kind, records, details=None):
                 '%s %s: unknown reward kind %r' % (locale, record.id, kind)
             name = entry[2] or ''
             assert name.strip(), '%s %s: reward without name' % (locale, record.id)
-            assert '${' not in name and 'RANK NAME SURNAME' not in name, \
+            # ${CLASS} and ${PLAYER} are the client's own markers. The catalogue
+            # keeps them instead of inventing a class or character name, so they
+            # are allowed here; game markup and tags are not.
+            assert 'RANK NAME SURNAME' not in name, \
                 '%s %s: raw placeholder in reward %r' % (locale, record.id, name)
             assert '\\q' not in name and '\\n' not in name, \
                 '%s %s: game markup in reward %r' % (locale, record.id, name)

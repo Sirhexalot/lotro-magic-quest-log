@@ -37,7 +37,7 @@ def main():
     missing = [name for name in CATALOGS if not (DATA / name).is_file()]
     if missing:
         print('Missing catalog files: ' + ', '.join(missing))
-        print('Build them first:  tools/rebuild-from-export.command <EXPORT_DIR>')
+        print('Build them first:  tools/rebuild-from-catalogue.command [BUILD]')
         return 1
     stamp = version()
     DIST.mkdir(exist_ok=True)
@@ -53,6 +53,8 @@ def main():
             # A character's own progress stays private; the example ships instead.
             if relative.name in PRIVATE:
                 skipped.append(str(relative))
+                continue
+            if relative.name == '.DS_Store':
                 continue
             if relative.name.endswith(('.pyc',)):
                 continue

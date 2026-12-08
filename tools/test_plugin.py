@@ -806,10 +806,105 @@ receiveChat("Neue Aufgabe: " .. second.name);
 assert(tracker.completed[second.id] ~= true, "starting a quest is not completing it");
 receiveChat("Abgeschlossen: Gibt es nicht");
 assert(tracker.unresolved["Gibt es nicht"] == nil, "an unknown name is not a name clash");
+-- Deeds finish in the advancement channel, in the client's own wording. Only the
+-- deed catalog is searched, so a quest of the same name can never be marked.
+local function usableDeed(record)
+	return record.replaced_by == nil
+		and string.find(record.name, "${", 1, true) == nil
+		and string.find(record.name, "\"", 1, true) == nil
+		and string.find(record.name, "'", 1, true) == nil
+		and string.sub(record.name, -1) ~= ".";
+end
+local deeds = {};
+local deedShared = nil;
+for _, record in ipairs(MQL.catalogs.deeds) do
+	local ids = tracker.deedIndex[record.name];
+	if ids ~= nil and #ids > 1 and deedShared == nil then deedShared = record.name; end
+	if ids ~= nil and #ids == 1 and usableDeed(record) and #deeds < 6 then
+		deeds[#deeds + 1] = record;
+	end
+end
+assert(#deeds == 6, "expected six uniquely named deeds, got " .. #deeds);
+local one, two, three, four, five, idle = deeds[1], deeds[2], deeds[3], deeds[4], deeds[5], deeds[6];
+-- German client: name between "die Tat" and "vollbracht", wrapped in quotes.
+receiveChat("Ihr habt die Tat \226\128\158" .. one.name .. "\226\128\156 vollbracht.",
+	Turbine.ChatType.Advancement);
+assert(tracker.completed[one.id] == true, "German deed completion must be assigned");
+-- English client: colon form, name followed by the sentence's period.
+receiveChat("You have completed the deed: " .. two.name .. ".",
+	Turbine.ChatType.Advancement);
+assert(tracker.completed[two.id] == true, "English deed completion must be assigned");
+-- French client: guillemets and the closing period.
+receiveChat("Vous avez accompli la prouesse \194\171" .. three.name .. "\194\187.",
+	Turbine.ChatType.Advancement);
+assert(tracker.completed[three.id] == true, "French deed completion must be assigned");
+-- Two events: the header alone, then the name alone.
+receiveChat("You have completed the deed", Turbine.ChatType.Advancement);
+assert(tracker.completed[four.id] ~= true, "a header alone must not mark a deed");
+receiveChat(four.name, Turbine.ChatType.Advancement);
+assert(tracker.completed[four.id] == true, "a two-event deed completion must be assigned");
+-- A header of one channel never takes the name of the other channel.
+receiveChat("You have completed the deed", Turbine.ChatType.Advancement);
+receiveChat("Abgeschlossen:", Turbine.ChatType.Quest);
+receiveChat(five.name, Turbine.ChatType.Advancement);
+assert(tracker.completed[five.id] ~= true,
+	"a pending header from another channel must not take a name");
+-- Reporting progress is not finishing; a quest line is not a deed line.
+receiveChat("You have started the deed " .. five.name, Turbine.ChatType.Advancement);
+receiveChat("You have made progress in the deed " .. five.name, Turbine.ChatType.Advancement);
+receiveChat("Abgeschlossen: " .. five.name, Turbine.ChatType.Advancement);
+assert(tracker.completed[five.id] ~= true, "progress and quest lines must not mark a deed");
+-- A deed that finishes with the quest channel's plain header is still a deed.
+local questline = nil;
+for _, record in ipairs(MQL.catalogs.deeds) do
+	local ids = tracker.index[record.name];
+	if ids ~= nil and #ids == 1 and usableDeed(record) then questline = record; break; end
+end
+assert(questline ~= nil, "expected a deed whose name is unique in both catalogs");
+receiveChat("Abgeschlossen:", Turbine.ChatType.Quest);
+receiveChat(questline.name, Turbine.ChatType.Quest);
+assert(tracker.completed[questline.id] == true,
+	"the quest channel header must mark a deed too");
+-- A deed name shared by several entries is never guessed either.
+receiveChat("You have completed the deed " .. deedShared, Turbine.ChatType.Advancement);
+for _, id in ipairs(tracker.deedIndex[deedShared]) do
+	assert(tracker.completed[id] ~= true, "a shared deed name must not be assigned to a guess");
+end
+assert(tracker.unresolved[deedShared] ~= nil, "a shared deed name must be recorded");
+-- A quest with a unique name stays unmarked when the advancement line names it.
+local questOnly = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	local ids = tracker.index[record.name];
+	if ids ~= nil and #ids == 1 and tracker.deedIndex[record.name] == nil
+		and record.id ~= uniqueRecord.id and record.id ~= second.id and record.id ~= third.id
+		and string.find(record.name, "${", 1, true) == nil then questOnly = record; break; end
+end
+assert(questOnly ~= nil, "expected a uniquely named quest without a deed of that name");
+receiveChat("You have completed the deed " .. questOnly.name, Turbine.ChatType.Advancement);
+assert(tracker.completed[questOnly.id] ~= true, "the advancement channel must not mark a quest");
+-- The advancement channel belongs to deeds; the standard channel carries the
+-- same line on some clients; every other channel is ignored.
+receiveChat("You have completed the deed " .. idle.name, 99);
+assert(tracker.completed[idle.id] ~= true, "an unknown channel must be ignored");
+receiveChat("You have completed the deed " .. idle.name, Turbine.ChatType.Standard);
+assert(tracker.completed[idle.id] == true, "the standard channel carries the same line");
+-- A deed the catalog replaced keeps its old id out of the deed index.
+local replaced = nil;
+for _, record in ipairs(MQL.catalogs.deeds) do
+	if record.replaced_by ~= nil then replaced = record; break; end
+end
+assert(replaced ~= nil, "expected a replaced deed in the catalog");
+local replacedList = tracker.deedIndex[replaced.name] or {};
+local holdsReplaced = false;
+for _, id in ipairs(replacedList) do
+	if id == replaced.id then holdsReplaced = true; end
+end
+assert(not holdsReplaced, "a replaced deed must stay out of the deed index");
 -- Live progress is stored per character in the server scope, not in the settings.
 local saved = savedData["MagicQuestLog_Live_Feldobar"];
 assert(saved ~= nil, "live progress must be saved");
 assert(saved.completed[uniqueRecord.id] == true, "saved live progress must hold the id");
+assert(saved.completed[one.id] == true, "a deed marked live must be saved too");
 assert(savedSettings == nil or savedSettings.completed == nil,
 	"live progress must not land in the account settings");
 -- The window follows the new mark, and says its totals are only partly known.
@@ -894,11 +989,11 @@ local known = 0;
 for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
-		or key == "showObjectives" or key == "filter",
+		or key == "showObjectives" or key == "filter" or key == "questFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
 end
-	assert(known >= 2 and known <= 8, "settings file has " .. known .. " keys");
+	assert(known >= 2 and known <= 9, "settings file has " .. known .. " keys");
 for _, name in ipairs({ "windowLeft", "windowTop", "iconLeft", "iconTop" }) do
 	assert(saved[name] == nil or type(saved[name]) == "string",
 		"saved " .. name .. " must be text, got " .. type(saved[name]));
@@ -961,7 +1056,7 @@ assert(window.completed[a] == true, "imported id must count");
 assert(window.completed[c] == true, "old live progress must be taken over");
 assert(window.completed["NONSENSE"] == nil and window.completed["7000000Z"] == nil, "malformed ids are dropped");
 assert(window.progressExact == true, "an import holds the older history");
-assert(string.find(window.characterLabel:GetText(), "2026-11-03", 1, true), "import date shown: " .. window.characterLabel:GetText());
+assert(window.characterLabel:GetText() == "", "import date must stay out of the header");
 -- The logged-in character needs no name; the switch shows because there are several.
 assert(not string.find(window.characterLabel:GetText(), "Feldobar", 1, true), "own name is not repeated");
 assert(window.characterButton:IsVisible(), "switch offered with several characters");
@@ -1043,7 +1138,7 @@ gameTime = gameTime + 31;
 window.Shown();
 assert(MQL.importStamp == oldStamp, "new import waits for callback");
 deliver();
-assert(string.find(window.characterLabel:GetText(), "2026-11-05", 1, true), "callback applies new import");
+assert(window.characterLabel:GetText() == "", "callback keeps import date out of the header");
 window.CharacterClicked();
 assert(#MQL.characters == 3 and window.characterButton.enabled, "pending index must not lose characters");
 deliver();
@@ -1187,8 +1282,9 @@ mapShare = string.format("%.1f", 100 * withNumber / withGame);
     print('PASS: LOTRO markup is removed from texts, a stray "<" in real words is kept')
     print('PASS: switching records resets the detail scroll to the top')
     print('PASS: live completion is read from the quest channel in all three forms')
-    print('PASS: a name shared by several entries is never guessed, only recorded')
-    print('PASS: live progress is stored per character; other channels and quest starts are ignored')
+    print('PASS: deeds finish from the advancement channel in all three client wordings; only deeds are searched')
+    print('PASS: a name shared by several entries is never guessed, always recorded')
+    print('PASS: live progress is stored per character; unrelated channels and quest starts are ignored')
     print('PASS: live-only totals are labelled as partial, an export allows a full count')
     print('PASS: a client language without its catalog falls back to English (chosen: %s) with English strings'
           % lua.globals().fallbackLanguage)

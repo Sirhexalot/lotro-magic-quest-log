@@ -1,88 +1,130 @@
 [center][size=5][color=#E0B062][b]Magic Quest Log[/b][/color][/size]
-[size=3][i]Quest and deed atlas for Middle-earth – right inside the game[/i][/size]
+[i]Quests and deeds, right inside LOTRO[/i]
 
-[b]15,118 quests[/b]  •  [b]5,528 deeds[/b]  •  [b]English · Deutsch · Français[/b]
-Companion website: [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url][/center]
+[i]Deutsche Beschreibung weiter unten.[/i][/center]
 
-[size=4][color=#E0B062][b]What is this?[/b][/color][/size]
-Magic Quest Log shows you every quest and deed in Middle-earth, sorted by where it happens, with the full text and its steps – and it remembers what you have already done.
-No browser tab, no second monitor, no outside program: [b]one window in the game[/b].
+[b]15,118 quests | 5,528 deeds | English, German and French[/b]
 
-[size=4][color=#E0B062][b]What it does[/b][/color][/size]
+Magic Quest Log lets you look up quests and deeds without leaving the game. Browse an area, find the next book of the Epic Story, or check which quests you haven't finished yet.
+
+[size=4][color=#E0B062][b]Using the plugin[/b][/color][/size]
 [list]
-[*][b]Everything in one tree.[/b] Landscapes first – Eriador, Rhovanion, Rohan, Gondor, Mordor, Haradwaith, Rhûn – then "Weitere Inhalte" with the epic story by volume and book, festivals, crafting, instances, missions and the rest. An area lists its quests under foldable sections.
-[*][b]Search[/b] for any part of a name or an area. Small spelling differences don't matter: "ker izel" finds "Kêr Izel".
-[*][b]No spoilers.[/b] You see level, quest giver, requirements, quest chain and description. Steps and objectives only when you ask for them – for that one quest.
-[*][b]Filter[/b] with four buttons: All, Open, Done, Available. "Available" checks your level and earlier quests.
-[*][b]See your progress.[/b] Anything you finish is counted right away. Every branch shows "done / total", deed counters show "44/75", finished entries get a [color=#7FBF6A]green check[/color].
-[*][b]Show it on the map.[/b] One click opens MoorMap where the quest giver stands, or at the first objective when you show them – only where the position is known. No guessed pins.
-[*][b]Facts from the game.[/b] LOTRO points of deeds, daily, repeatable, fellowship, instance, time limit.
-[*][b]Several characters.[/b] A switch appears as soon as you have more than one.
+[*]Browse quests and deeds by area. Epic Story, class and origin quests, festivals, crafting and other topics have their own groups.
+[*]Follow the Epic Story by volume and book.
+[*]Search for a quest, deed or area. Part of the name is enough, and accents don't matter.
+[*]Read the description, quest giver and requirements. Click to reveal steps and objectives when you want them.
+[*]Use All, Open, Done or Available to narrow down the list. Available checks your level and known prerequisites, but cannot check every condition in the game.
+[*]Use the Quest Filter button below the list to choose quest types and group sizes. For example, you can hide task board quests or quests marked for a fellowship. Quests without a group marker are not necessarily soloable, and the filter does not check whether an earlier quest requires a group.
+[*]Import your progress through LOTRO Companion. While the plugin is running, it also ticks off every quest and deed the moment the game reports it — no new export needed.
+[*]Switch between imported characters to check their progress.
+[*]Open quest-giver and objective locations in MoorMap where the catalog has a position.
 [/list]
-[i]Not included: items, recipes, equipment, an own map.[/i]
 
-[size=4][color=#E0B062][b]Installing[/b][/color][/size]
+The plugin uses the language of your LOTRO client: English, German or French.
+
+[size=4][color=#E0B062][b]Want a bigger overview?[/b][/color][/size]
+Open [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url] in your browser alongside the game. The website does more than the plugin: you can browse interactive maps, look up quest givers and landmarks, search items and recipes, check factions and instances, or plan a route with the travel planner.
+
+Start with the [url=https://llb.sirhexalot.de/en/map/][b]quest map[/b][/url]. To bring your character's progress into the website and plugin, follow the [url=https://llb.sirhexalot.de/en/progress/][b]import instructions[/b][/url].
+
+[size=4][color=#E0B062][b]Installing or updating[/b][/color][/size]
 [list=1]
-[*]Unzip the download into the game's [b]Plugins[/b] folder (where [i]Compendium[/i] or [i]GaranStuff[/i] live). Afterwards [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font] must exist.
-[*]Start the game.
-[*]Load the plugin: [font=Courier New]/plugins load MagicQuestLog[/font]
-German client: [font=Courier New]/zusatzmodule laden MagicQuestLog[/font] – or simply restart the game.
-[*]Type [font=Courier New][b]/mql[/b][/font] to open the window.
+[*]Close LOTRO.
+[*]In your Documents folder, open [b]The Lord of the Rings Online[/b], then [b]Plugins[/b].
+[*]Extract [b]MagicQuestLog-0.6.0.zip[/b] into Plugins. When updating, replace the old plugin files.
+[*]Check that you have [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font]. There should not be another MagicQuestLog folder inside it.
+[*]Start LOTRO and enter [font=Courier New]/plugins load MagicQuestLog[/font].
+[*]Use [font=Courier New]/mql[/font] to open the window.
 [/list]
-Only the map button needs [url=https://www.lotrointerface.com/downloads/info532-MoorMap.html]MoorMap[/url] by Garan; everything else works without it. Which map a quest is on comes from the game's own map data; from MoorMap the plugin only uses its map numbers, so the button opens the right map.
 
-[size=4][color=#E0B062][b]Your older quests and deeds[/b][/color][/size]
-The plugin counts what you finish [b]from the moment it is installed[/b]. Older progress comes from [b]LOTRO Companion[/b] through the free [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url] website. Skip this if you don't care about old entries.
+When updating, replace only the plugin files. Do not delete [b]PluginData[/b]: that folder contains your saved settings and progress.
+
+Already finished quests and deeds before installing the plugin? You can import those completions with LOTRO Companion. The [url=https://llb.sirhexalot.de/en/progress/][b]import instructions[/b][/url] explain how.
+
+To open a quest giver or objective on the map, you need [url=https://www.lotrointerface.com/downloads/info532-MoorMap.html]MoorMap[/url] by Garan. Everything else works without it.
+
+[size=4][color=#E0B062][b]New in 0.6.0[/b][/color][/size]
+Deeds now finish on their own. When you complete a deed, the game reports it in its advancement message. The plugin records it for the current character and updates the counters right away — you no longer need to export from LOTRO Companion and replace the import file to see a new deed.
+
+[list]
+[*]Newly finished deeds are ticked off while you play, just like quests. No export, no restart.
+[*]The plugin now reads the same published catalogue as the LOTRO Log Book. More quest givers have a recorded position, so more entries open directly in MoorMap.
+[*]A name shared by several entries is still never guessed. The plugin names it in the chat instead.
+[*]The quest filter from 0.5.5 stays exactly as it is. Your existing progress is unchanged.
+[/list]
+
+[size=4][color=#E0B062][b]Earlier updates[/b][/color][/size]
+[list]
+[*][b]0.5.5:[/b] Quest filter for quest types and group size.
+[*][b]0.5.4:[/b] Areas and topics share one quest tree.
+[*][b]0.5.3:[/b] Duplicate class deeds appear once. Completions saved under the old IDs still count.
+[*][b]0.5.2:[/b] Monster-play deeds no longer count towards normal-character totals.
+[*][b]0.5.1:[/b] Fixes for Companion imports, character names with accents and character switching.
+[*][b]0.5.0:[/b] Landscape navigation, Epic Story by volume and book, faster catalog loading, and objectives shown only when requested.
+[/list]
+
+
+[center][size=4][color=#E0B062][b]Deutsch[/b][/color][/size]
+
+[size=5][color=#E0B062][b]Magic Quest Log[/b][/color][/size]
+[i]Aufgaben und Taten nachschlagen, direkt in LOTRO[/i][/center]
+
+[b]15.118 Aufgaben | 5.528 Taten | Englisch, Deutsch und Französisch[/b]
+
+Mit Magic Quest Log kannst du Aufgaben und Taten nachschlagen, ohne das Spiel zu verlassen. Schau nach, was dir in einem Gebiet noch fehlt, suche das nächste Buch der epischen Geschichte oder lies die Beschreibung einer Aufgabe.
+
+[size=4][color=#E0B062][b]So funktioniert's[/b][/color][/size]
+[list]
+[*]Aufgaben und Taten sind nach Gebieten sortiert. Die epische Geschichte, Klassen- und Herkunftsaufgaben, Feste, Handwerk und andere Themen haben eigene Gruppen.
+[*]Die epische Geschichte findest du nach Band und Buch geordnet.
+[*]Suche nach einer Aufgabe, Tat oder einem Gebiet. Ein Teil des Namens reicht, Akzente spielen keine Rolle.
+[*]Beschreibung, Auftraggeber und Voraussetzungen kannst du direkt lesen. Schritte und Ziele blendest du per Klick ein, wenn du sie sehen möchtest.
+[*]Mit Alle, Offen, Erledigt und Annehmbar grenzt du die Liste ein. Annehmbar prüft deine Stufe und bekannte Voraussetzungen, kann aber nicht alle Bedingungen im Spiel berücksichtigen.
+[*]Über den Button Aufgabenfilter unter der Liste wählst du Aufgabenarten und Gruppengrößen aus. So kannst du zum Beispiel Aufgabenbrett- oder Gruppenaufgaben ausblenden. Eine Aufgabe ohne Gruppenkennzeichnung ist aber nicht automatisch solo machbar. Auch Gruppenaufgaben in der Vorgeschichte prüft dieser Filter nicht.
+[*]Deinen bisherigen Fortschritt kannst du über LOTRO Companion importieren. Während das Plugin läuft, hakt es außerdem jede Aufgabe und jede Tat sofort ab, sobald das Spiel sie meldet – ein neuer Export ist dafür nicht nötig.
+[*]Über die Charakterauswahl kannst du zwischen deinen importierten Charakteren wechseln.
+[*]Auftraggeber und Ziele kannst du in MoorMap öffnen, sofern im Katalog ein Standort hinterlegt ist.
+[/list]
+
+Das Plugin übernimmt die Sprache deines LOTRO-Clients: Deutsch, Englisch oder Französisch.
+
+[size=4][color=#E0B062][b]Du möchtest das Ganze noch übersichtlicher?[/b][/color][/size]
+Dafür gibt es das [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url]. Du kannst die Website neben dem Spiel geöffnet lassen. Dort findest du deutlich mehr als im Plugin: interaktive Karten, Auftraggeber und Landmarken, eine Suche nach Gegenständen und Rezepten, Fraktionen, Instanzen und einen Reiseplaner.
+
+Schau dir die [url=https://llb.sirhexalot.de/de/karte/][b]Aufgabenkarte[/b][/url] an. Wie du deinen Charakterfortschritt auf die Website und ins Plugin übernimmst, steht in der [url=https://llb.sirhexalot.de/en/progress/][b]Importanleitung[/b][/url].
+
+[size=4][color=#E0B062][b]Installieren oder aktualisieren[/b][/color][/size]
 [list=1]
-[*]In [url=https://sourceforge.net/projects/lotrocompanion/]LOTRO Companion[/url]: log in your character, then [b]Misc → Import from LOTRO…[/b], [i]Refresh[/i], [i]Start[/i].
-[*]Open [url=https://llb.sirhexalot.de/spielstand.html]llb.sirhexalot.de/spielstand.html[/url] and choose Companion's [b]characters[/b] folder. It is read [b]only in your browser[/b] – nothing is uploaded.
-[*]Click [b]Write into the LOTRO folder[/b] (Chrome, Edge) or [b]Download as zip[/b] and unpack it into the game's [b]PluginData[/b] folder.
-[*]Open the Magic Quest Log window. Done – no restart needed.
-[/list]
-[color=#9FB7CF]Bonus on the website: a map of quests and deeds, deed counters ("44/75"), your reputation with every faction and your crafting tiers – per character.[/color]
-
-[b]Collecting deeds above all?[/b] Have a look at [url=https://www.lotrointerface.com/downloads/info1139-DeedTracker.html]Deed Tracker[/url] by b414213562 – a mature plugin just for deeds. Both work side by side.
-
-[size=4][color=#E0B062][b]Good to know[/b][/color][/size]
-[list]
-[*]Window and start icon remember their place; the icon opens or hides the window.
-[*]Plugin not listed? [font=Courier New]/plugins refresh[/font] (German: [font=Courier New]/zusatzmodule aktualisieren[/font]), then load it.
-[*]The catalogs are large (about 100 MB, three languages) – the first load takes a moment.
+[*]Beende LOTRO.
+[*]Öffne in deinem Dokumente-Ordner [b]The Lord of the Rings Online[/b] und darin [b]Plugins[/b].
+[*]Entpacke [b]MagicQuestLog-0.6.0.zip[/b] in den Ordner Plugins. Beim Update ersetzt du die alten Plugin-Dateien.
+[*]Prüfe den Pfad: [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font]. Darin darf nicht noch ein zweiter MagicQuestLog-Ordner stecken.
+[*]Starte LOTRO und gib [font=Courier New]/zusatzmodule laden MagicQuestLog[/font] ein.
+[*]Mit [font=Courier New]/mql[/font] öffnest du das Fenster.
 [/list]
 
-[size=4][color=#E0B062][b]Changes[/b][/color][/size]
-[b]0.5.0[/b] – the tree like the game, and a short login
+Beim Update ersetzt du nur die Plugin-Dateien. Lösche den Ordner [b]PluginData[/b] nicht, denn dort liegen deine gespeicherten Einstellungen und Fortschritte.
+
+Du hast schon vor der Installation Aufgaben und Taten erledigt? Diese Abschlüsse kannst du mit LOTRO Companion ins Plugin übernehmen. Wie das geht, steht in der [url=https://llb.sirhexalot.de/en/progress/][b]Importanleitung[/b][/url].
+
+Wenn du einen Auftraggeber oder ein Ziel auf der Karte öffnen möchtest, brauchst du dafür [url=https://www.lotrointerface.com/downloads/info532-MoorMap.html]MoorMap[/url] von Garan. Alles andere funktioniert auch ohne MoorMap.
+
+[size=4][color=#E0B062][b]Neu in 0.6.0[/b][/color][/size]
+Taten werden jetzt von selbst abgehakt. Wenn du eine Tat abschließt, meldet das Spiel sie in seiner Fortschrittsmeldung. Das Plugin merkt sie sich für den aktuellen Charakter und zählt sie sofort mit – du musst dafür nicht mehr aus LOTRO Companion exportieren und die Importdatei ersetzen.
+
 [list]
-[*]Landscapes first, then "Weitere Inhalte" with the epic story by volume and book, festivals, crafting, instances, missions and other quests.
-[*]The catalog is split: the plugin loads in about a third of the time, details are read when an entry is opened.
-[*]"Show objectives" sits right under the description.
-[*]The MoorMap button works again.
+[*]Neu abgeschlossene Taten werden beim Spielen abgehakt, genau wie Aufgaben. Kein Export, kein Neustart.
+[*]Das Plugin liest jetzt denselben veröffentlichten Katalog wie das LOTRO Log Book. Mehr Auftraggeber haben einen hinterlegten Standort, sodass sich mehr Einträge direkt in MoorMap öffnen lassen.
+[*]Ein Name, der zu mehreren Einträgen gehört, wird weiterhin nicht geraten. Das Plugin nennt ihn stattdessen im Chat.
+[*]Der Aufgabenfilter aus 0.5.5 bleibt unverändert. Dein bisheriger Fortschritt bleibt erhalten.
 [/list]
-[b]0.4.0[/b] – the game's own maps
+
+[size=4][color=#E0B062][b]Frühere Updates[/b][/color][/size]
 [list]
-[*]Which map a quest is on now comes from the game's own map data; more quests, quest givers and deeds have a map.
-[*]Objectives on request: a "Show objectives" button right under the description, for quests and deeds.
-[*]One text size in the whole window.
+[*][b]0.5.5:[/b] Aufgabenfilter für Aufgabenarten und Gruppengröße.
+[*][b]0.5.4:[/b] Gebiete und Themen stehen gemeinsam in einem Aufgabenbaum.
+[*][b]0.5.3:[/b] Doppelte Klassentaten erscheinen nur einmal. Abschlüsse unter den alten IDs zählen weiterhin.
+[*][b]0.5.2:[/b] Monster-Spiel-Taten zählen nicht mehr zum Fortschritt normaler Charaktere.
+[*][b]0.5.1:[/b] Fehler beim Companion-Import, bei Charakternamen mit Akzenten und beim Charakterwechsel behoben.
+[*][b]0.5.0:[/b] Landschaftsnavigation, epische Geschichte nach Band und Buch, schnelleres Laden des Katalogs und Ziele zum Einblenden.
 [/list]
-[b]0.3.1[/b] – faster window, working chat command
-[list]
-[*]/mql works for the whole session again.
-[*]Expanding, folding, searching and opening the window do less work; live completions show without rereading the import.
-[*]/mql zeit shows timing in the chat.
-[/list]
-[b]0.3.0[/b] – what the LOTRO Log Book shows, now in the plugin
-[list]
-[*]No spoilers: objectives per quest on request; MoorMap points at the quest giver.
-[*]Quest giver, requirements, quest chain, LOTRO points, daily/repeatable, "available" filter.
-[*]Tree with two levels and foldable sections; four filter buttons.
-[*]More positions: 12,010 quests with an objective, 6,621 with the giver's place.
-[/list]
-[b]0.2.0[/b] – progress from LOTRO Companion, several characters
-[list]
-[*]Older progress comes from LOTRO Companion through the website, converted in your browser. The separate tool from 0.1.x is gone.
-[*]Character switch in the window; a new import is picked up whenever you open it.
-[*]Live progress is kept per character; progress from 0.1.x is taken over.
-[/list]
-[b]0.1.2[/b] – counters show what is still possible: session plays and ruled-out alternatives are marked and no longer counted.
-[b]0.1.1[/b] – long names wrap onto a second line; territories no longer appear twice.
-[b]0.1.0[/b] – first release.
