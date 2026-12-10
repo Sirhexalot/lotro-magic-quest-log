@@ -990,7 +990,7 @@ function Window:RenderResults()
 	end
 	self.shownResults = #sorted;
 	if #sorted == 0 then
-		self:EmptyHint(node, searching, status);
+		self:EmptyHint(node, status);
 		self.shownResults = 0;
 		self.building = false;
 		self:RenderFooter();

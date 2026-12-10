@@ -2483,10 +2483,11 @@ for _, row in ipairs(window.rows) do
 end
 assert(keptRow ~= nil and keptRow.dimmed, "the chosen area stays visible and dimmed under Nur Treffer");
 local otherName, otherHits = window:BestOtherArea(window:HitStatus());
-if otherHits > 0 then
-	assert(string.find(window.emptyLabel:GetText(), otherName, 1, true) ~= nil,
-		"the empty line names the next chance: " .. tostring(window.emptyLabel:GetText()));
-end
+assert(otherHits > 0, "level 121 has hits in another area");
+assert(string.find(window.emptyLabel:GetText(), otherName, 1, true) ~= nil,
+	"the empty line names the next chance: " .. tostring(window.emptyLabel:GetText()));
+assert(string.find(window.emptyLabel:GetText(), tostring(otherHits), 1, true) ~= nil,
+	"and its number of hits");
 -- A status switch keeps the area choice.
 window:SetFilter("open");
 assert(window.areaPath == zonePath, "a status switch must not change the area");
