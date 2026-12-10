@@ -55,6 +55,19 @@ local onlyTasks = M.Build(filterRecords, "", S, nil, {}, {
 })
 assert(onlyTasks.total == 1, "task filter")
 -- Merkmale are requirements: only a ticked box narrows the list.
+-- A level band needs a known level and keeps only what lies inside.
+local banded = M.Build(filterRecords, "", S, nil, {}, { minLevel = 10, maxLevel = 20 })
+assert(banded.total == 0, "the synthetic records carry no level yet")
+local levelRecords = {
+	{ id = "70000031", name = "acht", l = 8, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000032", name = "zwoelf", l = 12, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000033", name = "zwanzig", l = 20, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000034", name = "ohne", p = { { k = "region:Eriador", n = "Eriador" } } },
+}
+local band = M.Build(levelRecords, "", S, nil, {}, { minLevel = 10, maxLevel = 20 })
+assert(band.total == 2, "level band 10-20: " .. tostring(band.total))
+local lower = M.Build(levelRecords, "", S, nil, {}, { maxLevel = 8 })
+assert(lower.total == 1, "upper bound only: " .. tostring(lower.total))
 local onlyDaily = M.Build(filterRecords, "", S, nil, {}, {
 	questFilters = { groupNone = true, groupSmall = true, groupFellowship = true,
 		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,

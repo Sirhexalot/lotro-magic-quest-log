@@ -126,6 +126,8 @@ function Window:Constructor(strings, catalogs)
 	self.level = false;
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
+	self.minLevel = tonumber(stored.minLevel) or false;
+	self.maxLevel = tonumber(stored.maxLevel) or false;
 	self.questFilters = stored.questFilters or {};
 	self.showObjectives = false;
 	-- The built tree is cached; expanding a node must not rebuild and re-sort
@@ -422,7 +424,7 @@ function Window:BuildQuestFilterWindow()
 	-- Same slate frame as the main window, so the dialog does not fall back to the
 	-- client's silver skin. Its content starts below the drawn title bar.
 	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
-	dialog:SetSize(430, 300);
+	dialog:SetSize(430, 336);
 	dialog:SetOpacity(1);
 	dialog:SetMouseVisible(true);
 	dialog:SetZOrder(300);
@@ -476,10 +478,26 @@ function Window:BuildQuestFilterWindow()
 		checkbox(entry[1], entry[2], 18 + column * 200, 116 + row * 24, 198);
 	end
 
+	label(self.strings.filterlevel or "Stufe", 190);
+	self.levelFrom = Turbine.UI.Lotro.TextBox();
+	self.levelFrom:SetParent(dialog);
+	self.levelFrom:SetPosition(188, 190 + TOP);
+	self.levelFrom:SetSize(56, 20);
+	self.levelFrom:SetFont(self.small);
+	self.levelTo = Turbine.UI.Lotro.TextBox();
+	self.levelTo:SetParent(dialog);
+	self.levelTo:SetPosition(282, 190 + TOP);
+	self.levelTo:SetSize(56, 20);
+	self.levelTo:SetFont(self.small);
+	local toLabel = makeLabel(dialog, self.small, self.gold);
+	toLabel:SetPosition(252, 190 + TOP);
+	toLabel:SetSize(28, 20);
+	toLabel:SetText(self.strings.filterlevelto or "bis");
+
 	local reset = FlatButton(self.strings.filterreset);
 	reset:SetParent(dialog);
 	reset:SetSize(110, 22);
-	reset:SetPosition(18, 244);
+	reset:SetPosition(18, 280);
 	reset:SetFont(self.small);
 	reset.Click = function()
 		-- Group boxes allow; merit boxes require. Resetting means "no narrowing":
@@ -487,11 +505,13 @@ function Window:BuildQuestFilterWindow()
 		for key, control in pairs(self.questFilterChecks) do
 			control:SetChecked(string.sub(tostring(key), 1, 1) ~= "m");
 		end
+		self.levelFrom:SetText("");
+		self.levelTo:SetText("");
 	end;
 	local apply = FlatButton(self.strings.filterapply);
 	apply:SetParent(dialog);
 	apply:SetSize(110, 22);
-	apply:SetPosition(300, 244);
+	apply:SetPosition(300, 280);
 	apply:SetFont(self.small);
 	apply.Click = function()
 		local settingsNow = MagicQuestLog.Settings.Get();
@@ -499,6 +519,14 @@ function Window:BuildQuestFilterWindow()
 			self.questFilters[key] = control:IsChecked() == true;
 			settingsNow.questFilters[key] = self.questFilters[key];
 		end
+		self.minLevel = tonumber(self.levelFrom:GetText()) or false;
+		self.maxLevel = tonumber(self.levelTo:GetText()) or false;
+		if self.minLevel == nil then self.minLevel = false; end
+		if self.maxLevel == nil then self.maxLevel = false; end
+		if self.minLevel and self.maxLevel and self.minLevel > self.maxLevel then
+			self.minLevel, self.maxLevel = self.maxLevel, self.minLevel;
+		end
+		settingsNow.minLevel, settingsNow.maxLevel = self.minLevel or nil, self.maxLevel or nil;
 		MagicQuestLog.Settings.Save();
 		dialog:SetVisible(false);
 		self.treeCacheKey = nil;
@@ -509,6 +537,8 @@ function Window:BuildQuestFilterWindow()
 		for key, control in pairs(self.questFilterChecks) do
 			control:SetChecked(self.questFilters[key] == true);
 		end
+		self.levelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
+		self.levelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
 	end;
 end
 
@@ -793,11 +823,13 @@ function Window:Rebuild(force)
 	end
 	local key = self.kind .. "\1" .. tostring(self.query) .. "\1" .. (self.completed and "known" or "?")
 		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. self.filter .. "\1" .. tostring(self.level)
-		.. "\1" .. table.concat(filterKey) .. "\1" .. (self.running and "live" or "?");
+		.. "\1" .. table.concat(filterKey) .. "\1" .. (self.running and "live" or "?")
+		.. "\1" .. tostring(self.minLevel) .. "-" .. tostring(self.maxLevel);
 	if force or self.treeCacheKey ~= key or self.root == nil then
 		local buildStarted = perf.Now();
 		self.root = Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context,
 			{ filter = self.filter, level = self.level or nil, running = self.running or nil,
+				minLevel = self.minLevel or nil, maxLevel = self.maxLevel or nil,
 				questFilters = self.kind == "quests" and self.questFilters or nil });
 		perf.Record("Model.Build", buildStarted);
 		self.treeCacheKey = key;

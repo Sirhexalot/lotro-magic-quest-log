@@ -8,6 +8,7 @@ MagicQuestLog.Settings = S;
 
 local KEY = "MagicQuestLogSettings";
 local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false, filter = "all",
+	minLevel = "", maxLevel = "",
 	questFilters = {
 		groupNone = true, groupSmall = true, groupFellowship = true,
 		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
@@ -23,7 +24,10 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- Placement, the switches, the list filter and whether objectives are shown (off by
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
-	"showObjectives", "filter", "questFilters" };
+	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel" };
+-- Level bounds are numbers in memory and whole numbers as text on disk, so the
+-- German client's decimal comma cannot break the file.
+local LEVELS = { "minLevel", "maxLevel" };
 local FILTERS = { all = true, open = true, running = true, done = true, available = true };
 
 function S.Load()
@@ -61,6 +65,9 @@ function S.Load()
 	for _, name in ipairs(PLACEMENTS) do
 		if settings[name] ~= nil then settings[name] = tonumber(settings[name]); end
 	end
+	for _, name in ipairs(LEVELS) do
+		settings[name] = tonumber(settings[name]) or nil;
+	end
 	settings.windowVisible = settings.windowVisible ~= false;
 	settings.useIcon = settings.useIcon ~= false;
 	settings.showObjectives = settings.showObjectives == true or settings.showObjectives == "true";
@@ -90,6 +97,9 @@ function S.Save()
 		if S.current[name] ~= nil then stored[name] = S.current[name]; end
 	end
 	for _, name in ipairs(PLACEMENTS) do
+		if stored[name] ~= nil then stored[name] = S.Placement(stored[name]); end
+	end
+	for _, name in ipairs(LEVELS) do
 		if stored[name] ~= nil then stored[name] = S.Placement(stored[name]); end
 	end
 	pcall(Turbine.PluginData.Save, Turbine.DataScope.Account, KEY, stored);

@@ -24,8 +24,10 @@ Its **Progress** page also brings your older progress into the plugin (see below
 - **Filter** row above the list: all, *requirements met*, *not started*, *in
   progress* and *completed*, the states the companion site uses. "Requirements
   met" means open quests whose level, earlier quests and one-of-several choice
-  the character satisfies. The dialog adds group size and the properties the
-  client records (daily, repeatable, instance, scaling, task board).
+  the character satisfies. The dialog adds a level band (from/to), group size and
+  the properties the client records (daily, repeatable, instance, scaling, task
+  board). Bounds are stored as whole numbers in text, so a German client's
+  decimal comma cannot break the settings file.
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.

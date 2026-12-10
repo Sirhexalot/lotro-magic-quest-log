@@ -381,6 +381,16 @@ function M.Build(records, query, strings, completed, context, options)
 			if shown and questFilters.mScaling then shown = record.ls == 1; end
 			if shown and questFilters.mTaskboard then shown = record.tb == true; end
 		end
+		-- A level band needs a known level; an unknown one cannot satisfy it.
+		if shown then
+			local low, high = tonumber(options.minLevel), tonumber(options.maxLevel);
+			if low ~= nil or high ~= nil then
+				local level = tonumber(record.l);
+				if level == nil then shown = false;
+				elseif low ~= nil and level < low then shown = false;
+				elseif high ~= nil and level > high then shown = false; end
+			end
+		end
 		if shown and filter ~= "all" then
 			local underway = running[record.id] ~= nil and not finished;
 			if filter == "done" then shown = finished;
