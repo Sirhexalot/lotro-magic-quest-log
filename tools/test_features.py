@@ -197,7 +197,7 @@ local sample = M.Detail({ id = "70000000", name = "Probe",
 	rw = { { "i", "Zeichen", 2, 1, 30, 1 }, { "c", "Klinge", 4, 9, 1, 1 },
 		{ "t", "Warg-Jäger" }, { "v", "Eifer" }, { "tr", "Aufwärtshaken" }, { "e", "Erster Zwergentanz" } } },
 	S, {}, {})
-for _, wanted in ipairs({ "30 × Zeichen", S.choice .. ": Klinge", S.title .. ": Warg-Jäger",
+for _, wanted in ipairs({ "30 × Zeichen", S.choice .. ": Klinge", S.rewardtitle .. ": Warg-Jäger",
 	S.virtue .. ": Eifer", S.trait .. ": Aufwärtshaken", S.emote .. ": Erster Zwergentanz" }) do
 	assert(string.find(sample, wanted, 1, true), "reward line missing: " .. wanted)
 end
