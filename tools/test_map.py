@@ -283,7 +283,27 @@ assert(stats.entrances == 1 and stats.markers == 1 and stats.objectives == 1,
 local door = MagicQuestLog.MapWindow.markerList[1];
 assert(door.kind == "entrance" and door.entrance == true, "the marker is an entrance");
 assert(door.label == nil, "an entrance carries no step number: " .. tostring(door.label));
-assert(door.square ~= nil and door.square:GetWidth() == 8, "the entrance mark is its own square");
+-- A door is a light 16 px square with a 2 px dark edge inside a 24 px hit area:
+-- readable on a dark and on a light map image, and never a target ring.
+assert(door.square ~= nil and door.square:GetWidth() == 16 and door.square:GetHeight() == 16,
+	"the entrance mark is a 16 px square: " .. tostring(door.square and door.square:GetWidth()));
+assert(door.edge ~= nil and door.edge:GetWidth() == 20 and door.edge:GetHeight() == 20,
+	"the square carries a 2 px edge on every side: " .. tostring(door.edge and door.edge:GetWidth()));
+assert(door.edge.backColor == MagicQuestLog.Theme.EdgeDark, "the edge is the dark frame colour");
+assert(door.square.backColor == MagicQuestLog.Theme.Gold, "an open entrance is filled in the open colour");
+local function luminance(colour)
+	return 0.299 * colour[1] + 0.587 * colour[2] + 0.114 * colour[3];
+end
+assert(luminance(door.edge.backColor) < 0.1, "the edge stays dark on any map image");
+assert(luminance(door.square.backColor) > 0.5, "the fill stays light on any map image");
+assert(door.control:GetWidth() >= 24 and door.control:GetHeight() >= 24,
+	"the entrance keeps a 24 px hit area: " .. tostring(door.control:GetWidth()));
+assert(rawget(door.control, "background") == nil, "a door draws no target ring");
+assert(MagicQuestLog.MapWindow.entranceLegend:GetText() == "1 Eingang",
+	"the legend names the entrance: " .. tostring(MagicQuestLog.MapWindow.entranceLegend:GetText()));
+assert(MagicQuestLog.MapWindow.entranceIcon:IsVisible(), "the legend shows the entrance square");
+assert(rawget(MagicQuestLog.MapWindow.entranceIcon, "background") == nil,
+	"the legend square needs no ring texture either");
 -- The marker carries the room's own spot on the landscape, not a door in
 -- another coordinate space.
 local frame = M.Entry(SHIRE);
@@ -296,6 +316,17 @@ assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Das Auenland", "the land
 door.control.MouseClick(door.control, nil);
 assert(steps[#steps] == 1, "the entrance marker jumps to its step");
 M.Close();
+
+-- On a map too narrow for a third legend entry the note names the count instead
+-- of running under the objectives switch.
+local realDisplay = Turbine.UI.Display;
+Turbine.UI.Display = { GetWidth = function() return 640 end, GetHeight = function() return 480 end };
+assert(M.Show(innRecord, nil, nil, { showObjectives = true }), "the small map opens");
+assert(not MagicQuestLog.MapWindow.entranceLegend:IsVisible(), "no legend entry without room");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "1 Eingang", 1, true) ~= nil,
+	"the note names the entrance count: " .. tostring(MagicQuestLog.MapWindow.note:GetText()));
+M.Close();
+Turbine.UI.Display = realDisplay;
 
 -- ---- Marker colour follows the record state ------------------------------
 M.Close();

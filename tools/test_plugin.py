@@ -246,6 +246,19 @@ P.Now = realNow;
     for resource in sorted(referenced):
         assert (PLUGIN / resource.split('/', 1)[1]).is_file(), 'missing texture ' + resource
     print('PASS: %d referenced icon textures exist' % len(referenced))
+    # A label cannot render LOTRO markup: no window or model text may carry it.
+    # The chat lines keep their coloured prefix - Turbine.Shell.WriteLine is the
+    # client's own markup, not a label.
+    markup = []
+    for path in sorted(PLUGIN.glob('*.lua')):
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            code = line.strip()
+            if code.startswith('--'):
+                continue
+            if re.search(r'<rgb|<color', code, re.I) and 'WriteLine' not in code:
+                markup.append('%s:%d' % (path.name, number))
+    assert not markup, 'markup in generated label text: ' + ', '.join(markup)
+    print('PASS: no label text carries <rgb>/<color> markup; only chat lines colour their prefix')
     lua.execute(r'''
 local MQL = MagicQuestLog;
 -- Die erwartete Gesamtzahl kommt aus dem geladenen Katalog, nicht aus einer
@@ -479,6 +492,8 @@ local detail = window:DetailText();
 assert(string.find(detail, MQL.strings.description, 1, true), "description missing");
 assert(string.find(detail, MQL.strings.step .. " ", 1, true), "step heading missing");
 assert(not string.find(detail, "${", 1, true), "raw placeholder leaked");
+assert(not string.find(detail, "<rgb", 1, true) and not string.find(detail, "</rgb>", 1, true),
+	"no colour markup in the detail text");
 assert(not string.find(detail, "\\n", 1, true), "literal newline leaked");
 -- A real button, not a quickslot: it names its position and opens the map.
 window:ShowDetails(locatable);
@@ -487,6 +502,25 @@ assert(window.mapButton:GetText() == MQL.strings.mapshow, "the button carries th
 assert(MQL.strings.mapshow == "Auf Karte zeigen", "the button says Auf Karte zeigen");
 assert(window.mapInfo:GetText() ~= "" and string.find(window.mapInfo:GetText(), ", ", 1, true) ~= nil,
 	"the coordinate must name the position: " .. tostring(window.mapInfo:GetText()));
+-- The button is one line with room for its words; the coordinate has its own
+-- line below it, at the full column width, so neither runs into the other.
+assert(window.mapButton.label.multiline == false, "the map button label never wraps");
+assert(window.mapButton.label:GetHeight() == window.mapButton:GetHeight(),
+	"the map button label is one line high");
+assert(window.mapButton:GetWidth() >= window:TextWidth(MQL.strings.mapshow, "body") + 12,
+	"the button is wide enough for Auf Karte zeigen: " .. tostring(window.mapButton:GetWidth()));
+assert(window.mapInfo:GetTop() >= window.mapButton:GetTop() + window.mapButton:GetHeight(),
+	"the coordinate sits below the button, never beside it");
+assert(window.mapInfo:GetLeft() == 0, "the coordinate starts at the row's left edge");
+assert(window.mapInfo:GetWidth() == window:DetailTextWidth(), "the coordinate uses the column width");
+assert(window.mapInfo:GetLeft() + window.mapInfo:GetWidth() <= window.detailWidth,
+	"the coordinate ends inside the detail pane");
+assert(window.mapIcon:GetWidth() == 16 and window.mapIcon:GetLeft() == 0,
+	"the map pin is 16 px at the row's left edge");
+assert(window.mapIcon:GetLeft() + window.mapIcon:GetWidth() <= window.mapButton:GetLeft(),
+	"the pin never overlaps the button label");
+assert(window.mapRow:GetHeight() >= window.mapInfo:GetTop() + window.mapInfo:GetHeight(),
+	"the row is tall enough for both lines");
 assert(not MQL.Map.IsOpen(), "no map window before the click");
 window.mapButton.Click();
 assert(MQL.Map.IsOpen(), "the click opens the map window");
@@ -872,6 +906,44 @@ assert(window.tabs:GetLeft() + window.tabs:GetWidth() - 1 == window:GetLeft(),
 	"the tabs must sit against the left edge");
 assert(window.tree:GetLeft() < window.results:GetLeft() and window.results:GetLeft() < window.detailTitle:GetLeft(),
 	"the area tree, results and details must occupy three separate panes");
+-- A window is never wider than the screen, and the detail column ends inside the
+-- frame even on a small display: a window that ran past the right edge used to
+-- cut the heading and the start hint.
+local realDisplay = Turbine.UI.Display;
+Turbine.UI.Display = { GetWidth = function() return 800 end, GetHeight = function() return 600 end };
+local wide = window:GetWidth();
+window:FitToScreen();
+window:Layout();
+assert(window:GetWidth() <= 800, "the window never exceeds the screen: " .. tostring(window:GetWidth()));
+assert(window:GetWidth() >= 480, "the narrow window stays usable: " .. tostring(window:GetWidth()));
+assert(window.detailSurface:GetLeft() + window.detailSurface:GetWidth() <= window:GetWidth(),
+	"the detail surface ends inside the window");
+assert(window.detailTitle:GetLeft() + window.detailTitle:GetWidth() <= window:GetWidth(),
+	"the detail title ends inside the window");
+assert(window.detailList:GetLeft() + window.detailList:GetWidth() <= window:GetWidth(),
+	"the detail list ends inside the window");
+assert(window.hitsLabel:GetLeft() + window.hitsLabel:GetWidth() <= window:GetWidth(),
+	"the footer ends inside the window");
+window:ShowDetails(nil);
+assert(window.detailTitle:GetText() == window.strings.choose and window.detailTitleTruncated == false,
+	"the start heading is shown whole: " .. tostring(window.detailTitle:GetText()));
+assert(window.detailTitle:GetLeft() + window.detailTitle:GetWidth() <= window:GetWidth(),
+	"the start heading ends inside the window");
+-- The coordinate wraps to its own line instead of being cut at the pane edge.
+window:ShowDetails(locatable);
+assert(window.mapInfo:GetWidth() == window:DetailTextWidth(), "the coordinate keeps the column width");
+assert(window.mapInfo:GetLeft() + window.mapInfo:GetWidth() <= window.detailWidth,
+	"the coordinate ends inside the detail pane");
+assert(window.mapInfo:GetHeight() == window:TextHeight(window.mapInfo:GetText(),
+	window.mapInfo:GetWidth(), 2 * window:LineHeight()), "the whole coordinate is shown");
+assert(window.mapButton:GetLeft() + window.mapButton:GetWidth() <= window:DetailTextWidth(),
+	"the button ends inside the column");
+assert(window.mapRow:GetHeight() >= window.mapInfo:GetTop() + window.mapInfo:GetHeight(),
+	"the row holds the wrapped coordinate");
+window:SetSize(wide, 660);
+Turbine.UI.Display = realDisplay;
+window:FitToScreen();
+window:Layout();
 assert(window.filterButtons.open:GetLeft() < window.filterButtons.all:GetLeft()
 	and window.filterButtons.all:GetLeft() < window.levelFrom:GetLeft()
 	and window.levelTo:GetLeft() < window.questFilterButton:GetLeft(),
@@ -2421,8 +2493,11 @@ assert(runningRow.state == "running" and runningRow.status.background == MQL.Ico
 	"a started row adds the Running dot to the ring");
 assert(string.find(runningRow.text:GetText(), MQL.strings.inprogress, 1, true) ~= nil,
 	"the started row keeps the words in Arbeit behind the name");
-assert(string.find(runningRow.text:GetText(), "#7FA6C9", 1, true) ~= nil,
-	"the words in Arbeit take the Running hue");
+assert(string.find(runningRow.text:GetText(), "<rgb", 1, true) == nil
+	and string.find(runningRow.text:GetText(), "</rgb>", 1, true) == nil,
+	"no colour markup reaches the row: " .. tostring(runningRow.text:GetText()));
+assert(string.find(runningRow.text:GetText(), "#7FA6C9", 1, true) == nil,
+	"the words in Arbeit are plain text, not a colour value");
 assert(doneRow.state == "done" and doneRow.status.background == MQL.Icons.done and not doneRow.status.dot:IsVisible(),
 	"a done row shows the green tick");
 assert(bothRow.state == "done" and bothRow.status.background == MQL.Icons.done

@@ -31,7 +31,12 @@ local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
 -- the transparent corners would paint the dark square the game showed.
 local MARKER = 24;
 local GIVER_DOT = 6;
-local ENTRANCE_SQUARE = 8;
+-- A room's door: a 16 px light square with a 2 px dark edge (20 px in all),
+-- inside the 24 px hit area. Square, never a ring, so it cannot be mistaken
+-- for a target ring; the dark edge keeps it readable on light and on dark maps.
+local ENTRANCE_SIZE = 16;
+local ENTRANCE_EDGE = 2;
+local ENTRANCE_BOX = ENTRANCE_SIZE + ENTRANCE_EDGE * 2;
 local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
 local DOT_COLOUR = {
 	open = Theme.Gold,
@@ -45,18 +50,21 @@ local DOT_COLOUR = {
 local TEXTS = {
 	de = { giver = "Questgeber", objectives = "Ziele anzeigen", target = "Ziel (Schrittnummer)",
 		giverLine = "%d Questgeber", targetLine = "%d Ziele",
+		entranceLine = "%d Eingang", entranceLines = "%d Eingänge",
 		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
 		entrance = "Eingang — das Ziel liegt innen", entranceword = "Eingang",
 		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
 		unnamed = "Unbenannte Karte" },
 	en = { giver = "Quest giver", objectives = "Show objectives", target = "Objective (step number)",
 		giverLine = "%d quest giver", targetLine = "%d objectives",
+		entranceLine = "%d entrance", entranceLines = "%d entrances",
 		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
 		entrance = "Entrance — the target lies inside", entranceword = "Entrance",
 		nogiver = "No quest giver recorded", noposition = "No position recorded",
 		unnamed = "Unnamed map" },
 	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs", target = "Objectif (numéro d'étape)",
 		giverLine = "%d donneur de quête", targetLine = "%d objectifs",
+		entranceLine = "%d entrée", entranceLines = "%d entrées",
 		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
 		entrance = "Entrée — l'objectif se trouve à l'intérieur", entranceword = "Entrée",
 		nogiver = "Aucun donneur de quête enregistré", noposition = "Aucune position enregistrée",
@@ -471,8 +479,29 @@ function Map.Show(record, strings, context, options)
 	ringIcon:SetBackground(RING_TEXTURE);
 	local ringLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.target);
 	ringLabel:SetPosition(220, footerTop + 5);
-	ringLabel:SetSize(200, 18);
+	ringLabel:SetSize(120, 18);
 	window.ringLegend = ringLabel;
+
+	-- Legend for the entrance square. It appears only while an entrance is on the
+	-- map and only when the footer has the room; otherwise the note names it.
+	local entranceIcon = Turbine.UI.Control();
+	entranceIcon:SetParent(window);
+	entranceIcon:SetSize(MARKER, MARKER);
+	entranceIcon:SetPosition(346, footerTop + 1);
+	entranceIcon:SetMouseVisible(false);
+	entranceIcon:SetVisible(false);
+	local legendEdge = solid(entranceIcon, Theme.EdgeDark);
+	legendEdge:SetPosition(math.floor((MARKER - ENTRANCE_BOX) / 2), math.floor((MARKER - ENTRANCE_BOX) / 2));
+	legendEdge:SetSize(ENTRANCE_BOX, ENTRANCE_BOX);
+	local legendFill = solid(legendEdge, Theme.Gold);
+	legendFill:SetPosition(ENTRANCE_EDGE, ENTRANCE_EDGE);
+	legendFill:SetSize(ENTRANCE_SIZE, ENTRANCE_SIZE);
+	local entranceLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, "");
+	entranceLabel:SetPosition(376, footerTop + 5);
+	entranceLabel:SetSize(130, 18);
+	entranceLabel:SetVisible(false);
+	window.entranceLegend = entranceLabel;
+	window.entranceIcon = entranceIcon;
 
 	local note = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Gold, "");
 	note:SetPosition(10, footerTop + 26);
@@ -584,17 +613,20 @@ function Map.Show(record, strings, context, options)
 			if index > MAX_MARKERS then
 				stats.hidden = stats.hidden + 1;
 			else
+				local door = #group.items == 1 and group.items[1].kind == "entrance";
 				local marker = Turbine.UI.Control();
 				marker:SetParent(layer);
 				marker:SetMouseVisible(true);
 				marker:SetSize(MARKER, MARKER);
-				marker:SetBackground(RING_TEXTURE);
+				-- An entrance is a square, not a ring: it must never read as a
+				-- target. It carries its own edge and fill and needs no texture.
+				if not door then marker:SetBackground(RING_TEXTURE); end
 				-- A control paints its own surface behind the texture, and its
 				-- transparent corners then show as a dark square. The colour is
 				-- explicitly transparent (r, g, b, a: alpha last). Without a loaded
 				-- ring there is nothing to draw, so the marker stays hidden.
 				marker:SetBackColor(Turbine.UI.Color(0, 0, 0, 0));
-				if not ringLoaded(marker) then
+				if not door and not ringLoaded(marker) then
 					marker:SetVisible(false);
 					stats.hidden = stats.hidden + 1;
 				else
@@ -612,17 +644,22 @@ function Map.Show(record, strings, context, options)
 						entry.state = state;
 						entry.dot = dot;
 						if group.items[1].entrance then entry.entrance = true; end
-					elseif #group.items == 1 and group.items[1].kind == "entrance" then
-						-- A room's door: ring plus a square, no step number. The
-						-- marker names the entrance, never the target inside.
-						local square = solid(marker, DOT_COLOUR[state] or Theme.Gold);
-						square:SetPosition(math.floor((MARKER - ENTRANCE_SQUARE) / 2),
-							math.floor((MARKER - ENTRANCE_SQUARE) / 2));
-						square:SetSize(ENTRANCE_SQUARE, ENTRANCE_SQUARE);
+					elseif door then
+						-- A room's door: a 16 px light square with a 2 px dark edge,
+						-- no step number. The marker names the entrance, never the
+						-- target inside.
+						local box = solid(marker, Theme.EdgeDark);
+						box:SetPosition(math.floor((MARKER - ENTRANCE_BOX) / 2),
+							math.floor((MARKER - ENTRANCE_BOX) / 2));
+						box:SetSize(ENTRANCE_BOX, ENTRANCE_BOX);
+						local square = solid(box, DOT_COLOUR[state] or Theme.Gold);
+						square:SetPosition(ENTRANCE_EDGE, ENTRANCE_EDGE);
+						square:SetSize(ENTRANCE_SIZE, ENTRANCE_SIZE);
 						entry.kind = "entrance";
 						entry.entrance = true;
 						entry.step = step;
 						entry.square = square;
+						entry.edge = box;
 						marker.MouseClick = function() jump(step); end;
 					else
 						local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
@@ -656,7 +693,24 @@ function Map.Show(record, strings, context, options)
 		end
 
 		local notes = {};
-		if stats.entrances > 0 then notes[#notes + 1] = texts.entrance; end
+		local entranceText = "";
+		if stats.entrances > 0 then
+			entranceText = string.format(stats.entrances == 1 and texts.entranceLine or texts.entranceLines,
+				stats.entrances);
+			notes[#notes + 1] = texts.entrance;
+		end
+		-- The entrance has its own legend entry while the footer has the room; on
+		-- a narrow map the note names the count instead of running under the switch.
+		local legendRoom = width - 156 >= 500;
+		if window.entranceLegend ~= nil then
+			local show = entranceText ~= "" and legendRoom;
+			window.entranceLegend:SetText(show and entranceText or "");
+			window.entranceLegend:SetVisible(show);
+			if window.entranceIcon ~= nil then window.entranceIcon:SetVisible(show); end
+			if not show and entranceText ~= "" then table.insert(notes, 1, entranceText); end
+		elseif entranceText ~= "" then
+			table.insert(notes, 1, entranceText);
+		end
 		if stats.hidden > 0 then notes[#notes + 1] = string.format(texts.more, stats.hidden); end
 		if stats.other > 0 then notes[#notes + 1] = string.format(texts.other, stats.other); end
 		if giver == nil then notes[#notes + 1] = texts.nogiver; end

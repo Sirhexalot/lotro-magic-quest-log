@@ -33,7 +33,7 @@ local ICONS = {
 -- Each texture is rendered at exactly this size (see tools/build_icons.py); the
 -- client resamples plugin textures poorly, so drawing a 24 px icon at 12 px shows.
 local ICON_SIZE = { start = 24, quests = 18, deeds = 18, search = 16, clear = 14,
-	mappin = 18, closed = 11, open = 11, todo = 12, done = 12, todobig = 18, donebig = 18 };
+	mappin = 16, closed = 11, open = 11, todo = 12, done = 12, todobig = 18, donebig = 18 };
 MagicQuestLog.Icons = ICONS;
 
 -- One type scale for the whole window. Mixing sizes made the same word look
@@ -216,6 +216,58 @@ local SOURCE_SEGMENT = {
 	fr = { quests = "quete", deeds = "prouesse" },
 };
 
+--- The visible screen in pixels. A client that cannot answer yet (missing,
+--- zero or an error) is no screen of no width: nil means "no limit", never 0.
+function Window.ScreenSize()
+	local display = Turbine.UI.Display;
+	if display == nil or display.GetWidth == nil then return nil, nil; end;
+	local okWidth, width = pcall(function() return display:GetWidth(); end);
+	local okHeight, height = pcall(function() return display:GetHeight(); end);
+	width = okWidth and tonumber(width) or nil;
+	height = okHeight and tonumber(height) or nil;
+	if width ~= nil and width <= 0 then width = nil; end;
+	if height ~= nil and height <= 0 then height = nil; end;
+	return width, height;
+end
+
+--- The widest window that still leaves the docked tabs on screen: the tabs hang
+--- left of the frame, so the window starts at TAB_EDGE and must end before the
+--- right edge. This is the room the detail column can count on.
+function Window.ScreenWidthLimit()
+	local screen = Window.ScreenSize();
+	if screen == nil then return nil; end;
+	local besideTabs = screen - (TAB_WIDTH + 4) - MARGIN;
+	return math.max(320, math.min(besideTabs, screen - MARGIN));
+end
+
+--- Keep the whole window on screen: a size or position stored on a bigger
+--- monitor must not cut the right-hand column at the screen edge.
+function Window:FitToScreen()
+	local screenW, screenH = Window.ScreenSize();
+	if screenW == nil and screenH == nil then return false; end;
+	local width, height = self:GetWidth(), self:GetHeight();
+	if screenW ~= nil then width = math.min(width, Window.ScreenWidthLimit()); end;
+	if screenH ~= nil then height = math.min(height, math.max(160, screenH - MARGIN * 2)); end;
+	width = math.max(320, width);
+	height = math.max(160, height);
+	if width ~= self:GetWidth() or height ~= self:GetHeight() then
+		self:SetSize(width, height);
+	end
+	local left = self:GetLeft();
+	local top = self:GetTop();
+	if screenW ~= nil then
+		left = math.max(0, math.min(left, screenW - width));
+		local minimum = rawget(self, "dragLimitLeft");
+		if minimum ~= nil and screenW - width >= minimum then left = math.max(minimum, left); end
+	end
+	if screenH ~= nil then top = math.max(0, math.min(top, screenH - height)); end
+	top = math.max(0, top);
+	if left ~= self:GetLeft() or top ~= self:GetTop() then
+		self:SetPosition(left, top);
+	end
+	return true;
+end
+
 function Window:Constructor(strings, catalogs)
 	MagicQuestLog.Frame.Constructor(self, strings.title);
 	self.strings = strings;
@@ -303,17 +355,26 @@ function Window:Constructor(strings, catalogs)
 	self.rulerBar:SetOpacity(0);
 	self.ruler:SetVerticalScrollBar(self.rulerBar);
 
+	-- The default window, never wider than the room beside the docked tabs. A
+	-- window that ran past the screen edge used to cut the detail column.
 	local width, height = 1080, 660;
-	local display = Turbine.UI.Display;
-	width = math.min(width, display:GetWidth() - 40);
-	height = math.min(height, display:GetHeight() - 40);
-	local left = stored.windowLeft or math.floor((display:GetWidth() - width) / 2);
-	local top = stored.windowTop or math.floor((display:GetHeight() - height) / 2);
-	-- The docked tabs hang left of the window, so the window never moves so far
-	-- left that they would leave the screen.
+	local screenW, screenH = Window.ScreenSize();
+	if screenW ~= nil then width = math.min(width, Window.ScreenWidthLimit()); end
+	if screenH ~= nil then height = math.min(height, math.max(160, screenH - MARGIN * 2)); end
+	width = math.max(320, width);
+	height = math.max(160, height);
+	-- The docked tabs hang left of the window, so the window starts right of them
+	-- whenever the screen is wide enough. On a screen too small for both, the
+	-- window wins: it never runs past the right edge.
 	self.dragLimitLeft = TAB_WIDTH + 4;
-	left = math.max(self.dragLimitLeft, math.min(left, display:GetWidth() - width));
-	top = math.max(0, math.min(top, display:GetHeight() - height));
+	local left = stored.windowLeft or (screenW ~= nil and math.floor((screenW - width) / 2) or 0);
+	local top = stored.windowTop or (screenH ~= nil and math.floor((screenH - height) / 2) or 0);
+	if screenW ~= nil then
+		left = math.max(0, math.min(left, screenW - width));
+		if screenW - width >= self.dragLimitLeft then left = math.max(self.dragLimitLeft, left); end
+	end
+	if screenH ~= nil then top = math.max(0, math.min(top, screenH - height)); end
+	top = math.max(0, top);
 	self:SetSize(width, height);
 	self:SetPosition(left, top);
 	self:SetOpacity(1);
@@ -569,25 +630,29 @@ function Window:Constructor(strings, catalogs)
 
 	-- Map row: one real button in the "who and where" block, no quickslot. It
 	-- appears only for a proven position (Map.Available) and opens the plugin's
-	-- own map window; its coordinate line names the position it will show.
+	-- own map window; its coordinate line names the position it will show. The
+	-- button stays one line and the coordinate gets its own line below it, so
+	-- neither runs into the other or past the pane's edge.
 	self.mapRow = Turbine.UI.Control();
-	self.mapRow:SetSize(200, 28);
+	self.mapRow:SetSize(200, 46);
 	self.mapRow:SetBackColor(Theme.SurfaceHigh);
 	self.mapRow:SetMouseVisible(true);
-	-- 18 px pin with 4 px to the edge, then the button.
+	-- 16 px pin at the row's left edge, then the button.
 	self.mapIcon = makeImage(self.mapRow, "mappin");
-	self.mapIcon:SetPosition(4, 5);
+	self.mapIcon:SetPosition(0, 4);
 	self.mapButton = FlatButton(strings.mapshow);
 	self.mapButton:SetParent(self.mapRow);
-	self.mapButton:SetSize(110, 24);
-	self.mapButton:SetPosition(26, 2);
+	self.mapButton:SetSize(140, 24);
+	self.mapButton:SetPosition(24, 0);
 	self.mapButton:SetFont(self.body);
+	-- One line, always: the row gives the button the room its words need.
+	self.mapButton.label:SetMultiline(false);
 	self.mapButton:SetVisible(false);
 	self.mapButton.Click = function() self:ShowMap(); end;
 	self.mapInfo = makeLabel(self.mapRow, self.small, self.dim);
-	self.mapInfo:SetPosition(140, 4);
-	self.mapInfo:SetSize(140, 20);
-	self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+	self.mapInfo:SetPosition(0, 28);
+	self.mapInfo:SetSize(180, 18);
+	self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
 
 	-- Chain row: previous and next entry of the quest chain.
 	self.chainRow = Turbine.UI.Control();
@@ -675,8 +740,14 @@ function Window:Constructor(strings, catalogs)
 	self:Layout();
 	self.SizeChanged = function()
 		local currentWidth, currentHeight = self:GetWidth(), self:GetHeight();
-		currentWidth = math.max(900, currentWidth);
-		currentHeight = math.max(560, currentHeight);
+		-- A minimum keeps the three panes readable, but it never overrides the
+		-- screen: on a narrow display the window stays inside it.
+		local limit = Window.ScreenWidthLimit();
+		local maxWidth = limit or currentWidth;
+		local screenH = select(2, Window.ScreenSize());
+		local maxHeight = screenH ~= nil and math.max(320, screenH - MARGIN * 2) or currentHeight;
+		currentWidth = math.max(math.min(900, maxWidth), math.min(currentWidth, maxWidth));
+		currentHeight = math.max(math.min(560, maxHeight), math.min(currentHeight, maxHeight));
 		if currentWidth ~= self:GetWidth() or currentHeight ~= self:GetHeight() then
 			self:SetSize(currentWidth, currentHeight);
 		end
@@ -703,6 +774,9 @@ function Window:Constructor(strings, catalogs)
 			self.measuredVisible = true;
 			self.heights = {};
 			self.rowCache = {};
+			-- A stored position or size from another monitor is clamped before
+			-- anything is measured, so the first look is already complete.
+			self:FitToScreen();
 			self:Rebuild();
 		elseif self.stale then
 			self.stale = false;
@@ -947,7 +1021,7 @@ function Window:RenderResults()
 				self.strings.searchresults, self.query, #list, self.strings.results));
 		else
 			self.resultsHeading:SetText(string.format("%s %s  ·  %s  ·  %d %s",
-				self.strings.searchresults, self.query, node.name, #list, self.strings.results));
+				self.strings.searchresults, self.query, Model.CleanMarkup(node.name), #list, self.strings.results));
 		end
 	elseif global then
 		-- Name what narrows the list, not only the status button; without any
@@ -956,7 +1030,7 @@ function Window:RenderResults()
 		self.resultsHeading:SetText(summary == ""
 			and self.strings.allareas or (self.strings.allareas .. "  ·  " .. summary));
 	else
-		self.resultsHeading:SetText(node.name);
+		self.resultsHeading:SetText(Model.CleanMarkup(node.name));
 	end
 	-- Expanding or collapsing a branch must not rebuild the same list of rows:
 	-- the key names everything the middle pane shows. A new area, status, search
@@ -1212,17 +1286,19 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	end
 	local label = makeLabel(row, self.body, self.trim);
 	label:SetMultiline(true);
-	local name = record.displayName or record.name;
+	-- Game text can carry markup the client label does not understand; it is
+	-- removed here, so no "<rgb=…>" ever reaches the list.
+	local name = Model.CleanMarkup(record.displayName or record.name);
 	if self.query ~= "" then
 		local path = record.p or {};
 		local place = path[2] or path[1];
 		if place ~= nil then name = name .. "   · " .. Model.Display(place.n, self.context, self.strings); end
 	end
-	if record.twin and record.g ~= nil then name = name .. "  –  " .. record.g; end
+	if record.twin and record.g ~= nil then name = name .. "  –  " .. Model.CleanMarkup(record.g); end
 	if self.running and self.running[record.id] ~= nil and not (self.completed and self.completed[record.id]) then
-		-- Still behind the name, never a column of its own; the Running hue makes
-		-- the state readable beside the ring and its dot.
-		name = name .. "   <rgb=#7FA6C9>(" .. self.strings.inprogress .. ")</rgb>";
+		-- Still behind the name, never a column of its own; the word is plain text,
+		-- the ring and its dot already carry the state.
+		name = name .. "   (" .. self.strings.inprogress .. ")";
 	end
 	if record.sessionPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.sessionplay .. ")";
 	elseif record.monsterPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.monsterplay .. ")";
@@ -1305,7 +1381,7 @@ function Window:AddNode(node, depth, parentPath)
 		end
 		local label = makeLabel(row, self.body, self.trim);
 		label:SetMultiline(true);
-		label:SetText(node.name);
+		label:SetText(Model.CleanMarkup(node.name));
 		row.label = label;
 		row.status, row.text = false, false;
 		local progress = node.progress or node;
@@ -1584,16 +1660,31 @@ function Window:Layout()
 
 	local bodyHeight = math.max(140, height - bodyTop - FOOTER - MARGIN);
 	local inner = width - MARGIN * 2;
-	local treeWidth = math.max(230, math.floor(inner * 0.29));
-	local resultsWidth = math.max(250, math.floor(inner * 0.30));
-	local detailed = inner - treeWidth - resultsWidth - MARGIN * 2;
-	if detailed < 240 then
-		resultsWidth = math.max(220, resultsWidth - (240 - detailed));
-		detailed = inner - treeWidth - resultsWidth - MARGIN * 2;
+	-- The three panes share the inner width. The tree and the list give way when
+	-- the window is narrow; the detail pane keeps its readable minimum and, above
+	-- all, always ends at the window's inner edge. Nothing is ever drawn outside
+	-- the frame, whatever the screen size.
+	local TREE_MIN, RESULTS_MIN, DETAIL_MIN = 170, 170, 220;
+	local treeWidth = math.max(TREE_MIN, math.floor(inner * 0.29));
+	local resultsWidth = math.max(RESULTS_MIN, math.floor(inner * 0.30));
+	-- Below a 520 px inner width the three floors no longer fit; the panes then
+	-- share the room proportionally instead of pushing the detail pane out.
+	if inner < 520 then
+		treeWidth = math.max(60, math.floor(inner * 0.30));
+		resultsWidth = math.max(60, math.floor(inner * 0.30));
+	end
+	local detailWidth = inner - treeWidth - resultsWidth - MARGIN * 2;
+	if detailWidth < DETAIL_MIN then
+		local need = DETAIL_MIN - detailWidth;
+		local take = math.min(need, math.max(0, resultsWidth - RESULTS_MIN));
+		resultsWidth = resultsWidth - take;
+		need = need - take;
+		take = math.min(need, math.max(0, treeWidth - TREE_MIN));
+		treeWidth = treeWidth - take;
 	end
 	local resultsLeft = MARGIN + treeWidth + MARGIN;
 	local detailLeft = resultsLeft + resultsWidth + MARGIN;
-	local detailWidth = math.max(220, width - MARGIN - detailLeft);
+	detailWidth = width - MARGIN - detailLeft;
 
 	-- The tree gives 26 px to its foot bar; everything else keeps its place.
 	local TREE_BAR = 26;
@@ -2329,7 +2420,7 @@ function Window:ShowDetails(record, keepObjectives)
 		self:Layout();
 		return;
 	end
-	self.detailTitleFull = record.displayName or record.name;
+	self.detailTitleFull = Model.CleanMarkup(record.displayName or record.name);
 	self.detailTitle:SetText(self.detailTitleFull);
 	-- Status is only claimed when progress is known. The word is short so the
 	-- fixed right-hand column never wraps: Offen / Begonnen / Erledigt.
@@ -2379,20 +2470,30 @@ function Window:ShowDetails(record, keepObjectives)
 		if MagicQuestLog.Map.Available(record) then target, which = self:MapPoint(record); end
 		if target ~= nil then
 			local total = self:DetailTextWidth();
+			-- One line for the label, sized to the words and never wrapped; the
+			-- icon sits 16 px at the left edge, 8 px before the button.
+			local buttonWidth = math.min(math.max(60, total - ICON_SIZE.mappin - 8),
+				math.max(110, self:TextWidth(self.strings.mapshow, "body") + 24));
 			self.mapButton:SetText(self.strings.mapshow);
 			self.mapButton:SetVisible(true);
-			self.mapButton:SetSize(math.min(106, math.max(80, total - 40)), 24);
+			self.mapButton:SetSize(buttonWidth, 24);
+			self.mapButton:SetPosition(ICON_SIZE.mappin + 8, 0);
 			-- Inside a room the game gives no landscape target position, only the
 			-- entrance: the row says so and never prints a coordinate as the goal.
+			local line = nil;
 			if MagicQuestLog.Map.IsEntrance(target) then
-				self.mapInfo:SetText(self.strings.entrancehint);
+				line = self.strings.entrancehint;
 			else
-				self.mapInfo:SetText(which .. ": " .. Model.Coordinate(target));
+				line = which .. ": " .. Model.Coordinate(target);
 			end
-			self.mapInfo:SetSize(math.max(40, total - 136), 20);
-			self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-			self.mapInfo:SetPosition(136, 4);
-			self.mapRow:SetSize(total, 28);
+			-- The coordinate gets its own line under the button, at the full column
+			-- width: it wraps instead of being cut at the pane's right edge.
+			local infoHeight = math.max(18, self:TextHeight(line, total, 2 * self:LineHeight()));
+			self.mapInfo:SetText(line);
+			self.mapInfo:SetSize(total, infoHeight);
+			self.mapInfo:SetPosition(0, 28);
+			self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+			self.mapRow:SetSize(total, 28 + infoHeight + 4);
 			self.mapRow:SetVisible(true);
 			self:AddDetailGap(4);
 			self:AddDetailItem(self.mapRow);
@@ -2557,8 +2658,8 @@ function Window:ShowArea(node, path, keep)
 	self.record = false;
 	self.stepTarget = nil;
 	self:ClearDetail();
-	self.detailTitleFull = node.name;
-	self.detailTitle:SetText(node.name);
+	self.detailTitleFull = Model.CleanMarkup(node.name);
+	self.detailTitle:SetText(self.detailTitleFull);
 	local progress = node.progress or node;
 	self.detailStatus:SetVisible(false);
 	self.detailStatusText:SetVisible(false);
