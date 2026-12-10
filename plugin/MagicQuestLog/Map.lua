@@ -7,8 +7,8 @@ import "MagicQuestLog.Frame";
 
 -- The map window: the client's own map texture, drawn by resource id, with
 -- markers on a layer above it. Nothing is scaled by the player: no zoom, no pan.
--- A position becomes a pixel through the map's frame, the same linear form
--- MoorMap uses (X = lon * hf + ho, Y = lat * vf + vo). The frame table comes from
+-- A position becomes a pixel through the map's frame, a linear form
+-- (X = lon * hf + ho, Y = lat * vf + vo). The frame table comes from
 -- Data/MapIndex.lua, built by tools/build_map_index.py from the game data.
 --
 -- A map only opens for a proven position. Without one there is no button, no
@@ -23,25 +23,37 @@ MagicQuestLog.Map = Map;
 
 local TITLE = Theme.TitleBar;
 local FOOT = 46;
-local RING = 22;
-local PIN = 18;
+
 local MAX_MARKERS = 250;
 local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
-local GIVER_TEXTURE = "MagicQuestLog/Resources/mappin.tga";
+-- One ring texture for every marker, drawn at 24 px exactly (the client samples
+-- plugin textures poorly). The control carries no back colour: a colour behind
+-- the transparent corners would paint the dark square the game showed.
+local MARKER = 24;
+local GIVER_DOT = 6;
 local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
+local DOT_COLOUR = {
+	open = Theme.Gold,
+	done = Theme.Done,
+	running = Theme.Running,
+	gray = Theme.Weak,
+};
 
 -- Words for the window itself. Strings.lua belongs to the window, not to this
 -- module; the map carries its own three languages.
 local TEXTS = {
 	de = { giver = "Questgeber", objectives = "Ziele anzeigen", target = "Ziel (Schrittnummer)",
+		giverLine = "%d Questgeber", targetLine = "%d Ziele",
 		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
 		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
 		unnamed = "Unbenannte Karte" },
 	en = { giver = "Quest giver", objectives = "Show objectives", target = "Objective (step number)",
+		giverLine = "%d quest giver", targetLine = "%d objectives",
 		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
 		nogiver = "No quest giver recorded", noposition = "No position recorded",
 		unnamed = "Unnamed map" },
 	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs", target = "Objectif (numéro d'étape)",
+		giverLine = "%d donneur de quête", targetLine = "%d objectifs",
 		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
 		nogiver = "Aucun donneur de quête enregistré", noposition = "Aucune position enregistrée",
 		unnamed = "Carte sans nom" },
@@ -144,6 +156,12 @@ function Map.Available(record)
 	return false;
 end
 
+--- Whether one point can be placed, by the same rule as Available. The detail
+--- pane names a coordinate only for a point this returns true for.
+function Map.Placed(point)
+	return place(point) ~= nil;
+end
+
 local function stepOf(point, fallback)
 	local value = tonumber(point.step);
 	if value == nil then value = fallback; end
@@ -167,6 +185,14 @@ function Map.Reason()
 	return Map.lastReason or "";
 end
 
+--- Let the window that owns the detail pane set the one objectives switch. The
+--- map window is the only owner of its markers; this just hands the state over.
+function Map.SetObjectives(show)
+	local window = MagicQuestLog.MapWindow;
+	if window == nil or window.applyObjectives == nil then return false; end
+	return window.applyObjectives(show == true);
+end
+
 --- Close the map. Every marker belongs to the record that opened the window, so
 --- the next Show builds a fresh one instead of reusing stale points.
 function Map.Close()
@@ -181,9 +207,13 @@ end
 
 --- Open the map for a record. options:
 ---   showObjectives     draw the numbered objective rings
+---   done               colour the giver marker green instead of gold
 ---   onStep(step)       a ring was clicked; the window closes first
 ---   onToggleObjectives(show)  the one switch on the map was used
 ---   language           override the client language for titles and words
+---   givers             reserved: additional quest givers of the current result
+---                      list (stacks with a count). Not drawn yet; it waits for
+---                      a decision, so the map stays one record at a time.
 --- Returns false and opens nothing when the record has no proven position.
 function Map.Show(record, strings, context, options)
 	options = options or {};
@@ -200,6 +230,11 @@ function Map.Show(record, strings, context, options)
 	local language = languageOf(options);
 	local texts = TEXTS[language];
 	local showObjectives = options.showObjectives == true;
+	-- Gold = open, green = done, blue = in progress, grey = not counted.
+	local state = options.state;
+	if state ~= "done" and state ~= "running" and state ~= "gray" then
+		state = options.done == true and "done" or "open";
+	end
 
 	local giver = place(record.gt);
 	local background = giver and giver.entry or nil;
@@ -248,6 +283,7 @@ function Map.Show(record, strings, context, options)
 	window.stackOwner = false;
 	window.layer = false;
 	window.markerList = {};
+	window.objectives = showObjectives;
 	window.stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0, giver = false };
 	window:SetSize(width, height);
 	window:SetPosition(math.max(0, math.floor((display:GetWidth() - width) / 2)),
@@ -284,23 +320,28 @@ function Map.Show(record, strings, context, options)
 
 	local giverIcon = Turbine.UI.Control();
 	giverIcon:SetParent(window);
-	giverIcon:SetSize(PIN, PIN);
-	giverIcon:SetPosition(10, footerTop + 4);
+	giverIcon:SetSize(MARKER, MARKER);
+	giverIcon:SetPosition(6, footerTop + 1);
 	giverIcon:SetMouseVisible(false);
-	giverIcon:SetBackground(GIVER_TEXTURE);
+	giverIcon:SetBackground(RING_TEXTURE);
+	local legendDot = solid(giverIcon, Theme.Gold);
+	legendDot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
+	legendDot:SetSize(GIVER_DOT, GIVER_DOT);
 	local giverLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.giver);
-	giverLabel:SetPosition(32, footerTop + 5);
-	giverLabel:SetSize(120, 18);
+	giverLabel:SetPosition(36, footerTop + 5);
+	giverLabel:SetSize(150, 18);
+	window.giverLegend = giverLabel;
 
 	local ringIcon = Turbine.UI.Control();
 	ringIcon:SetParent(window);
-	ringIcon:SetSize(RING, RING);
-	ringIcon:SetPosition(160, footerTop + 2);
+	ringIcon:SetSize(MARKER, MARKER);
+	ringIcon:SetPosition(190, footerTop + 1);
 	ringIcon:SetMouseVisible(false);
 	ringIcon:SetBackground(RING_TEXTURE);
 	local ringLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.target);
-	ringLabel:SetPosition(188, footerTop + 5);
+	ringLabel:SetPosition(220, footerTop + 5);
 	ringLabel:SetSize(200, 18);
+	window.ringLegend = ringLabel;
 
 	local note = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Gold, "");
 	note:SetPosition(10, footerTop + 26);
@@ -408,24 +449,29 @@ function Map.Show(record, strings, context, options)
 				local marker = Turbine.UI.Control();
 				marker:SetParent(layer);
 				marker:SetMouseVisible(true);
-				local entry = { control = marker, items = group.items, count = #group.items };
+				marker:SetSize(MARKER, MARKER);
+				marker:SetBackground(RING_TEXTURE);
+				-- Deliberately no back colour: it would paint the transparent
+				-- corners and the marker would look like a dark square.
+				marker:SetPosition(math.max(0, math.min(mapW - MARKER, group.sx - MARKER / 2)),
+					math.max(0, math.min(mapH - MARKER, group.sy - MARKER / 2)));
+				local entry = { control = marker, items = group.items, count = #group.items,
+					x = group.sx, y = group.sy };
 				local step = group.items[1].step;
 				if #group.items == 1 and group.items[1].kind == "giver" then
-					marker:SetSize(PIN, PIN);
-					marker:SetBackground(GIVER_TEXTURE);
-					marker:SetPosition(math.max(0, math.min(mapW - PIN, group.sx - PIN / 2)),
-						math.max(0, math.min(mapH - PIN, group.sy - PIN / 2)));
+					-- Ring plus a filled dot in the status colour.
+					local dot = solid(marker, DOT_COLOUR[state] or Theme.Gold);
+					dot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
+					dot:SetSize(GIVER_DOT, GIVER_DOT);
 					entry.kind = "giver";
+					entry.state = state;
+					entry.dot = dot;
 				else
-					marker:SetSize(RING, RING);
-					marker:SetBackground(RING_TEXTURE);
-					marker:SetPosition(math.max(0, math.min(mapW - RING, group.sx - RING / 2)),
-						math.max(0, math.min(mapH - RING, group.sy - RING / 2)));
 					local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
 					local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
 						Theme.Background, caption);
 					number:SetPosition(0, 0);
-					number:SetSize(RING, RING);
+					number:SetSize(MARKER, MARKER);
 					number:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleCenter);
 					entry.label = number;
 					if #group.items == 1 then
@@ -456,13 +502,31 @@ function Map.Show(record, strings, context, options)
 		if giver == nil then notes[#notes + 1] = texts.nogiver; end
 		note:SetText(table.concat(notes, "  ·  "));
 		note:SetForeColor(stats.hidden > 0 and Theme.Gold or Theme.Weak);
+		-- The legend says what is actually on the map.
+		if window.giverLegend ~= nil then
+			window.giverLegend:SetText(string.format(texts.giverLine, stats.giver and 1 or 0));
+		end
+		if window.ringLegend ~= nil then
+			window.ringLegend:SetText(string.format(texts.targetLine, stats.objectives));
+		end
 	end
 
-	toggle.Click = function()
-		showObjectives = not showObjectives;
-		toggle:SetActive(showObjectives);
-		if options.onToggleObjectives ~= nil then options.onToggleObjectives(showObjectives); end
+	--- The single switch. A caller (the detail pane) can hand the same state in
+	--- through Map.SetObjectives; an unchanged value redraws nothing.
+	local function applyObjectives(show)
+		show = show == true;
+		if window.objectives == show then return false; end
+		window.objectives = show;
+		showObjectives = show;
+		toggle:SetActive(show);
 		drawMarkers();
+		return true;
+	end
+	window.applyObjectives = applyObjectives;
+
+	toggle.Click = function()
+		applyObjectives(not window.objectives);
+		if options.onToggleObjectives ~= nil then options.onToggleObjectives(window.objectives); end
 	end;
 
 	drawMarkers();

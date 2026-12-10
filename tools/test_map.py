@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 
 from lupa.lua51 import LuaRuntime
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin/MagicQuestLog'
@@ -143,10 +144,26 @@ assert(window.canvas.background == bree.im, "the client map texture is loaded by
 local stats = M.Stats();
 assert(stats.markers == 1 and stats.giver, "only the quest giver is drawn by default: " .. tostring(stats.markers));
 assert(#window.markerList == 1 and window.markerList[1].kind == "giver", "the giver is the one marker");
+-- The marker is the 24 px ring texture, drawn without a back colour: a colour
+-- behind the transparent corners is the dark square the game showed.
+local giver = window.markerList[1];
+local control = giver.control;
+assert(control:GetWidth() == 24 and control:GetHeight() == 24, "the marker is drawn at 24 px");
+assert(control.background == "MagicQuestLog/Resources/marker.tga", "the ring texture, not the pin");
+assert(rawget(control, "backColor") == nil, "no back colour behind the transparent ring");
+assert(math.abs(control:GetLeft() + 12 - giver.x) <= 1
+	and math.abs(control:GetTop() + 12 - giver.y) <= 1, "the marker sits centred on its point");
+assert(giver.state == "open" and giver.dot ~= nil, "the open giver carries a gold dot");
+assert(window.giverLegend:GetText() == "1 Questgeber", "the legend counts the giver: "
+	.. tostring(window.giverLegend:GetText()));
+assert(window.ringLegend:GetText() == "0 Ziele", "the legend counts the rings: "
+	.. tostring(window.ringLegend:GetText()));
 
 -- ---- The one switch shows objectives and rings ---------------------------
 window.toggle.Click(window.toggle, nil);
 assert(toggles[1] == true, "switch reports its new state");
+assert(window.ringLegend:GetText() == "3 Ziele", "the legend follows the switch: "
+	.. tostring(window.ringLegend:GetText()));
 stats = M.Stats();
 assert(stats.markers == 3, "three marker groups: " .. tostring(stats.markers));
 assert(stats.stacks == 1 and stats.objectives == 3, "giver and step 2 share one stack");
@@ -172,6 +189,8 @@ for _, marker in ipairs(MagicQuestLog.MapWindow.markerList) do
 end
 assert(single ~= nil, "the step 1 ring exists");
 assert(single.label:GetText() == "1", "the ring shows its step number as text");
+assert(single.label.alignment == Turbine.UI.ContentAlignment.MiddleCenter, "the number sits inside the ring");
+assert(rawget(single.control, "backColor") == nil, "objective rings have no back colour either");
 single.control.MouseClick(single.control, nil);
 assert(steps[#steps] == 1, "the ring jumps to its own step");
 assert(not M.IsOpen(), "a target click closes the map");
@@ -209,6 +228,22 @@ assert(M.Show(mixed, nil, nil, { showObjectives = true }));
 assert(M.Stats().markers == 1 and M.Stats().other == 1, "the other-map objective is not drawn here");
 assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "1 Ziele auf anderen Karten", 1, true) ~= nil,
 	"the footer names the other map");
+M.Close();
+
+-- ---- Marker colour follows the record state ------------------------------
+M.Close();
+assert(M.Show(record, nil, nil, { showObjectives = false, state = "done" }), "done map opens");
+local doneGiver = MagicQuestLog.MapWindow.markerList[1];
+assert(doneGiver.state == "done" and doneGiver.dot.backColor == MagicQuestLog.Theme.Done,
+	"a done marker is green");
+M.Close();
+assert(M.Show(record, nil, nil, { showObjectives = false, state = "running" }));
+assert(MagicQuestLog.MapWindow.markerList[1].dot.backColor == MagicQuestLog.Theme.Running,
+	"a running marker is blue");
+M.Close();
+assert(M.Show(record, nil, nil, { showObjectives = false, state = "gray" }));
+assert(MagicQuestLog.MapWindow.markerList[1].dot.backColor == MagicQuestLog.Theme.Weak,
+	"an uncounted marker is grey");
 M.Close();
 
 -- ---- Empty cases: no window without a proven position --------------------
@@ -286,6 +321,20 @@ def run():
     assert 'sha256 ' + build_map_index.source_hash() in text, 'index names its source'
     assert text.count('im=0x') == 232 and text.count('imd=') == 232, 'every map names its texture in hex and decimal'
     assert text.count(',f=1,') == 226, 'exactly 226 rows carry a usable frame'
+    # The marker texture must be a 32-bit Targa whose transparent corners really
+    # are transparent; a missing alpha channel paints a dark square in the game.
+    marker = (PLUGIN / 'Resources/marker.tga').read_bytes()
+    assert marker[2] == 2, 'marker.tga is uncompressed true colour'
+    assert marker[16] == 32 and marker[17] & 0x0F == 8, 'marker.tga is 32-bit with 8 alpha bits'
+    with Image.open(PLUGIN / 'Resources/marker.tga') as image:
+        rgba = image.convert('RGBA')
+        width, height = rgba.size
+        assert (width, height) == (24, 24), 'marker.tga is drawn at 24 px'
+        alpha = rgba.getchannel('A')
+        for corner in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
+            assert alpha.getpixel(corner) == 0, 'outside the ring is transparent'
+        opaque = sum(alpha.point(lambda value: 1 if value > 200 else 0).histogram()[1:])
+        assert opaque > 60, 'the ring itself is opaque'
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
     for name in ('Class.lua', 'Theme.lua', 'Frame.lua', 'Map.lua'):
@@ -300,6 +349,7 @@ def run():
     print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
     print('PASS: empty records, unknown maps and a missing index open no window at all')
     print('PASS: at most 250 marker groups are drawn, the rest is named in the footer')
+    print('PASS: the marker texture is a 32-bit Targa with alpha, transparent outside its 24 px ring')
     return 0
 
 

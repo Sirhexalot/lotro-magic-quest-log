@@ -38,7 +38,10 @@ ICONS = {
     'search': ('search', 16, '#c8c8c8'),
     'clear': ('x', 14, '#c8c8c8'),
     'mappin': ('map-pin', 18, '#f0d18c'),
-    'marker': ('circle', 22, '#d6b35a'),
+    # 24 px, drawn at exactly the size the client shows: it resamples poorly.
+    'marker': ('circle', 24, '#d6b35a'),
+    # Plugin manager icon (64 px, the size the manager draws).
+    'pluginicon': ('scroll-text', 64, '#f0d18c'),
     'closed': ('chevron-right', 11, '#c8c8c8'),
     'open': ('chevron-down', 11, '#c8c8c8'),
     'todo': ('circle', 12, '#9a9a9a'),

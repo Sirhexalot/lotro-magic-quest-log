@@ -69,28 +69,37 @@ local function children(id)
 	return {};
 end
 insideMore = children(S.more);
--- The epic story's list sections must order Prolog, Buch 9, Buch 10, Epilog.
+-- The epic story has volumes as a third tree level; their lists order Prolog,
+-- Buch 9, Buch 10, Epilog numerically.
 local story = nil;
 for _, node in ipairs(root.order) do
 	if node.name == S.more then
 		for _, child in ipairs(node.order) do if child.name == S.story then story = child; end end
 	end
 end
-sections = {};
-for _, record in ipairs(story.items) do sections[#sections + 1] = record.section; end
+volumes = {};
+volumeSections = {};
+for _, child in ipairs(story.order) do
+	volumes[#volumes + 1] = child.name;
+	local names = {};
+	for _, record in ipairs(child.items) do names[#names + 1] = record.section; end
+	volumeSections[#volumeSections + 1] = table.concat(names, " | ");
+end
 ''')
     order = [str(value) for value in lua.eval('order').values()]
     inside = [str(value) for value in lua.eval('insideMore').values()]
-    sections = [str(value) for value in lua.eval('sections').values()]
+    volumes = [str(value) for value in lua.eval('volumes').values()]
+    sections = [str(value) for value in lua.eval('volumeSections').values()]
     print('PASS: first level: ' + ' · '.join(order))
     print('PASS: inside "Weitere Inhalte": ' + ' · '.join(inside))
-    print('PASS: epic story sections: ' + ' · '.join(sections))
+    print('PASS: epic story volumes: ' + ' · '.join(volumes) + ' / ' + ' · '.join(sections))
     expected = ['Eriador', 'Rhovanion', 'Mordor', 'Haradwaith', 'Weitere Inhalte']
     assert order == expected, order
     assert inside == ['Epische Geschichte', 'Feste und Ereignisse'], inside
-    assert sections[0].startswith('Band I > Prolog'), sections
-    assert 'Buch 9' in sections[1] and 'Buch 10' in sections[2], sections
-    assert sections[3] == 'Band II > Epilog', sections
+    assert volumes == ['Band I', 'Band II'], volumes
+    assert sections[0].startswith('Prolog'), sections
+    assert 'Buch 9' in sections[1] and 'Buch 10' in sections[1], sections
+    assert sections[1].rstrip().endswith('Epilog'), sections
     print('PASS: region order follows the game, "Weitere Inhalte" last; books and '
           'chapters numeric, Prolog first, Epilog last')
 

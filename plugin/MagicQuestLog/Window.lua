@@ -114,6 +114,10 @@ local TAB_PAD = 5;
 local STATUSES = { "open", "running", "done", "all" };
 -- Entries are added in pages; the rest arrives on request instead of on startup.
 local PAGE = 120;
+-- Tree counters stay on one line: "1042/4170" needs 66 px, and a hit count
+-- beside it ("1042/4170  ·  57") needs 120. The name takes the rest.
+local COUNTER = 66;
+local COUNTER_HITS = 120;
 
 --- Docked tab: icon and label, no right edge so it reads as attached to the frame.
 local function makeTab(parent, text, icon)
@@ -186,6 +190,7 @@ function Window:Constructor(strings, catalogs)
 	self.kind = "quests";
 	self.query = "";
 	self.expanded = {};
+	self.searchExpanded = {};
 	self.rows = {};
 	self.actions = {};
 	self.resultActions = {};
@@ -204,8 +209,14 @@ function Window:Constructor(strings, catalogs)
 	self.running = false;
 	self.level = false;
 	self.record = false;
-	self.command = false;
 	self.showObjectives = false;
+	self.stepTarget = nil;
+	-- Real values: on a client class an unset field reads back as a method,
+	-- which would look like a click already running.
+	self.rowClicking = false;
+	self.lastTreePath = false;
+	self.lastTreeAt = -100;
+	self.resultsKey = false;
 	self.treeCacheKey = false;
 	self.pendingWork = false;
 	self.pendingWorkAt = 0;
@@ -407,7 +418,9 @@ function Window:Constructor(strings, catalogs)
 		self.treeEdge[index] = line;
 	end
 	self.tree.SelectedIndexChanged = function()
-		if self.building then return; end
+		-- The click itself already ran the row action; the selection event that
+		-- follows it must not run the same action a second time.
+		if self.building or self.rowClicking then return; end
 		local index = self.tree:GetSelectedIndex();
 		self.tree:SetSelectedIndex(0);
 		if index == nil or index == 0 then return; end
@@ -445,11 +458,25 @@ function Window:Constructor(strings, catalogs)
 	-- Detail pane: fixed title and meta line, then a scrollable list of blocks.
 	self.detailSurface = Solid(self, Theme.Surface);
 	self.detailSurface:SetMouseVisible(false);
+	-- Opaque header: a long title and the meta line never let the list show
+	-- through, and the list starts below them.
+	self.detailHeader = Solid(self, Theme.Surface);
+	self.detailHeader:SetMouseVisible(false);
 	self.detailTitle = makeLabel(self, self.font, self.trim);
 	self.detailTitle:SetSelectable(true);
 	self.detailTitle:SetMultiline(true);
+	self.detailTitle:SetMouseVisible(true);
+	self.detailTitleFull = false;
+	self.detailTitleTruncated = false;
+	-- A title cut to two lines names its full text on hover.
+	self.detailTitle.MouseEnter = function()
+		if self.detailTitleTruncated and self.detailTitleFull ~= nil then
+			Tooltip:Show(self.detailTitle, { name = self.detailTitleFull }, self.strings);
+		end
+	end;
+	self.detailTitle.MouseLeave = function() Tooltip:Hide(self.detailTitle); end;
 	self.detailMeta = makeLabel(self, self.small, self.dim);
-	self.detailStatus = makeStatusMark(self, 18);
+	self.detailStatus = makeStatusMark(self, 12);
 	self.detailStatus:SetVisible(false);
 	self.detailStatusText = makeLabel(self, self.small, self.dim);
 	self.detailStatusText:SetVisible(false);
@@ -463,32 +490,26 @@ function Window:Constructor(strings, catalogs)
 	self.detailScroll:SetWidth(12);
 	self.detailList:SetVerticalScrollBar(self.detailScroll);
 
-	-- Map row: the pin is a quickslot with a MoorMap alias, exactly as before.
+	-- Map row: one real button in the "who and where" block, no quickslot. It
+	-- appears only for a proven position (Map.Available) and opens the plugin's
+	-- own map window; its coordinate line names the position it will show.
 	self.mapRow = Turbine.UI.Control();
 	self.mapRow:SetSize(200, 28);
 	self.mapRow:SetBackColor(Theme.SurfaceHigh);
 	self.mapRow:SetMouseVisible(true);
-	self.mapSlot = Turbine.UI.Lotro.Quickslot();
-	self.mapSlot:SetParent(self.mapRow);
-	self.mapSlot:SetPosition(1, 1);
-	self.mapSlot:SetSize(26, 26);
-	self.mapSlot:SetAllowDrop(false);
-	self.mapSlot:SetVisible(false);
-	self.mapShortcut = Turbine.UI.Lotro.Shortcut(Turbine.UI.Lotro.ShortcutType.Alias, "");
-	self.mapShortcut:SetData("");
-	self.mapSlot:SetShortcut(self.mapShortcut);
-	self.mapCommand = false;
-	self.mapSlot.DragDrop = function() self.mapSlot:SetShortcut(self.mapShortcut); end;
-	self.mapCover = Solid(self.mapRow, Theme.SurfaceHigh);
-	self.mapCover:SetPosition(1, 1);
-	self.mapCover:SetSize(26, 26);
-	self.mapIcon = makeImage(self.mapCover, "mappin");
-	self.mapIcon:SetPosition(4, 4);
-	self.mapLabel = makeLabel(self.mapRow, self.body, self.accent, strings.mapshow);
-	self.mapLabel:SetPosition(36, 1);
-	self.mapLabel:SetSize(110, 26);
+	-- 18 px pin with 4 px to the edge, then the button.
+	self.mapIcon = makeImage(self.mapRow, "mappin");
+	self.mapIcon:SetPosition(4, 5);
+	self.mapButton = FlatButton(strings.mapshow);
+	self.mapButton:SetParent(self.mapRow);
+	self.mapButton:SetSize(110, 24);
+	self.mapButton:SetPosition(26, 2);
+	self.mapButton:SetFont(self.body);
+	self.mapButton:SetVisible(false);
+	self.mapButton.Click = function() self:ShowMap(); end;
 	self.mapInfo = makeLabel(self.mapRow, self.small, self.dim);
-	self.mapInfo:SetPosition(150, 0);
+	self.mapInfo:SetPosition(140, 4);
+	self.mapInfo:SetSize(140, 20);
 	self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 
 	-- Chain row: previous and next entry of the quest chain.
@@ -508,19 +529,19 @@ function Window:Constructor(strings, catalogs)
 	self.chainPrev.Click = function() self:JumpTo(self.chainPrevTarget); end;
 	self.chainNext.Click = function() self:JumpTo(self.chainNextTarget); end;
 
-	-- Catalogue address, selectable text in two lines.
+	-- Catalogue address: one fixed line at the bottom of the pane, never scrolled.
 	self.sourceLabel = makeLabel(self, self.small, Theme.Weak);
 	self.sourceLabel:SetSelectable(true);
-	self.sourceLabel:SetMultiline(true);
+	self.sourceLabel:SetMultiline(false);
 	self.sourceLabel:SetVisible(false);
 
 	self.stepsButton = FlatButton(strings.showsteps);
 	self.stepsButton:SetParent(self);
-	self.stepsButton:SetSize(170, 24);
+	self.stepsButton:SetSize(170, 26);
 	self.stepsButton:SetFont(self.body);
 	self.stepsButton.Click = function()
-		self.showObjectives = true;
-		if self.record then self:ShowDetails(self.record, true); end
+		-- One switch for both directions, shared with the map window.
+		self:SetObjectives(not self.showObjectives);
 	end
 	self.stepsButton:SetVisible(false);
 
@@ -671,6 +692,8 @@ function Window:Search(text)
 	self.pendingQuery = false;
 	if text == self.query then return; end
 	self.query = text;
+	-- A new search starts with collapsed matching branches.
+	self.searchExpanded = {};
 	self.visibleResults = PAGE;
 	self:Rebuild();
 end
@@ -695,7 +718,9 @@ function Window:SetFilter(filter)
 	settingsNow.filter = filter;
 	MagicQuestLog.Settings.Save();
 	-- A status switch only picks another prepared list; no new catalog pass.
+	-- The tree numbers and dimming follow the status, so they are redrawn.
 	self.visibleResults = PAGE;
+	self:RenderTree();
 	self:RenderChips();
 	self:RenderResults();
 	self:RenderFooter();
@@ -744,7 +769,10 @@ function Window:Rebuild(force)
 		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. tostring(self.level)
 		.. "\1" .. tostring(self.running and "live" or "?")
 		.. "\1" .. tostring(self.minLevel) .. "-" .. tostring(self.maxLevel)
-		.. "\1" .. facetKey(self.questFilters) .. "\1" .. deedKey;
+		.. "\1" .. facetKey(self.questFilters) .. "\1" .. deedKey
+		-- The available list is built only when that filter is on, so the cache
+		-- key must say whether it is.
+		.. "\1" .. tostring(self.filter == "available");
 	if force or self.treeCacheKey ~= key or self.root == nil then
 		local buildStarted = perf.Now();
 		self.root = Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context, {
@@ -752,10 +780,12 @@ function Window:Rebuild(force)
 			minLevel = self.minLevel or nil, maxLevel = self.maxLevel or nil,
 			questFilters = self.kind == "quests" and self.questFilters or nil,
 			deedFilters = self.kind == "deeds" and self.deedFilters or nil,
+			available = self.filter == "available",
 		});
 		perf.Record("Model.Build", buildStarted);
 		self.treeCacheKey = key;
 		self.rowCache = {};
+		self.resultsKey = false;
 		if self.areaPath and self.areaNodes[self.areaPath] == nil then self.areaPath = false; end
 	end
 	self:RenderChips();
@@ -795,15 +825,24 @@ function Window:RenderStatusButtons(node)
 end
 
 function Window:RenderResults()
-	self.building = true;
-	self.results:ClearItems();
-	self.resultActions = {};
-	self.highlightedResult = false;
-	self.emptyLabel:SetVisible(false);
-	local node = self.areaPath and self.areaNodes[self.areaPath] or nil;
+	local status = self:HitStatus();
 	local searching = self.query ~= "";
-	if searching then node = self.root; end
+	local node = self.areaPath and self.areaNodes[self.areaPath] or nil;
+	local global = false;
+	if searching then
+		-- A branch chosen during the search keeps the search and shows its own
+		-- hits; without one the whole catalogue's hits are listed.
+		if node == nil then node, global = self.root, true; end
+	elseif node == nil and status ~= "all" then
+		-- No area picked yet: a status button shows its list across all areas
+		-- instead of doing nothing. The heading says so.
+		node, global = self.root, true;
+	end
 	if node == nil then
+		self.building = true;
+		self.results:ClearItems();
+		self.resultActions = {};
+		self.highlightedResult = false;
 		self.resultsHeading:SetText("");
 		self.emptyLabel:SetText(self.strings.startguide);
 		self.emptyLabel:SetVisible(true);
@@ -815,16 +854,38 @@ function Window:RenderResults()
 		return;
 	end
 	self:RenderStatusButtons(node);
-	self.resultsHeading:SetText(node.name);
-	local status = self.filter;
-	if status == "available" and self.completed == false then status = "all"; end
 	local list = (node.lists or {})[status] or (node.lists or {}).all or {};
+	if searching then
+		if global then
+			self.resultsHeading:SetText(string.format("%s %s  ·  %d %s",
+				self.strings.searchresults, self.query, #list, self.strings.results));
+		else
+			self.resultsHeading:SetText(string.format("%s %s  ·  %s  ·  %d %s",
+				self.strings.searchresults, self.query, node.name, #list, self.strings.results));
+		end
+	elseif global then
+		self.resultsHeading:SetText(self.strings.allareas .. "  ·  " .. self.strings["filter" .. status]);
+	else
+		self.resultsHeading:SetText(node.name);
+	end
+	-- Expanding or collapsing a branch must not rebuild the same list of rows:
+	-- the key names everything the middle pane shows. A new area, status, search
+	-- or page changes it; a click that only toggles a branch does not.
+	local cacheKey = table.concat({ tostring(self.areaPath), self.query, status,
+		tostring(self.visibleResults), tostring(global), tostring(#list) }, "\1");
+	if self.resultsKey == cacheKey then return; end
+	self.resultsKey = cacheKey;
+	self.building = true;
+	self.results:ClearItems();
+	self.resultActions = {};
+	self.highlightedResult = false;
+	self.emptyLabel:SetVisible(false);
 	if node.sorted == nil then node.sorted = {}; end
 	local sorted = node.sorted[status];
 	if sorted == nil then
 		sorted = {};
 		for _, record in ipairs(list) do sorted[#sorted + 1] = record; end
-		if searching then
+		if searching or global then
 			table.sort(sorted, function(a, b)
 				if a.sortKey == b.sortKey then return tostring(a.id) < tostring(b.id); end
 				return a.sortKey < b.sortKey;
@@ -838,10 +899,6 @@ function Window:RenderResults()
 		node.sorted[status] = sorted;
 	end
 	self.shownResults = #sorted;
-	if searching then
-		self.resultsHeading:SetText(string.format("%s %s  ·  %d %s",
-			self.strings.searchresults, self.query, #sorted, self.strings.results));
-	end
 	if #sorted == 0 then
 		self.emptyLabel:SetText(self.strings.emptyresults);
 		self.emptyLabel:SetVisible(true);
@@ -855,9 +912,11 @@ function Window:RenderResults()
 	self.emptyReset:SetVisible(false);
 	local limited = math.min(#sorted, self.visibleResults);
 	if searching then
-		self:AddEntries(sorted, limited, "S" .. tostring(self.query));
+		self:AddEntries(sorted, limited, "S" .. tostring(self.query), false);
+	elseif global then
+		self:AddEntries(sorted, limited, "G", false);
 	else
-		self:AddEntries(sorted, limited, "A" .. tostring(self.areaPath));
+		self:AddEntries(sorted, limited, "A" .. tostring(self.areaPath), true);
 	end
 	if limited < #sorted then
 		local more = Turbine.UI.Control();
@@ -897,6 +956,13 @@ function Window:HasNarrowing()
 	return false;
 end
 
+--- The status the tree counts against: the one the middle list shows.
+function Window:HitStatus()
+	local status = self.filter;
+	if status == "available" and self.completed == false then status = "all"; end
+	return status;
+end
+
 --- Remove the search, the level band, the status and every dialog facet.
 function Window:ClearFilters()
 	self.query = "";
@@ -927,50 +993,69 @@ function Window:AddResultRow(control, action)
 	self.resultActions[self.results:GetItemCount()] = action;
 end
 
-function Window:AddEntries(records, limit, prefix)
-	local sectioned = not string.find(prefix, "^S", 1, true);
+function Window:AddEntries(records, limit, prefix, sectioned)
 	local current, key = nil, nil;
+	local stripe = 0;
 	for index = 1, limit do
 		local record = records[index];
 		if sectioned then
 			local section = record.section or "";
 			local sectionKey = prefix .. "#" .. section;
-			if section ~= current then
+			local changed = section ~= current;
+			if changed then
 				current, key = section, sectionKey;
+				-- Only a node that still has deeper path parts gets a section
+				-- header; a plain group lists its entries without one.
+				if section ~= "" then stripe = 0; end
+			end
+			if changed and section ~= "" then
 				local counts = 0;
 				for later = index, #records do
 					if (records[later].section or "") ~= section then break; end
 					counts = counts + 1;
 				end
+				-- Header: wrapping text gets the room beside a right-aligned count.
+				local width = math.max(80, self.results:GetWidth() - 16);
+				local numberWidth = 30;
+				local textWidth = math.max(20, width - numberWidth - 12);
+				local title = section ~= "" and section or self.strings.general;
+				local height = math.max(26, self:RowHeight(title, textWidth));
 				local header = Turbine.UI.Control();
 				header:SetParent(self.results);
-				header:SetSize(200, 26);
+				header:SetSize(width, height);
 				header:SetBackColor(Theme.Background);
 				header:SetMouseVisible(false);
 				local line = rule(header, Theme.Border);
 				line:SetPosition(0, 0);
-				line:SetSize(200, 1);
-				local label = makeLabel(header, self.body, self.trim, section ~= "" and section or self.strings.general);
-				label:SetPosition(2, 4);
-				label:SetSize(160, 22);
+				line:SetSize(width, 1);
+				local label = makeLabel(header, self.body, self.trim, title);
+				label:SetMultiline(true);
+				label:SetPosition(2, 0);
+				label:SetSize(textWidth, height);
 				local count = makeLabel(header, self.small, self.dim, tostring(counts));
-				count:SetPosition(164, 4);
-				count:SetSize(30, 22);
+				count:SetMultiline(false);
+				count:SetPosition(width - numberWidth - 4, 0);
+				count:SetSize(numberWidth, LINE);
 				count:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+				header.textLabel, header.number = label, count;
 				header.label, header.text, header.status, header.marker = false, false, false, false;
 				self:AddResultRow(header, nil);
 			end
 		end
-		self:AddEntry(record, records, limit, index);
+		stripe = stripe + 1;
+		self:AddEntry(record, records, limit, index, stripe);
 	end
 end
 
-function Window:AddEntry(record, records, limit, index)
+function Window:AddEntry(record, records, limit, index, stripe)
 	local row = Turbine.UI.Control();
 	-- Result rows are always new controls and the list box expects its items as
 	-- children; the parent is set before AddItem, never during it.
 	row:SetParent(self.results);
-	row:SetBackColor(Theme.Inset);
+	-- Zebra stripes keep a wrapped name from melting into its neighbour; the
+	-- section header starts the count again.
+	row.baseBack = (stripe == nil or stripe % 2 == 1) and Theme.Inset or Theme.RowAlt;
+	row:SetBackColor(row.baseBack);
 	row:SetMouseVisible(true);
 	if self.completed and not record.sessionPlay and not record.excluded and not record.monsterPlay then
 		local mark = makeStatusMark(row, 12);
@@ -997,22 +1082,33 @@ function Window:AddEntry(record, records, limit, index)
 	label:SetText(name);
 	row.label, row.text = false, label;
 	local level = makeLabel(row, self.small, self.dim, self.strings.level .. " " .. (Model.LevelText(record) or "–"));
+	level:SetMultiline(false);
 	level:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+	-- A narrow list shows the name only; the level is in the detail pane.
+	level:SetVisible(self.results:GetWidth() >= 260);
 	row.level, row.marker = level, false;
+	-- A dark edge under every entry, so two rows of the same stripe stay apart.
+	row.separator = Solid(row, Theme.EdgeDark);
+	row.separator:SetMouseVisible(false);
+	row.edge = Solid(row, Theme.Accent);
+	row.edge:SetMouseVisible(false);
+	row.edge:SetVisible(false);
 	self:Sizes(row, self.results);
 	self.results:AddItem(row);
-	self.resultActions[self.results:GetItemCount()] = function()
-		if self.highlightedResult then self.highlightedResult:SetBackColor(Theme.Inset); end
+	local function select()
+		if self.highlightedResult then
+			self.highlightedResult:SetBackColor(self.highlightedResult.baseBack or Theme.Inset);
+			if self.highlightedResult.edge then self.highlightedResult.edge:SetVisible(false); end
+		end
 		row:SetBackColor(self.selectedBack);
+		if row.edge then row.edge:SetVisible(true); end
 		self.highlightedResult = row;
 		self:ShowDetails(record);
-	end;
+	end
+	self.resultActions[self.results:GetItemCount()] = select;
 	row.MouseClick = function(_, args)
 		if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
-		if self.highlightedResult then self.highlightedResult:SetBackColor(Theme.Inset); end
-		row:SetBackColor(self.selectedBack);
-		self.highlightedResult = row;
-		self:ShowDetails(record);
+		select();
 	end;
 end
 
@@ -1020,8 +1116,12 @@ end
 function Window:AddNode(node, depth, parentPath)
 	local path = parentPath .. depth .. "/" .. tostring(node.key);
 	local hasChildren = #node.order > 0;
+	local searching = self.query ~= "";
+	-- While searching, the tree is pruned to matching branches and the numbers
+	-- are hits, not progress. Children open on a click, not before.
+	if searching and (node.hits == nil or (node.hits.all or 0) == 0) then return; end
 	self.areaNodes[path] = node;
-	local open = self.expanded[path] == true;
+	local open = searching and (self.searchExpanded[path] == true) or (not searching and self.expanded[path] == true);
 	local row = self.rowCache[path];
 	if row == nil then
 		row = Turbine.UI.Control();
@@ -1050,39 +1150,60 @@ function Window:AddNode(node, depth, parentPath)
 		end
 		self.rowCache[path] = row;
 	end
+	-- While anything narrows the list (search, level, dialog facets or a status
+	-- other than "all"), each branch also names how many entries the click would
+	-- leave, and a branch without any is dimmed. The bar stays progress.
+	local narrowing = self:HasNarrowing();
+	local hits = nil;
+	if node.hits ~= nil then hits = node.hits[self:HitStatus()]; end
+	local progress = node.progress or node;
+	local counter = Model.Counter(progress);
+	if searching and node.hits ~= nil then
+		counter = tostring(node.hits.all or 0);
+	elseif narrowing and hits ~= nil then
+		counter = counter .. "  ·  " .. tostring(hits);
+	end
+	row.count:SetText(counter);
+	row.count:SetMultiline(false);
+	row.hitsAll = (node.hits ~= nil and node.hits.all) or 0;
+	row.label:SetForeColor((narrowing and not searching and hits == 0) and self.dim or self.trim);
+	row.dimmed = narrowing and not searching and hits == 0;
+	local bar = rawget(row, "bar");
+	if bar ~= nil then bar:SetVisible(not searching); end
 	row:SetBackColor(self.areaPath == path and self.selectedBack or Theme.Inset);
 	if row.marker then row.marker:SetBackground(ICONS[open and "open" or "closed"]); end
 	row.click = function()
-		local wasSearching = self.query ~= "";
-		if wasSearching then
-			self.query = "";
-			if self.searchBox ~= nil then self.searchBox:SetText(""); end
-		end
+		-- A row click reaches this through MouseClick and, in the client, again
+		-- through the list box's selection. One click expands once, not twice.
+		local now = Turbine.Engine.GetGameTime();
+		if self.rowClicking then return; end;
+		if self.lastTreePath == path and (now - (self.lastTreeAt or -100)) < 0.15 then return; end;
+		self.rowClicking = true;
+		self.lastTreePath, self.lastTreeAt = path, now;
+		local started = MagicQuestLog.Perf.Now();
+		local searching = self.query ~= "";
 		self.areaPath = path;
 		self.visibleResults = PAGE;
-		if hasChildren then self.expanded[path] = not open; end
+		-- A click during a search filters the list to this branch and keeps the
+		-- search alive; only the X clears it.
+		if hasChildren then
+			if searching then
+				self.searchExpanded[path] = not open;
+			else
+				self.expanded[path] = not open;
+			end
+		end
 		if self.highlightedTree then self.highlightedTree:SetBackColor(Theme.Inset); end
 		row:SetBackColor(self.selectedBack);
 		self.highlightedTree = row;
-		if wasSearching then
-			-- The tree in view was pruned by the search. Build the whole one again
-			-- and then show the branch; the busy line covers the catalog pass.
-			self.treeCacheKey = false;
-			self.busyLabel:SetVisible(true);
-			self.pendingWork = function()
-				self.treeCacheKey = false;
-				self:Rebuild(true);
-				local restored = self.areaNodes[path];
-				if restored ~= nil then self:ShowArea(restored); self:Layout(); end
-			end;
-			self.pendingWorkAt = Turbine.Engine.GetGameTime();
-			self:SetWantsUpdates(true);
-			return;
-		end
 		if hasChildren then self:RenderTree(); end
 		self:ShowArea(node);
 		self:RenderResults();
 		self:Layout();
+		self.rowClicking = false;
+		-- Time from the click to the drawn tree.
+		MagicQuestLog.Perf.Record("Ast " .. (open and "zu" or "auf"), started,
+			" (" .. tostring(#self.rows) .. " Zeilen)");
 	end;
 	row.MouseClick = function(_, args)
 		if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
@@ -1244,22 +1365,47 @@ function Window:Layout()
 	self.emptyReset:SetPosition(resultsLeft + 8, bodyTop + 104);
 	self.emptyReset:SetSize(math.min(200, resultsWidth - 16), 26);
 
-	self.detailSurface:SetPosition(detailLeft - 7, bodyTop - 2);
-	self.detailSurface:SetSize(detailWidth + 7, bodyHeight + 2);
-	local titleWidth = detailWidth - 32;
-	self.detailHeaderHeight = math.max(40, self:TextHeight(self.detailTitle:GetText(), titleWidth, 60) + 20);
-	self.detailTitle:SetPosition(detailLeft, bodyTop);
-	self.detailTitle:SetSize(titleWidth, self.detailHeaderHeight - 16);
-	self.detailStatus:SetPosition(detailLeft + detailWidth - 22, bodyTop + 2);
-	self.detailStatusText:SetPosition(detailLeft + detailWidth - 116, bodyTop + 2);
-	self.detailStatusText:SetSize(90, 18);
+	self.detailSurface:SetPosition(detailLeft - 1, bodyTop);
+	self.detailSurface:SetSize(detailWidth + 2, bodyHeight);
+	-- Fixed detail header: 12 + title 44 (two lines of 22) + meta 20 + 12 = 88,
+	-- also for a one-line title, so nothing jumps between records. Blocks scroll
+	-- below it; the catalogue address is a fixed footer.
+	local PAD_X, PAD_Y = 14, 12;
+	local headerHeight, footerHeight = 88, 24;
+	local textWidth = math.max(80, detailWidth - 40);
+	self.detailHeaderHeight = headerHeight;
+	self.detailHeader:SetPosition(detailLeft, bodyTop);
+	self.detailHeader:SetSize(detailWidth, headerHeight);
+	self.detailTitle:SetPosition(detailLeft + PAD_X, bodyTop + PAD_Y);
+	self.detailTitle:SetSize(textWidth, 44);
+	local metaTop = bodyTop + PAD_Y + 44;
+	self.detailMeta:SetPosition(detailLeft + PAD_X, metaTop);
+	self.detailMeta:SetSize(math.max(80, textWidth - 96), 20);
+	self.detailStatusText:SetPosition(detailLeft + detailWidth - PAD_X - 12 - 4 - 64, metaTop);
+	self.detailStatusText:SetSize(64, 20);
 	self.detailStatusText:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-	self.detailMeta:SetPosition(detailLeft, bodyTop + self.detailHeaderHeight - 16);
-	self.detailMeta:SetSize(titleWidth, 18);
-	self.detailList:SetPosition(detailLeft, bodyTop + self.detailHeaderHeight + 4);
-	self.detailList:SetSize(detailWidth, math.max(60, bodyHeight - self.detailHeaderHeight - 4));
-	self.detailScroll:SetPosition(detailWidth - 13, 0);
-	self.detailScroll:SetHeight(math.max(60, bodyHeight - self.detailHeaderHeight - 4));
+	self.detailStatus:SetPosition(detailLeft + detailWidth - PAD_X - 12, metaTop + 4);
+	self.detailList:SetPosition(detailLeft + PAD_X, bodyTop + headerHeight + 12);
+	self.detailList:SetSize(math.max(80, detailWidth - PAD_X * 2),
+		math.max(60, bodyHeight - headerHeight - 12 - footerHeight - 12));
+	self.detailScroll:SetPosition(math.max(0, self.detailList:GetWidth() - 12), 0);
+	self.detailScroll:SetHeight(self.detailList:GetHeight());
+	self.sourceLabel:SetPosition(detailLeft + PAD_X, bodyTop + bodyHeight - footerHeight);
+	self.sourceLabel:SetSize(math.max(80, detailWidth - PAD_X * 2), footerHeight);
+	-- At most two lines of title; the full text stays in the tooltip.
+	local fullTitle = self.detailTitleFull;
+	if type(fullTitle) == "string" then
+		local perLine = math.max(8, math.floor(textWidth / 9));
+		local limit = perLine * 2 - 1;
+		local needed = self:RowHeight(fullTitle, textWidth);
+		if needed > 2 * self:LineHeight() or #fullTitle > limit then
+			self.detailTitle:SetText(string.sub(fullTitle, 1, math.max(1, limit)) .. "…");
+			self.detailTitleTruncated = true;
+		else
+			self.detailTitle:SetText(fullTitle);
+			self.detailTitleTruncated = false;
+		end
+	end
 	local widthChanged = self.detailWidth ~= nil and self.detailWidth ~= detailWidth;
 	self.detailWidth = detailWidth;
 
@@ -1392,13 +1538,28 @@ function Window:Sizes(control, list)
 	local bar = rawget(control, "bar");
 	local node = rawget(control, "node");
 	local indent = (tonumber(rawget(control, "depth")) or 0) * 14;
+	-- The counter is a fixed column, wide enough for four digits a side and a
+	-- hit count beside them. A narrower label wrapped "4170" onto a second line.
+	local counterWidth = COUNTER;
+	if type(countControl) == "table" and #tostring(countControl:GetText()) > 9 then
+		counterWidth = COUNTER_HITS;
+	end
 	local height = control:GetHeight();
+	local line = self:LineHeight();
 	if type(labelControl) == "table" then
 		local left = (type(marker) == "table" and 18 or 4) + indent;
-		height = self:RowHeight(labelControl:GetText(), math.max(20, width - left - (type(countControl) == "table" and 54 or 0) - 4));
+		height = self:RowHeight(labelControl:GetText(), math.max(20, width - left - (type(countControl) == "table" and (counterWidth + 4) or 0) - 4));
 	end
+	-- Result rows: the level keeps its own right-hand column, never over the
+	-- name. Too narrow a list drops it instead of overlapping.
+	local levelVisible = type(levelControl) == "table" and levelControl:IsVisible() ~= false;
+	local nameWidth = math.max(20, width - 20 - (levelVisible and 74 or 12));
+	local textHeight = nil;
 	if type(textControl) == "table" then
-		height = self:RowHeight(textControl:GetText(), math.max(20, width - 72));
+		textHeight = self:RowHeight(textControl:GetText(), nameWidth);
+		height = textHeight;
+		-- Wrapped names get 4 px of air, so the next row is visibly apart.
+		if textHeight > line then height = textHeight + 4; end
 	end
 	if type(bar) == "table" then height = height + 5; end
 	control:SetSize(width, height);
@@ -1408,25 +1569,40 @@ function Window:Sizes(control, list)
 	if type(labelControl) == "table" then
 		local left = (type(marker) == "table" and 18 or 4) + indent;
 		labelControl:SetPosition(left, 0);
-		labelControl:SetSize(math.max(20, width - left - (type(countControl) == "table" and 54 or 0) - 4),
+		labelControl:SetSize(math.max(20, width - left - (type(countControl) == "table" and (counterWidth + 4) or 0) - 4),
 			height - (type(bar) == "table" and 5 or 0));
 	end
 	if type(countControl) == "table" then
-		countControl:SetPosition(width - 52, 0);
-		countControl:SetSize(48, height - 4);
+		countControl:SetMultiline(false);
+		countControl:SetPosition(width - counterWidth - 4, 0);
+		countControl:SetSize(counterWidth, height - 4);
+		countControl:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 		countControl:SetForeColor((node ~= nil and (node.total or 0) > 0 and (node.done or 0) >= node.total)
 			and Theme.Done or Theme.Weak);
 	end
 	if type(textControl) == "table" then
 		textControl:SetPosition(20, 0);
-		textControl:SetSize(math.max(20, width - 72), height);
+		textControl:SetSize(nameWidth, textHeight or height);
 	end
 	if type(levelControl) == "table" then
-		levelControl:SetPosition(width - 62, 0);
-		levelControl:SetSize(52, height);
+		levelControl:SetMultiline(false);
+		levelControl:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+		levelControl:SetPosition(width - 66, 0);
+		levelControl:SetSize(60, line);
 	end
 	if type(statusControl) == "table" then
-		statusControl:SetPosition(4, math.floor((height - 12) / 2));
+		-- The mark belongs to the first name line, also when the name wraps.
+		statusControl:SetPosition(4, math.max(0, math.floor((line - 12) / 2)));
+	end
+	local separator = rawget(control, "separator");
+	if type(separator) == "table" then
+		separator:SetPosition(0, math.max(0, height - 1));
+		separator:SetSize(width, 1);
+	end
+	local edge = rawget(control, "edge");
+	if type(edge) == "table" then
+		edge:SetPosition(0, 0);
+		edge:SetSize(2, height);
 	end
 	if type(bar) == "table" then
 		local barWidth = math.max(10, width - 8);
@@ -1445,9 +1621,15 @@ end
 
 function Window:ClearDetail()
 	self.detailList:ClearItems();
+	-- ClearItems alone can leave the old scroll value behind; the next record
+	-- starts at the top.
+	pcall(function() self.detailScroll:SetValue(0); end);
 	self.detailStrings = {};
 	self.detailText = false;
 	self.shownRewards = 0;
+	self.markedStepRow = false;
+	self.mapButton:SetVisible(false);
+	self.mapInfo:SetText("");
 	self.mapRow:SetVisible(false);
 	self.rewardStrip:SetVisible(false);
 	self.chainRow:SetVisible(false);
@@ -1462,48 +1644,86 @@ function Window:AddDetailItem(control)
 	self.detailList:AddItem(control);
 end
 
+--- An empty control of the given height: the only separator between blocks.
+function Window:AddDetailGap(height)
+	if height == nil or height <= 0 then return; end
+	local gap = Turbine.UI.Control();
+	gap:SetSize(1, height);
+	gap:SetBackColor(Theme.Surface);
+	gap:SetMouseVisible(false);
+	self:AddDetailItem(gap);
+end
+
+--- Section title: 1 px line, 6 px air, 14 px text, 24 px in all.
 function Window:AddDetailHeading(text)
+	local width = math.max(40, (self.detailWidth or 320) - 40);
 	local heading = Turbine.UI.Control();
-	heading:SetSize(200, 26);
+	heading:SetSize(width, 24);
 	heading:SetBackColor(Theme.Surface);
 	heading:SetMouseVisible(false);
 	local line = rule(heading, Theme.Border);
 	line:SetPosition(0, 0);
-	line:SetSize(200, 1);
-	local label = makeLabel(heading, self.sectionFont, self.dim, string.upper(text));
-	label:SetPosition(2, 6);
-	label:SetSize(180, 20);
+	line:SetSize(width, 1);
+	local label = makeLabel(heading, self.body, self.dim, string.upper(text));
+	label:SetPosition(2, 7);
+	label:SetSize(math.max(20, width - 4), 14);
 	self:AddDetailItem(heading);
 	self.detailStrings[#self.detailStrings + 1] = text;
 	return heading;
 end
 
-function Window:AddDetailText(text, colour, font, silent)
+function Window:AddDetailText(text, colour, font, silent, maxLines, minHeight)
+	local width = math.max(40, (self.detailWidth or 320) - 40);
+	local limit = (tonumber(maxLines) or 60) * self:LineHeight();
 	local label = makeLabel(self.detailList, font or self.body, colour or self.trim);
 	label:SetMultiline(true);
 	label:SetSelectable(true);
 	label:SetText(text);
-	label:SetSize(math.max(40, (self.detailWidth or 320) - 18), self:LineHeight());
-	label:SetSize(math.max(40, (self.detailWidth or 320) - 18),
-		self:TextHeight(text, math.max(40, (self.detailWidth or 320) - 18), 1200));
+	label:SetSize(width, math.max(tonumber(minHeight) or 0, self:TextHeight(text, width, limit)));
 	self:AddDetailItem(label);
 	if silent ~= true then self.detailStrings[#self.detailStrings + 1] = text; end
 	return label;
 end
 
+--- Caption of one step. The step a player picked on the map is marked with the
+--- selection surface and an accent edge; the rest stay plain. Nothing scrolls.
+function Window:AddDetailStepHeading(text, marked)
+	local width = math.max(40, (self.detailWidth or 320) - 40);
+	local row = Turbine.UI.Control();
+	row:SetSize(width, 24);
+	row:SetBackColor(marked and Theme.Selection or Theme.Surface);
+	row:SetMouseVisible(false);
+	row.marked = marked == true;
+	if marked then
+		local edge = Solid(row, Theme.Accent);
+		edge:SetPosition(0, 0);
+		edge:SetSize(3, 24);
+		row.edge = edge;
+	end
+	local label = makeLabel(row, self.small, marked and self.accent or self.dim, text);
+	label:SetPosition(8, 0);
+	label:SetSize(math.max(40, width - 10), 24);
+	row.label = label;
+	self:AddDetailItem(row);
+	self.detailStrings[#self.detailStrings + 1] = text;
+	if marked then self.markedStepRow = row; end
+	return row;
+end
+
 function Window:AddDetailRow(labelText, valueText)
-	local width = math.max(40, (self.detailWidth or 320) - 96);
+	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local width = math.max(40, total - 88);
 	local height = math.max(22, self:RowHeight(tostring(valueText or ""), width));
 	local row = Turbine.UI.Control();
-	row:SetSize(200, height);
+	row:SetSize(total, height);
 	row:SetBackColor(Theme.Surface);
 	row:SetMouseVisible(false);
 	local key = makeLabel(row, self.small, self.dim, labelText);
-	key:SetPosition(2, 2);
-	key:SetSize(78, 18);
+	key:SetPosition(0, 2);
+	key:SetSize(84, height - 2);
 	local value = makeLabel(row, self.body, self.trim, valueText);
 	value:SetMultiline(true);
-	value:SetPosition(84, 0);
+	value:SetPosition(88, 0);
 	value:SetSize(width, height);
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = labelText .. ": " .. tostring(valueText);
@@ -1511,83 +1731,133 @@ function Window:AddDetailRow(labelText, valueText)
 end
 
 function Window:AddDetailStep(text, counter, done)
+	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local width = math.max(40, total - 20 - 72);
 	local row = Turbine.UI.Control();
-	row:SetSize(200, LINE);
-	row:SetBackColor(Theme.Surface);
+	row:SetSize(total, 22);
+	-- The goal list is the Inset surface; its rows are not framed.
+	row:SetBackColor(Theme.Inset);
 	row:SetMouseVisible(false);
 	local mark = makeStatusMark(row, 12);
 	mark:SetDone(done == true);
-	mark:SetPosition(2, 4);
+	-- At least 4 px to the edge, with the same gap between mark and text.
+	mark:SetPosition(4, 5);
+	row.mark = mark;
 	local label = makeLabel(row, self.body, done and self.dim or self.trim, text);
 	label:SetMultiline(true);
 	label:SetPosition(20, 0);
-	label:SetSize(math.max(40, (self.detailWidth or 320) - 100), LINE);
+	label:SetSize(width, 22);
 	local value = makeLabel(row, self.small, self.dim, counter or "");
 	value:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-	value:SetPosition(math.max(40, (self.detailWidth or 320) - 82), 0);
-	value:SetSize(60, LINE);
+	value:SetPosition(math.max(20, total - 64), 0);
+	value:SetSize(60, 22);
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = "- " .. text .. (counter and ("  [" .. counter .. "]") or "");
-	local width = math.max(40, (self.detailWidth or 320) - 100);
-	local height = self:TextHeight(text, width, 400);
-	row:SetSize(math.max(120, (self.detailWidth or 320) - 18), height);
+	local height = math.max(22, self:TextHeight(text, width, 400));
+	row:SetSize(total, height);
 	label:SetSize(width, height);
-	mark:SetPosition(2, math.floor((height - 12) / 2));
+	mark:SetPosition(4, math.max(0, math.floor(height / 2) - 6));
 	value:SetSize(60, height);
 	return row
 end
 
+--- One requirement: 22 px, wrapping, with the state in the weak colour.
+function Window:AddDetailRequirement(text)
+	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local body, state = string.match(text, "^(.-)%s+%(([^()]+)%)$");
+	local row = Turbine.UI.Control();
+	row:SetBackColor(Theme.Surface);
+	row:SetMouseVisible(false);
+	local height = math.max(22, self:RowHeight(text, total));
+	row:SetSize(total, height);
+	local label = makeLabel(row, self.body, self.trim, body or text);
+	label:SetMultiline(true);
+	label:SetPosition(0, 0);
+	label:SetSize(total, height);
+	if state ~= nil and (body or "") ~= "" then
+		local used = self:TextWidth(body, "body");
+		local suffix = makeLabel(row, self.small, self.dim, "  (" .. state .. ")");
+		suffix:SetPosition(math.min(total - 20, used + 2), 2);
+		suffix:SetSize(math.max(20, total - used - 4), 18);
+		label:SetSize(math.min(total, used + 4), height);
+	end
+	self:AddDetailItem(row);
+	self.detailStrings[#self.detailStrings + 1] = text;
+	return row;
+end
+
 --- Rewards as one section: icon, name, optional count and "choose one" line.
 function Window:BuildRewards(rewards)
-	local width = math.max(120, (self.detailWidth or 320) - 18);
+	local width = math.max(120, (self.detailWidth or 320) - 40);
 	local rows = {};
 	for _, item in ipairs(rewards) do
 		if (item.kind == "i" or item.kind == "c") and item.id ~= nil then rows[#rows + 1] = item; end
 	end
 	if #rows == 0 and #rewards == 0 then return false; end
-	self.rewardStrip:SetSize(width, math.max(1, #rewards * 32));
+	-- Icon tile: 40 x 40 with a 1 px quality border, the icon 32 x 32 inside,
+	-- 8 px to the name, at least 44 px per line. The strip is the Inset surface.
+	local TILE, ICON, GAP, COUNT = 40, 32, 8, 36;
+	self.rewardStrip:SetBackColor(Theme.Inset);
+	self.rewardStrip:SetSize(width, math.max(1, #rewards * (TILE + 6)));
 	local top = 0;
 	for index, item in ipairs(rewards) do
 		local slot = self.rewardSlots[index];
 		if slot == nil then
 			local holder = Turbine.UI.Control();
 			holder:SetParent(self.rewardStrip);
-			holder:SetSize(width - 6, 30);
+			holder:SetSize(width, TILE + 4);
 			holder:SetMouseVisible(#rows > 0);
+			-- The holder's colour is the quality border; the tile sits one pixel in.
 			local iconHolder = Solid(holder, Theme.Border);
-			iconHolder:SetPosition(1, 1);
-			iconHolder:SetSize(28, 28);
+			iconHolder:SetPosition(0, 0);
+			iconHolder:SetSize(TILE, TILE);
+			local tile = Solid(iconHolder, Theme.SurfaceHigh);
+			tile:SetPosition(1, 1);
+			tile:SetSize(TILE - 2, TILE - 2);
 			local icon = Turbine.UI.Control();
 			icon:SetParent(holder);
-			icon:SetPosition(2, 2);
-			icon:SetSize(26, 26);
+			icon:SetPosition(4, 4);
+			icon:SetSize(ICON, ICON);
 			icon:SetMouseVisible(false);
 			local quick = Turbine.UI.Lotro.Quickslot();
 			quick:SetParent(holder);
-			quick:SetPosition(2, 2);
-			quick:SetSize(26, 26);
+			quick:SetPosition(4, 4);
+			quick:SetSize(ICON, ICON);
 			quick:SetAllowDrop(false);
 			quick:SetZOrder(2);
 			local label = makeLabel(holder, self.small, self.trim);
-			label:SetPosition(36, 0);
+			label:SetPosition(TILE + GAP, 0);
 			label:SetMultiline(true);
-			label:SetSize(math.max(20, width - 46), 30);
-			slot = { holder = holder, icon = icon, quick = quick, label = label, iconHolder = iconHolder };
+			label:SetSize(math.max(20, width - TILE - GAP - COUNT), TILE);
+			local count = makeLabel(holder, self.small, self.dim);
+			count:SetMultiline(false);
+			count:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+			count:SetPosition(math.max(20, width - COUNT), 0);
+			count:SetSize(COUNT, 22);
+			count:SetVisible(false);
+			slot = { holder = holder, icon = icon, quick = quick, label = label,
+				iconHolder = iconHolder, tile = tile, countLabel = count };
 			self.rewardSlots[index] = slot;
 		end
 		slot.item = item;
 		local text = item.name;
-		if item.kind == "i" and item.count and item.count > 1 then text = tostring(item.count) .. " × " .. text; end
+		local textWidth = math.max(20, width - TILE - GAP - COUNT);
 		if item.kind == "c" then text = text .. "\n" .. self.strings.choice; end
-		local textWidth = math.max(20, width - 46);
-		local rowHeight = math.max(30, self:TextHeight(text, textWidth, 48));
+		-- 44 px for one line, 56 for a wrapped name, 62 with "Choose one".
+		local rowHeight = 44;
+		if self:TextHeight(text, textWidth, 200) > self:LineHeight() then rowHeight = 56; end
+		if item.kind == "c" then rowHeight = 62; end
 		slot.holder:SetPosition(0, top);
-		slot.holder:SetSize(width - 6, rowHeight);
+		slot.holder:SetSize(width, rowHeight);
+		slot.label:SetPosition(TILE + GAP, 0);
 		slot.label:SetSize(textWidth, rowHeight);
 		slot.holder:SetVisible(true);
-		top = top + rowHeight + 2;
+		top = top + rowHeight + 6;
 		slot.label:SetText(text);
 		slot.label:SetForeColor(self.trim);
+		local count = (item.kind == "i" and item.count and item.count > 1) and item.count or false;
+		slot.countLabel:SetText(count and ("×" .. tostring(count)) or "");
+		slot.countLabel:SetVisible(count ~= false);
 		slot.rewardName, slot.meta, slot.choice, slot.id = item.name, nil, item.choice, item.id;
 		local meta = item.id and (MagicQuestLog.itemIndex or {})[item.id] or nil;
 		slot.meta = meta;
@@ -1629,7 +1899,7 @@ function Window:BuildRewards(rewards)
 		self.detailStrings[#self.detailStrings + 1] = text;
 	end
 	for index = #rewards + 1, #self.rewardSlots do self.rewardSlots[index].holder:SetVisible(false); end
-	self.rewardStrip:SetSize(width, math.max(1, top - 2));
+	self.rewardStrip:SetSize(width, math.max(1, top - 6));
 	self.rewardStrip:SetVisible(#rewards > 0);
 	if #rewards > 0 then self:AddDetailItem(self.rewardStrip); end
 	return #rewards > 0;
@@ -1645,10 +1915,10 @@ function Window:ShowSource(record)
 		self.sourceLabel:SetText("");
 		return;
 	end
-	self.sourceLabel:SetText(string.format("%s\nllb.sirhexalot.de/%s/%s/%s",
-		self.kind == "deeds" and self.strings.sourcedeed or self.strings.sourcetask,
+	-- One fixed line in the footer, never scrolled with the blocks.
+	self.sourceLabel:SetText(string.format("llb.sirhexalot.de/%s/%s/%s",
 		language, entity, string.upper(id)));
-	self.sourceLabel:SetSize(math.max(80, (self.detailWidth or 320) - 18), 40);
+	self.sourceLabel:SetSize(math.max(80, (self.detailWidth or 320) - 28), 24);
 	self.sourceLabel:SetVisible(true);
 end
 
@@ -1669,6 +1939,12 @@ function Window:ShowChain(record)
 		self.chainNext:SetVisible(true);
 	end
 	self.chainRow:SetVisible(self.chainPrev:IsVisible() or self.chainNext:IsVisible());
+	-- Chain buttons sit on SurfaceHigh, 24 px high, like the other switches.
+	for _, button in ipairs({ self.chainPrev, self.chainNext }) do
+		if button.fill ~= nil then button.fill:SetBackColor(Theme.SurfaceHigh); end
+		button:SetSize(94, 24);
+	end
+	self.chainRow:SetSize(200, 24);
 end
 
 function Window:JumpTo(id)
@@ -1680,7 +1956,12 @@ end
 
 --- The catalogue address for the shown entry, as text the player can type.
 function Window:ShowDetails(record, keepObjectives)
-	if not keepObjectives then self.showObjectives = false; end
+	if not keepObjectives then
+		self.showObjectives = false;
+		self.stepTarget = nil;
+	end
+	-- A step mark belongs to the record that was open when it was clicked.
+	if self.record ~= record then self.stepTarget = nil; end
 	self.areaShown = false;
 	if self.detailWidth == nil then
 		self.detailWidth = math.max(220, math.floor((self:GetWidth() - MARGIN * 2) * 0.40));
@@ -1689,6 +1970,7 @@ function Window:ShowDetails(record, keepObjectives)
 	Tooltip:Clear();
 	self:ClearDetail();
 	if record == nil then
+		self.detailTitleFull = self.strings.choose;
 		self.detailTitle:SetText(self.strings.choose);
 		self.detailMeta:SetText("");
 		self.detailStatus:SetVisible(false);
@@ -1697,7 +1979,8 @@ function Window:ShowDetails(record, keepObjectives)
 		self:Layout();
 		return;
 	end
-	self.detailTitle:SetText(record.displayName or record.name);
+	self.detailTitleFull = record.displayName or record.name;
+	self.detailTitle:SetText(self.detailTitleFull);
 	-- Status is only claimed when progress is known.
 	local done = self.completed and self.completed[record.id] == true;
 	local running = self.running and self.running[record.id] ~= nil and not done;
@@ -1719,102 +2002,178 @@ function Window:ShowDetails(record, keepObjectives)
 	if parts.facts ~= "" then meta[#meta + 1] = parts.facts; end
 	self.detailMeta:SetText(table.concat(meta, "  ·  "));
 
+	-- Blocks in the order of the detail spec. A block without content keeps its
+	-- heading away too; gaps are the only separators.
+	local function heading(text)
+		self:AddDetailGap(16);
+		self:AddDetailHeading(text);
+		self:AddDetailGap(6);
+	end
+	local function close(gap) self:AddDetailGap(gap or 12); end
+
 	if parts.description ~= nil then
-		self:AddDetailHeading(self.strings.description);
-		self.detailText = self:AddDetailText(parts.description);
+		heading(self.strings.description);
+		self.detailText = self:AddDetailText(parts.description, nil, nil, false, 8);
+		close(12);
 	end
 	if parts.where.giver ~= nil or parts.where.area ~= nil then
-		self:AddDetailHeading(self.strings.wherewho2);
+		heading(self.strings.wherewho2);
 		if parts.where.area ~= nil then self:AddDetailRow(self.strings.area, parts.where.area); end
 		if parts.where.giver ~= nil then self:AddDetailRow(self.strings.giver, parts.where.giver); end
+		-- The map button is the whole link: no position, no button, no window.
 		local target, which = nil, nil;
-		if self.showObjectives or (self.kind == "deeds" and record.gt == nil) then
-			target, which = (record.t or {})[1], self.strings.targetpos;
-		elseif record.gt ~= nil then
-			target, which = record.gt, self.strings.giverpos;
-		end
-		local command = Model.MapCommand(target, record.displayName or record.name);
-		if target == nil and self.showObjectives and record.h ~= nil then
-			target, which = record.h[1], self.strings.hunting;
-			command = Model.MapCommand(target, record.displayName or record.name);
-		end
-		self.command = command or false;
-		if command ~= nil then
-			if self.mapCommand ~= command then
-				self.mapCommand = command;
-				self.mapShortcut = Turbine.UI.Lotro.Shortcut(Turbine.UI.Lotro.ShortcutType.Alias, command);
-				self.mapShortcut:SetData(command);
-				self.mapSlot:SetShortcut(self.mapShortcut);
-			end
-			self.mapSlot:SetVisible(true);
-			self.mapCover:SetVisible(true);
-			self.mapLabel:SetVisible(true);
-			self.mapLabel:SetText(self.strings.mapshow);
+		if MagicQuestLog.Map.Available(record) then target, which = self:MapPoint(record); end
+		if target ~= nil then
+			self.mapButton:SetText(self.strings.mapshow);
+			self.mapButton:SetVisible(true);
 			self.mapInfo:SetText(which .. ": " .. Model.Coordinate(target));
-			self.mapInfo:SetSize(math.max(40, (self.detailWidth or 320) - 160), 26);
+			self.mapInfo:SetSize(math.max(40, (self.detailWidth or 320) - 40 - 130), 20);
 			self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-			self.mapInfo:SetPosition(150, 0);
-			self.mapRow:SetSize(math.max(120, (self.detailWidth or 320) - 18), 28);
+			self.mapInfo:SetPosition(130, 4);
+			self.mapRow:SetSize(math.max(120, (self.detailWidth or 320) - 40), 28);
 			self.mapRow:SetVisible(true);
+			self:AddDetailGap(4);
 			self:AddDetailItem(self.mapRow);
+			close(12);
 		else
-			self.mapSlot:SetVisible(false);
-			self.mapCover:SetVisible(false);
-			self.mapLabel:SetVisible(false);
-			self.mapInfo:SetText(self.showObjectives and self.strings.nomap or self.strings.nogiver);
-			self:AddDetailText(self.mapInfo:GetText(), self.dim, self.small);
+			self.mapButton:SetVisible(false);
+			self.mapInfo:SetText("");
+			self:AddDetailText(self.showObjectives and self.strings.nomap or self.strings.nogiver, self.dim, self.small);
+			close(12);
 		end
 	end
-	-- Objectives: hidden until asked for, with the hint from the data.
-	self:AddDetailHeading(self.strings.objectives);
-	if self.showObjectives then
-		if parts.steps ~= nil and #parts.steps > 0 then
-			for _, step in ipairs(parts.steps) do
+	-- Objectives: hidden until asked for; the switch is shared with the map.
+	local offers = (record.s ~= nil and #record.s > 0) or (record.sc or 0) > 0;
+	if self.showObjectives or offers or hasHunting(record) then
+		heading(self.strings.objectives);
+		if self.showObjectives then
+			self.stepsButton:SetText(self.strings.hidesteps);
+			self.stepsButton:SetVisible(true);
+			self:AddDetailItem(self.stepsButton);
+			self:AddDetailGap(4);
+			local shown = 0;
+			for _, step in ipairs(parts.steps or {}) do
 				if #step.lines > 0 or #step.goals > 0 then
-					self:AddDetailText(self.strings.step .. " " .. tostring(step.number), self.dim, self.small);
+					if shown > 0 then self:AddDetailGap(8); end
+					shown = shown + 1;
+					local marked = self.stepTarget ~= nil and tonumber(step.number) == self.stepTarget;
+					self:AddDetailStepHeading(self.strings.step .. " " .. tostring(step.number), marked);
 					for _, line in ipairs(step.lines) do self:AddDetailText(line); end
 					for _, goal in ipairs(step.goals) do self:AddDetailStep(goal.text, goal.counter, goal.done); end
 				end
 			end
+			if shown == 0 then self:AddDetailText(self.strings.noobjectives, self.dim); end
+			if hasHunting(record) then
+				self:AddDetailText(self.strings.hunting .. " (" .. tostring(#record.h) .. ")\n" .. self.strings.huntinghint, self.dim, self.small);
+			end
+			if shown > 0 then self:AddDetailGap(2); end
 		else
-			self:AddDetailText(self.strings.noobjectives, self.dim);
-		end
-		if hasHunting(record) then
-			self:AddDetailText(self.strings.hunting .. " (" .. tostring(#record.h) .. ")\n" .. self.strings.huntinghint, self.dim, self.small);
-		end
-	else
-		local offers = (record.s ~= nil and #record.s > 0) or (record.sc or 0) > 0;
-		if offers then
-			self:AddDetailText(self.strings.stepshidden, self.dim);
 			self.stepsButton:SetText(self.strings.showsteps);
 			self.stepsButton:SetVisible(true);
 			self:AddDetailItem(self.stepsButton);
-		else
-			self:AddDetailText(self.strings.noobjectives, self.dim);
+			self:AddDetailGap(4);
+			self:AddDetailText(self.strings.stepshidden, self.dim, self.small);
+		end
+		close(12);
+	end
+	-- Only item rewards become rows; a title or virtue alone must not leave an
+	-- empty "Rewards" heading behind.
+	local hasRewardItems = false;
+	for _, item in ipairs(parts.rewards) do
+		if (item.kind == "i" or item.kind == "c") and item.id ~= nil then
+			hasRewardItems = true;
+			break;
 		end
 	end
-	if #parts.rewards > 0 then
-		self:AddDetailHeading(self.strings.rewards);
+	if hasRewardItems then
+		heading(self.strings.rewards);
 		self:BuildRewards(parts.rewards);
+		close(6);
 	end
 	if #parts.requirements > 0 then
-		self:AddDetailHeading(self.strings.requirements);
-		for _, line in ipairs(parts.requirements) do self:AddDetailText("- " .. line); end
+		heading(self.strings.requirements);
+		for _, line in ipairs(parts.requirements) do self:AddDetailRequirement(line); end
+		close(12);
 	end
 	if #parts.chain > 0 then
-		self:AddDetailHeading(self.strings.chain);
-		for _, line in ipairs(parts.chain) do self:AddDetailText("- " .. line); end
+		heading(self.strings.chain);
+		for _, line in ipairs(parts.chain) do self:AddDetailText(line, nil, nil, false, 4, 22); end
 	end
 	self:ShowChain(record);
 	if self.chainRow:IsVisible() then self:AddDetailItem(self.chainRow); end
-	for _, note in ipairs(parts.notes) do self:AddDetailText(note, self.dim); end
+	if #parts.chain > 0 or self.chainRow:IsVisible() then close(12); end
+	for _, note in ipairs(parts.notes) do
+		self:AddDetailGap(6);
+		self:AddDetailText(note, self.dim);
+	end
 	self:ShowSource(record);
-	if self.sourceLabel:IsVisible() then self:AddDetailItem(self.sourceLabel); end
 	self:Layout();
 end
 
 function hasHunting(record)
 	return record.h ~= nil and #record.h > 0;
+end
+
+--- The proven position the detail row names: the quest giver by default, the
+--- first placeable objective while objectives are shown (and for deeds without
+--- a giver). A point counts only when the map can place it; nil otherwise.
+function Window:MapPoint(record)
+	local Map = MagicQuestLog.Map;
+	local giver, points = record.gt, record.t or {};
+	if not self.showObjectives then
+		-- No spoilers: while the objectives are hidden the map may only use the
+		-- quest giver. Without a giver position there is no map at all.
+		if Map.Placed(giver) then return giver, self.strings.giverpos; end
+		return nil, nil;
+	end
+	for _, point in ipairs(points) do
+		if Map.Placed(point) then
+			local step = tonumber(point.step);
+			return point, (step ~= nil and (self.strings.step .. " " .. tostring(step)) or self.strings.targetpos);
+		end
+	end
+	if Map.Placed(giver) then return giver, self.strings.giverpos; end
+	return nil, nil;
+end
+
+--- Open the map for the shown entry. The map window guards itself the same
+--- way: Map.Available must hold, or no window appears.
+function Window:ShowMap()
+	local record = self.record;
+	if record == nil or record == false then return false; end
+	local state = "open";
+	if self.completed and self.completed[record.id] == true then
+		state = "done";
+	elseif record.sessionPlay or record.excluded or record.monsterPlay then
+		state = "gray";
+	elseif self.running and self.running[record.id] ~= nil then
+		state = "running";
+	end
+	return MagicQuestLog.Map.Show(record, self.strings, self.context, {
+		showObjectives = self.showObjectives,
+		state = state,
+		onToggleObjectives = function(show) self:SetObjectives(show); end,
+		onStep = function(step) self:ShowStep(record, step); end,
+	});
+end
+
+--- The one objectives switch: the detail blocks follow it, and an open map
+--- window takes the same state instead of keeping a second one.
+function Window:SetObjectives(show)
+	self.showObjectives = show == true;
+	MagicQuestLog.Map.SetObjectives(self.showObjectives);
+	if self.record then self:ShowDetails(self.record, true); end
+	return self.showObjectives;
+end
+
+--- A step clicked on the map: reveal the objectives, re-render the blocks and
+--- mark that step's line in place.
+function Window:ShowStep(record, step)
+	if record == nil or record == false then return false; end
+	self.showObjectives = true;
+	self.stepTarget = tonumber(step);
+	self:ShowDetails(record, true);
+	return true;
 end
 
 --- The text of every detail block, in order. Used by the tests; the visible pane
@@ -1841,8 +2200,9 @@ end
 function Window:ShowArea(node, path, keep)
 	if keep ~= true then self.areaShown = node; end
 	self.record = false;
-	self.command = false;
+	self.stepTarget = nil;
 	self:ClearDetail();
+	self.detailTitleFull = node.name;
 	self.detailTitle:SetText(node.name);
 	local progress = node.progress or node;
 	self.detailStatus:SetVisible(false);

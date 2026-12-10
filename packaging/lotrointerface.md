@@ -11,14 +11,14 @@ Author-only notes live in [publish-notes.md](publish-notes.md). The formatted te
 | Name | **Magic Quest Log** (must match the `.plugin` file exactly) |
 | Version | 0.6.0 |
 | File | `dist/MagicQuestLog-<version>.zip` |
-| Author | Adrian |
+| Author | Sirhexalot |
 | Homepage | https://github.com/Sirhexalot/lotro-magic-quest-log |
 
 ## Description – short version
 
 > Quest and deed atlas for Middle-earth: browse 15,209 quests and 5,534 deeds by
-> area and epic story, read the details without spoilers, see what you have finished, and jump
-> straight to the spot on MoorMap — all inside the game.
+> area and epic story, read the details without spoilers, see what you have finished, and show
+> the spot on the plugin's own map — all inside the game.
 
 ## Description – full version
 
@@ -32,9 +32,9 @@ No browser tab, no second monitor, no outside program: one window in the game.
 
 ### What it does
 
-- **Everything in one tree.** Two levels only: region (or epic volume), then
-  area. An area lists its quests under foldable sections – the area itself,
-  sub-areas, quest groups.
+- **Everything in one tree.** Three levels: region (or epic story), area, then
+  the groups and sub-areas with their own counters. An area lists its quests
+  under the remaining foldable sections.
 - **Search** for any part of a name or an area. Small spelling differences don't
   matter: "ker izel" finds "Kêr Izel".
 - **No spoilers.** You see level, quest giver, requirements, quest chain and
@@ -45,14 +45,15 @@ No browser tab, no second monitor, no outside program: one window in the game.
 - **See your progress.** Anything you finish is counted right away. Every branch
   shows "done / total", deed counters show "44/75", finished entries get a green
   check.
-- **Show it on the map.** One click opens MoorMap where the quest giver stands,
-  or at the first objective when you show them – only where the position is
-  known. No guessed pins.
+- **Show it on the map.** One click opens the plugin's own map window on the
+  client's map texture, with a pin where the quest giver stands and numbered
+  rings on the objectives – only where the position is known. No guessed pins,
+  no second plugin.
 - **Facts from the game.** LOTRO points of deeds, daily, repeatable, fellowship,
   instance, time limit.
 - **German, English and French.** The plugin follows your game language.
 
-Not included: items, crafting recipes, equipment, an own map.
+Not included: items, crafting recipes, equipment.
 
 ### Installing
 
@@ -80,11 +81,8 @@ You can also simply restart the game; the plugin then loads by itself.
 
 **4.** Type `/mql` to open the window.
 
-That is all. Only the map button needs
-[MoorMap](https://www.lotrointerface.com/downloads/info532-MoorMap.html) by Garan;
-everything else works without it. Which map a quest is on comes from the game's own
-map data; from MoorMap the plugin only uses its map numbers, so the button opens
-the right map.
+That is all. The map window draws the client's own map texture, so no second
+plugin is needed. Which map a quest is on comes from the game's own map data.
 
 ### Your older quests and deeds — and several characters
 

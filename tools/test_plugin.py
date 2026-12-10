@@ -1,8 +1,9 @@
 """Headless plugin test: Lua 5.1, real German catalog, stubbed Turbine UI.
 
 Covers behaviour that must not silently break: search by name part, accent
-insensitivity, collapsed start, detail rendering, MoorMap command and the
-language fallback. It does not prove how the window looks in the game.
+insensitivity, collapsed start, detail rendering, the map button and window,
+the tree counters and the language fallback. It does not prove how the window
+looks in the game.
 """
 from pathlib import Path
 import re
@@ -12,6 +13,9 @@ from lupa.lua51 import LuaRuntime
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin/MagicQuestLog'
 DATA = PLUGIN / 'Data'
+sys.path.insert(0, str(ROOT / 'tools'))
+
+import build_map_index  # noqa: E402
 
 STUBS = r'''
 -- import() reads the named module from the Data folder, exactly like the client:
@@ -42,6 +46,10 @@ local function controlFactory()
 		if key == "SetShortcut" then return function(s, v) s.shortcut = v end end
 		if key == "SetBackground" then return function(s, v) s.background = v end end
 		if key == "GetBackground" then return function(s) return s.background end end
+		if key == "SetBackColor" then return function(s, v) s.backColor = v end end
+		if key == "SetForeColor" then return function(s, v) s.foreColor = v end end
+		if key == "SetMultiline" then return function(s, v) s.multiline = v end end
+		if key == "SetTextAlignment" then return function(s, v) s.alignment = v end end
 		if key == "SetMouseVisible" then return function(s, v) s.mouseVisible = v end end
 		if key == "SetFont" then return function(s, v) s.font = v end end
 		if key == "SetValue" then return function(s, v)
@@ -101,7 +109,7 @@ Turbine.UI.Lotro.Shortcut = function(kind, data)
 	shortcut.GetData = function(self) return shortcut.data end;
 	return shortcut;
 end;
-Turbine.UI.ContentAlignment = { MiddleLeft = 1, MiddleCenter = 2 };
+Turbine.UI.ContentAlignment = { MiddleLeft = 1, MiddleCenter = 2, MiddleRight = 3 };
 Turbine.UI.FontStyle = { Outline = 1 };
 Turbine.UI.CheckBox = { MiddelCenter = 1, BottomCenter = 2 };
 Turbine.UI.Lotro.Font = { Verdana12 = 1, Verdana14 = 2 };
@@ -182,6 +190,10 @@ def run():
     lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))
     lua.execute((DATA / 'Quests_en.lua').read_text(encoding='utf-8'))
     lua.execute((DATA / 'Deeds_en.lua').read_text(encoding='utf-8'))
+    # The map window places markers through the generated map index. It is built
+    # in memory from the same source as Data/MapIndex.lua, so the test needs no
+    # generated file and still checks the real 232 maps.
+    lua.execute(build_map_index.build())
     lua.execute((DATA / 'Progress.lua').read_text(encoding='utf-8'))
     lua.execute((PLUGIN / 'Main.lua').read_text(encoding='utf-8'))
     lua.execute(r'''
@@ -280,7 +292,7 @@ local partial = search("zügellosen");
 assert(partial > 0 and partial < all, "partial name search failed");
 assert(search("zzzz-nicht-vorhanden") == 0, "empty result expected");
 search("");
--- Selecting a record fills the details and a proven MoorMap position.
+-- Selecting a record fills the details and a proven map position.
 local withTarget, sample = 0, nil;
 for _, record in ipairs(MQL.catalogs.quests) do
 	if (record.gt ~= nil or record.sc ~= nil) then withTarget = withTarget + 1; if sample == nil then sample = record; end end
@@ -428,32 +440,79 @@ assert(window.rewardStrip:IsVisible(), "real item reward must show the icon stri
 assert(window.rewardSlots[1] ~= nil and window.rewardSlots[1].meta ~= nil,
 	"the first slot must carry item metadata");
 assert(window.rewardSlots[1].meta.ic ~= nil, "the slot must have an icon resource");
-if sample.gt ~= nil then
-	assert(string.find(window.command, string.format("%d:", sample.gt.map), 1, true), "MoorMap must point at the giver by default");
+-- The map button sits in "who and where" and only exists with a position.
+-- Pick an entry whose giver and at least two objectives share one map, so the
+-- window shows a giver and separate numbered rings.
+local locatable = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	MQL.Model.Details(record);
+	if MQL.Map.Available(record) then
+		local entry = record.gt and MQL.Map.Entry(record.gt.gm) or nil;
+		local rings = 0;
+		if entry ~= nil then
+			for _, point in ipairs(record.t or {}) do
+				if MQL.Map.Entry(point.gm) == entry then rings = rings + 1; end
+			end
+		end
+		if rings >= 2 then locatable = record; break; end
+	end
 end
+assert(locatable ~= nil, "expected a quest with a giver and two objectives on one map");
 window.stepsButton.Click();
 assert(window.showObjectives == true, "the button switches objectives on");
-assert(not window.stepsButton:IsVisible(), "once shown the button goes away");
+assert(window.stepsButton:IsVisible() and window.stepsButton:GetText() == MQL.strings.hidesteps,
+	"the one switch now offers hiding the objectives");
 assert(window.showObjectives == true, "shown objectives stay on");
 local detail = window:DetailText();
 assert(string.find(detail, MQL.strings.description, 1, true), "description missing");
 assert(string.find(detail, MQL.strings.step .. " ", 1, true), "step heading missing");
 assert(not string.find(detail, "${", 1, true), "raw placeholder leaked");
 assert(not string.find(detail, "\\n", 1, true), "literal newline leaked");
-assert(window.mapSlot:IsVisible(), "map slot must be visible");
-assert(string.find(window.command, "/moormap ping ", 1, true), "map command: " .. tostring(window.command));
-local ping, map, lat, lon = string.match(window.command, "^(/moormap ping) (%d+):([%-%d%.]+):([%-%d%.]+)");
-assert(ping ~= nil and tonumber(map) > 0 and tonumber(lat) ~= nil and tonumber(lon) ~= nil, "map command malformed");
--- The command must reach MoorMap through the shortcut, not by printing it.
-assert(window.mapShortcut.data == window.command, "shortcut must carry the ping command");
-assert(window.mapSlot.shortcut == window.mapShortcut, "shortcut must be attached to the slot");
--- The quickslot prints the alias inside itself ("/MO…"), which looks like a broken
--- button. A cover with the pin hides that, but it must let the click through to
--- the slot: both cover and icon ignore the mouse.
-assert(window.mapCover.mouseVisible == false, "cover must not swallow the click");
-assert(window.mapIcon.mouseVisible == false, "pin must not swallow the click");
-assert(window.mapIcon.parent == window.mapCover, "pin must sit on the cover");
-assert(window.mapCover.visible == true, "cover must show with a verified position");
+-- A real button, not a quickslot: it names its position and opens the map.
+window:ShowDetails(locatable);
+assert(window.mapButton:IsVisible(), "the map button must show with a position");
+assert(window.mapButton:GetText() == MQL.strings.mapshow, "the button carries the map text");
+assert(MQL.strings.mapshow == "Auf Karte zeigen", "the button says Auf Karte zeigen");
+assert(window.mapInfo:GetText() ~= "" and string.find(window.mapInfo:GetText(), ", ", 1, true) ~= nil,
+	"the coordinate must name the position: " .. tostring(window.mapInfo:GetText()));
+assert(not MQL.Map.IsOpen(), "no map window before the click");
+window.mapButton.Click();
+assert(MQL.Map.IsOpen(), "the click opens the map window");
+assert(MQL.Map.Stats().markers == 1 and MQL.Map.Stats().giver, "the map opens on the giver marker");
+-- One switch, not two: the map's switch sets the detail objectives, and the
+-- detail side hands the state back to the open map.
+local mapWindow = MagicQuestLog.MapWindow;
+mapWindow.toggle.Click(mapWindow.toggle, nil);
+assert(window.showObjectives == true, "the map switch sets the detail objectives");
+assert(MQL.Map.Stats().markers > 1, "the switch draws the objective rings");
+window:SetObjectives(false);
+assert(mapWindow.objectives == false and MQL.Map.Stats().markers == 1,
+	"the detail switch reaches the open map");
+-- A ring click closes the map and marks that step's line in the blocks.
+window:SetObjectives(true);
+mapWindow = MagicQuestLog.MapWindow;
+local ring = nil;
+for _, marker in ipairs(mapWindow.markerList) do
+	if marker.kind == "objective" then ring = marker; break; end
+end
+assert(ring ~= nil, "a single objective ring is needed");
+ring.control.MouseClick(ring.control, nil);
+assert(not MQL.Map.IsOpen(), "a step click closes the map");
+assert(window.showObjectives == true, "a step click reveals the objectives");
+assert(window.stepTarget == tonumber(ring.step), "the clicked step is the target");
+assert(window.markedStepRow ~= false and window.markedStepRow.marked == true, "the step line is marked");
+assert(window.markedStepRow.backColor == MQL.Theme.Selection, "the mark uses the selection surface");
+assert(window.markedStepRow.label:GetText() == MQL.strings.step .. " " .. tostring(window.stepTarget),
+	"the map click marks the same step line");
+assert(detailPosition(window.markedStepRow) > 0, "the marked line is in the detail list");
+assert(string.find(window:DetailText(), MQL.strings.step .. " " .. tostring(window.stepTarget), 1, true) ~= nil,
+	"the marked step is the one shown");
+local marks = 0;
+for index = 1, window.detailList:GetItemCount() do
+	if rawget(window.detailList:GetItem(index), "marked") == true then marks = marks + 1; end
+end
+assert(marks == 1, "exactly one step line is marked: " .. tostring(marks));
+MQL.Map.Close();
 -- Tree text is one size up as well; nodes and rows share the detail body font.
 local nodeRow = nil;
 for _, row in ipairs(window.rows) do
@@ -486,11 +545,14 @@ assert(without ~= nil, "a quest without any position");
 -- With objectives shown for this entry (they start hidden for every new one).
 window.showObjectives = true;
 window:ShowDetails(without, true);
-assert(not window.mapSlot:IsVisible(), "map slot must hide without a position");
-assert(window.mapInfo:GetText() == MQL.strings.nomap, "honest no-position text expected");
+assert(not window.mapButton:IsVisible(), "the map button must hide without a position");
+assert(string.find(window:DetailText(), MQL.strings.nomap, 1, true) ~= nil,
+	"honest no-position text expected");
 window:ShowDetails(without);
 assert(window.showObjectives == false, "a new entry starts with its objectives hidden");
-assert(window.command == false, "no command without a position");
+assert(string.find(window:DetailText(), MQL.strings.nogiver, 1, true) ~= nil,
+	"without a position the pane keeps the honest hint");
+assert(not MQL.Map.IsOpen(), "no map window without a position");
 -- Deeds use the same machinery.
 window:SetKind("deeds");
 local deedsCounted = 0;
@@ -558,6 +620,9 @@ window.query = "";
 window:Rebuild();
 local collapsed = window.tree:GetItemCount();
 local function click(index)
+	-- A real click needs a moment between two actions on the same row; the
+	-- window ignores a second selection in the same frame.
+	gameTime = gameTime + 0.2;
 	window.tree.selected = index;
 	window.tree.SelectedIndexChanged();
 end
@@ -593,8 +658,10 @@ end
 assert(tallRow ~= nil, "expected the longest name as a visible row");
 assert(tallRow:GetHeight() > 20,
 	"a long name must get a taller row, got " .. tostring(tallRow:GetHeight()));
-assert(tallRow.text:GetHeight() == tallRow:GetHeight(),
-	"the name label must fill the taller row");
+assert(tallRow.text:GetHeight() >= window:RowHeight(tallRow.text:GetText(), tallRow.text:GetWidth()),
+	"the name label must cover its wrapped text");
+assert(tallRow:GetHeight() == tallRow.text:GetHeight() + 4,
+	"a wrapped row keeps 4 px of air below its name");
 window.expanded = {};
 window.searchBox:SetText("");
 window.query = "";
@@ -682,14 +749,14 @@ local root = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, completed, {}
 local function leafOf(record)
 	local node = root;
 	for index, part in ipairs(record.p) do
-		if index > 2 then break; end
+		if index > 3 then break; end
 		node = node.children[part.k];
 	end
 	return node;
 end
 local group = leafOf(interlude);
-assert(group ~= nil and leafOf(ersatz) == group and interlude.section == ersatz.section and interlude.section ~= "",
-	"both entries must share one chapter group");
+assert(group ~= nil and leafOf(ersatz) == group,
+	"both entries must share one chapter group (the third tree level)");
 local counted, listed = 0, 0;
 for _, record in ipairs(group.items) do
 	if record.section == interlude.section then
@@ -800,7 +867,7 @@ assert(window.searchLabel:GetText() == MQL.strings.search, "search label text");
 assert(window.searchLabel:GetText() ~= "", "search label must be visible text");
 assert(window.searchIcon.background == MQL.Icons.search, "search icon texture missing");
 assert(window.clearIcon.background == MQL.Icons.clear, "clear icon texture missing");
-assert(window.mapIcon.background == MQL.Icons.mappin, "map pin texture missing");
+assert(window.mapButton ~= nil and window.mapRow ~= nil, "the map button lives in the who-and-where row");
 assert(window.detailStatus.background ~= nil, "status mark must carry a texture");
 assert(window.kindQuestIcon.background == MQL.Icons.quests, "quest tab icon missing");
 assert(window.kindDeedIcon.background == MQL.Icons.deeds, "deed tab icon missing");
@@ -1454,28 +1521,42 @@ assert(window.query == "", "a single accented character is no search either");
 MQL.Model.Build = original;
 window:Search("  bree  ");
 assert(window.query == "bree", "surrounding spaces are trimmed");
--- A click in the tree ends the search and brings the whole catalog back.
+-- A click in the tree keeps the search and filters the middle list to that
+-- branch. Only the X clears the search and brings the whole catalog back.
 local fullTotal = zahl(window.completed);
+window.searchBox:SetText("bree");
 window:Search("bree");
 assert(window.query == "bree" and window.root.total < fullTotal, "the search narrows the catalog");
+gameTime = gameTime + 0.2;
 window.tree.selected = 1;
 window.tree.SelectedIndexChanged();
-assert(window.query == "" and window.searchBox:GetText() == "", "a tree click must end the search");
+assert(window.query == "bree" and window.searchBox:GetText() == "bree",
+	"a tree click must keep the search");
+assert(window.areaPath ~= false, "a tree click selects the branch");
+assert(string.find(window.resultsHeading:GetText(), "bree", 1, true) ~= nil,
+	"the list heading names the search: " .. tostring(window.resultsHeading:GetText()));
+window.clearButton.Click();
+assert(window.query == "" and window.searchBox:GetText() == "", "the X clears the search");
 gameTime = gameTime + 0.1;
 window.Update();
-assert(window.root.total == fullTotal, "the whole catalog must return after the click");
+assert(window.root.total == fullTotal, "the whole catalog must return after clearing");
+assert(window.areaPath ~= false, "the chosen branch stays selected after clearing");
 -- Expanding twice hands back the same row controls; no new labels.
 window:Rebuild();
 local first = window.tree:GetItem(1);
 window.tree.SelectedIndexChanged = window.tree.SelectedIndexChanged;
+gameTime = gameTime + 0.2;
 window.tree:SetSelectedIndex(1); window.tree.SelectedIndexChanged();
 local opened = window.tree:GetItemCount();
+gameTime = gameTime + 0.2;
 window.tree:SetSelectedIndex(1); window.tree.SelectedIndexChanged();
+gameTime = gameTime + 0.2;
 window.tree:SetSelectedIndex(1); window.tree.SelectedIndexChanged();
 assert(window.tree:GetItem(1) == first and window.tree:GetItemCount() == opened, "rows reused on expanding again");
 local cachedChild = false;
 for _, control in pairs(window.rowCache) do if control == window.tree:GetItem(2) then cachedChild = true end end
 assert(cachedChild, "child rows come from the row cache");
+gameTime = gameTime + 0.2;
 window.tree:SetSelectedIndex(1); window.tree.SelectedIndexChanged();
 -- Short names need no ruler.
 local measured = window.rulerWorks;
@@ -1529,29 +1610,494 @@ end''')
           (values['items'], values['total']))
     print('PASS: name-part search, case- and accent-insensitive ("ker izel" == "Kêr Izel")')
     print('PASS: details show description and numbered steps, no raw placeholders')
-    print('PASS: %s quests with verified MoorMap positions, %s without; command format checked' %
+    print('PASS: %s quests carry a verified position, %s do not; the map button needs one' %
           (values['withTargets'], values['withoutTargets']))
-    print('PASS: a quest without a verified position shows no map button and no command')
+    print('PASS: a quest without a verified position shows no map button, no map link and no window')
     lua.execute(r'''
 local M = MagicQuestLog.Model;
--- The map a position is on is a game map (gm); MoorMap's number (map) only drives
--- the button. Without it there is no command, and the ping format is unchanged.
-assert(M.MapCommand({ gm = 268437716, lat = -30.5, lon = -50.8 }, "X") == nil, "no MoorMap number, no button");
-assert(M.MapCommand({ gm = 268437716, map = 9, lat = -30.5, lon = -50.8, n = "1" }, "Bree quest")
-	== "/moormap ping 9:-30.50000:-50.80000:1:Bree quest", "ping format unchanged");
-local withGame, withNumber = 0, 0;
+local Map = MagicQuestLog.Map;
+-- A position needs a game map whose generated frame can place it. The
+-- Middle-earth overview cannot; a Bree point can.
+assert(Map.Entry(268437554) == nil, "Middle-earth's overview places no point");
+assert(Map.Placed({ gm = 268437716, lat = -28.5, lon = -50.2 }), "a Bree point places");
+local withGame, placeable = 0, 0;
 for _, core in ipairs(MagicQuestLog.catalogs.quests) do
-	local record = MagicQuestLog.Model.Details(core);
+	local record = M.Details(core);
 	for _, target in ipairs(record.t or {}) do
 		assert(type(target.gm) == "number", "every target names its game map");
 		withGame = withGame + 1;
-		if target.map ~= nil then withNumber = withNumber + 1; end
+		if Map.Placed(target) then placeable = placeable + 1; end
 	end
 end
-assert(withNumber > 0.95 * withGame, "almost every target has a MoorMap number: " .. withNumber .. "/" .. withGame);
-mapShare = string.format("%.1f", 100 * withNumber / withGame);
+assert(placeable > 0.9 * withGame, "most targets sit on a placed map: " .. placeable .. "/" .. withGame);
+mapShare = string.format("%.1f", 100 * placeable / withGame);
 ''')
-    print('PASS: targets name their game map; the MoorMap button needs MoorMap\'s number (%s %% of targets have one); ping format unchanged' % lua.globals().mapShare)
+    print('PASS: targets name their game map; %s %% of targets sit on a map frame the index can place' % lua.globals().mapShare)
+    print('PASS: the map button opens the map window, the two objective switches share one state and a ring click marks its step')
+    lua.execute(r'''
+local MQL = MagicQuestLog;
+local window = MQL.window;
+window:ClearFilters();
+window.areaPath = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+
+-- 1. Tree counters: four digits on one line, at least 66 px, right-aligned,
+-- the name takes the rest of a narrow tree.
+window.tree:SetSize(230, 400);
+local wideRow = nil;
+for _, row in ipairs(window.rows) do
+	if string.find(row.control.count:GetText(), "^%d+/%d%d%d%d$") ~= nil then wideRow = row; break; end
+end
+assert(wideRow ~= nil, "expected a four-digit counter in the tree");
+window:Sizes(wideRow.control, window.tree);
+local count = wideRow.control.count;
+assert(count:GetText() == wideRow.control.count:GetText() and not string.find(count:GetText(), "\n", 1, true),
+	"the counter is one line: " .. tostring(count:GetText()));
+assert(count.multiline == false, "the counter must never wrap");
+assert(count:GetWidth() >= 66, "counter width: " .. tostring(count:GetWidth()));
+assert(count.alignment == Turbine.UI.ContentAlignment.MiddleRight, "the counter is right-aligned");
+assert(count:GetLeft() + count:GetWidth() <= wideRow.control:GetWidth(), "the counter stays inside its row");
+assert(count:GetLeft() >= wideRow.control.label:GetLeft() + wideRow.control.label:GetWidth(),
+	"the name gets the rest and never runs under the counter");
+assert(wideRow.control.label:GetWidth() > 0, "the name keeps a width");
+print('PASS: the tree counter "' .. count:GetText() .. '" is one line, ' .. tostring(count:GetWidth())
+	.. ' px wide at tree width ' .. tostring(window.tree:GetWidth()));
+
+-- 2. A status button works without an area: the global list of that status.
+window.areaPath = false;
+window.query = "";
+window.searchBox:SetText("");
+window:SetFilter("done");
+assert(window.resultsHeading:GetText() == MQL.strings.allareas .. "  ·  " .. MQL.strings.filterdone,
+	"global heading: " .. tostring(window.resultsHeading:GetText()));
+assert(window.shownResults > 0, "the global status list is not empty");
+assert(not window.emptyLabel:IsVisible(), "no start hint while the global list is shown");
+assert(window.results:GetItemCount() <= 121, "the global list is paged: " .. tostring(window.results:GetItemCount()));
+local globalHits = window.shownResults;
+window:SetFilter("all");
+assert(window.emptyLabel:IsVisible(), "without an area and a status the start hint returns");
+print('PASS: a status without an area shows "'
+	.. MQL.strings.allareas .. "  ·  " .. MQL.strings.filterdone .. '" with ' .. tostring(globalHits) .. ' entries');
+
+-- 3. While anything narrows, each branch names its hits and empty branches dim.
+window:ApplyLevel("121", "121");
+local dimmed, bright = 0, 0;
+for _, row in ipairs(window.rows) do
+	local text = row.control.count:GetText();
+	assert(string.find(text, "  ·  ", 1, true) ~= nil, "each branch adds its hit count: " .. tostring(text));
+	if row.control.dimmed then
+		dimmed = dimmed + 1;
+		assert(row.control.label.foreColor == window.dim, "a branch without hits is dimmed");
+	else
+		bright = bright + 1;
+	end
+end
+assert(dimmed > 0 and bright > 0, "level 121 leaves empty and hit branches: " .. tostring(dimmed) .. "/" .. tostring(bright));
+window:ClearFilters();
+local rows = 0;
+for _, row in ipairs(window.rows) do
+	assert(string.find(row.control.count:GetText(), "  ·  ", 1, true) == nil,
+		"no hit count without narrowing: " .. tostring(row.control.count:GetText()));
+	assert(not row.control.dimmed, "nothing is dimmed without narrowing");
+	rows = rows + 1;
+end
+assert(rows > 0, "the tree has rows after the reset");
+print('PASS: level 121 dims ' .. tostring(dimmed) .. ' branches without hits, ' .. tostring(bright)
+	.. ' keep theirs; the reset shows progress only again');
+
+-- 4. Fixed detail header: 88 px for one- and two-line titles, title 44 px with
+-- at most two lines, meta line with the status, blocks starting 12 px below.
+local longest, shortTitle = nil, MQL.catalogs.quests[1];
+for _, record in ipairs(MQL.catalogs.quests) do
+	if longest == nil or #record.name > #longest.name then longest = record; end
+end
+window:ShowDetails(shortTitle);
+window:Layout();
+local title = window.detailTitle;
+local shortListTop = window.detailList:GetTop();
+local shortTitleTop = title:GetTop();
+assert(window.detailWidth >= 330, "the detail pane is at least 330 px wide");
+assert(title:GetWidth() == window.detailWidth - 40, "text width is B - 40: "
+	.. tostring(title:GetWidth()) .. " of " .. tostring(window.detailWidth));
+assert(title:GetHeight() == 44, "the title keeps 44 px (two lines of 22)");
+window:ShowDetails(longest);
+window:Layout();
+local longListTop = window.detailList:GetTop();
+assert(title:GetTop() == shortTitleTop and title:GetHeight() == 44,
+	"the header does not jump between titles");
+assert(longListTop == shortListTop, "the list starts at the same place for both titles");
+assert(window.detailList:GetTop() == title:GetTop() + 88, "the list starts 88 px below the title top");
+assert(window.detailStatus:GetTop() >= title:GetTop() + 44,
+	"the status sits in the meta line, never on the title line");
+assert(window.detailStatusText:GetTop() == window.detailStatus:GetTop() - 4,
+	"the status text shares the meta line");
+assert(window.detailTitleTruncated == true, "the longest title is cut to two lines");
+assert(window.detailHeader:IsVisible(), "the header has its own opaque surface");
+-- A one-line title is not truncated and still uses the same 88 px header.
+window:ShowDetails(shortTitle);
+window:Layout();
+assert(window.detailTitleTruncated == false, "a short title stays whole");
+assert(window.detailList:GetTop() == shortListTop, "the list place is fixed");
+-- The address is the fixed footer, not a scrolling block.
+window:ShowDetails(longest);
+assert(window.sourceLabel:IsVisible(), "the address shows in the footer");
+assert(window.detailList:GetTop() + window.detailList:GetHeight() <= window.sourceLabel:GetTop(),
+	"the address sits below the scroll area");
+local inList = false;
+for index = 1, window.detailList:GetItemCount() do
+	if window.detailList:GetItem(index) == window.sourceLabel then inList = true; end
+end
+assert(not inList, "the address is not part of the scroll area");
+window.detailScroll.value = 500;
+window:ShowDetails(MQL.catalogs.quests[1]);
+assert((window.detailScroll:GetValue() or 0) == 0, "a record switch resets the detail scroll");
+window:ShowDetails(nil);
+print('PASS: the detail header is fixed at 88 px for one- and two-line titles (title 44), the list starts below it and the address stays in the footer');
+
+-- 5. Expanding a branch redraws only cached tree rows: no catalog pass, the
+-- result list is not rebuilt again, and the click runs once (not via
+-- MouseClick and the list selection). The click is timed with Perf.Now.
+window:ClearFilters();
+window.expanded = {};
+window.areaPath = false;
+window.resultsKey = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+local builds, originalBuild = 0, MQL.Model.Build;
+MQL.Model.Build = function(...) builds = builds + 1; return originalBuild(...); end;
+local adds, originalAdds = 0, window.AddEntries;
+window.AddEntries = function(...) adds = adds + 1; return originalAdds(...); end;
+local gondor = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	if row.label ~= nil and string.find(row.label:GetText(), "Gondor", 1, true) then gondor = index; break; end
+end
+assert(gondor ~= nil, "the Gondor branch must be a tree row");
+local rowsBefore = window.tree:GetItemCount();
+gameTime = gameTime + 0.2;
+window.tree.selected = gondor;
+window.tree.SelectedIndexChanged();
+assert(builds == 0, "expanding must not run a catalog pass");
+assert(window.tree:GetItemCount() > rowsBefore, "expanding adds the children as rows");
+assert(adds == 1, "the first area shows its list once: " .. tostring(adds));
+local sample = MQL.Perf.samples[#MQL.Perf.samples];
+assert(string.find(sample.name, "Ast auf", 1, true) ~= nil, "the click is timed: " .. tostring(sample.name));
+assert(sample.ms < 150, "expanding must stay under 150 ms: " .. string.format("%.1f", sample.ms));
+local expandedRows = window.tree:GetItemCount();
+-- The same click twice in the same frame must not run the action twice; the
+-- selection event is ignored while a row click runs.
+gameTime = gameTime + 0.2;
+window.tree.selected = gondor;
+window.tree.SelectedIndexChanged();
+assert(builds == 0 and window.tree:GetItemCount() == rowsBefore, "collapsing returns to the old rows");
+assert(adds == 1, "collapsing keeps the cached result list: " .. tostring(adds));
+gameTime = gameTime + 0.2;
+window.tree.selected = gondor;
+window.tree.SelectedIndexChanged();
+assert(window.tree:GetItemCount() == expandedRows and adds == 1, "opening again reuses rows and list");
+MQL.Model.Build = originalBuild;
+window.AddEntries = originalAdds;
+window.expanded = {};
+window.areaPath = false;
+window.resultsKey = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+print('PASS: expanding Gondor draws ' .. tostring(expandedRows - rowsBefore) .. ' rows in '
+	.. string.format("%.1f", sample.ms)
+	.. ' ms (CPU, Perf.Now), without a catalog pass or a second result list');
+
+-- 6. Result rows: name and level keep separate columns at 280/300/360 px, a
+-- section count stays out of its text, stripes alternate and a wrapped name
+-- gets its own height.
+local longest = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	local name = tostring(record.displayName or record.name);
+	if longest == nil or #name > #tostring(longest.displayName or longest.name) then longest = record; end
+end
+window:Search(longest.name);
+window.results:SetSize(360, 400);
+window.resultsKey = false;
+window:RenderResults();
+local function rowOf(text)
+	for index = 1, window.results:GetItemCount() do
+		local item = window.results:GetItem(index);
+		if item.text ~= nil and string.find(item.text:GetText(), text, 1, true) ~= nil then return item, index; end
+	end
+	return nil, 0;
+end
+for _, listWidth in ipairs({ 240, 280, 300, 360 }) do
+	window.results:SetSize(listWidth, 400);
+	window.resultsKey = false;
+	window:RenderResults();
+	local row = rowOf(longest.name);
+	assert(row ~= nil, "the longest name must be a row at " .. tostring(listWidth) .. " px");
+	assert(row.text:GetLeft() == 20, "the name starts at 20 px");
+	if listWidth >= 260 then
+		assert(row.level:IsVisible(), "the level column shows at " .. tostring(listWidth) .. " px");
+		assert(row.text:GetLeft() + row.text:GetWidth() <= row.level:GetLeft(),
+			"name and level must not overlap at " .. tostring(listWidth) .. " px");
+		assert(row.level:GetWidth() == 60 and row.level.multiline == false,
+			"the level column is 60 px on one line");
+		assert(row.level:GetLeft() + row.level:GetWidth() <= row:GetWidth(),
+			"the level column stays inside the row");
+	else
+		assert(not row.level:IsVisible(), "a narrow list drops the level");
+		assert(row.text:GetWidth() == listWidth - 16 - 32, "the name takes the whole narrow row");
+	end
+	local measured = window:RowHeight(row.text:GetText(), row.text:GetWidth());
+	assert(row:GetHeight() >= measured, "the row height covers its text at " .. tostring(listWidth) .. " px");
+	assert(row.text:GetHeight() == measured, "the name label is measured with its own width");
+end
+-- Section headers: the count sits beside the text, never in it.
+window.results:SetSize(300, 400);
+window.results:ClearItems();
+window.resultActions = {};
+window.query = "";
+local recs = {
+	{ id = "70000101", name = "Kurzer Name eins", section = "Draugard-Handwerkskunst", l = 100 },
+	{ id = "70000102", name = "Ein sehr langer Eintragsname, der in der schmalen Spalte umbrechen muss",
+		section = "Draugard-Handwerkskunst", l = 100 },
+	{ id = "70000103", name = "Kurzer Name drei", section = "Zweiter Abschnitt", l = 100 },
+};
+window:AddEntries(recs, 3, "T", true);
+local header = window.results:GetItem(1);
+assert(header.number ~= nil and header.textLabel ~= nil, "a section header needs text and count");
+assert(header.number.multiline == false, "the section count is one line");
+assert(header.number:GetLeft() >= header.textLabel:GetLeft() + header.textLabel:GetWidth(),
+	"the section count stays beside the text");
+assert(header:GetHeight() >= window:RowHeight(header.textLabel:GetText(), header.textLabel:GetWidth()),
+	"the header height covers the wrapping text");
+-- Stripes: alternating surfaces, reset by the section header.
+local first, second, third = window.results:GetItem(2), window.results:GetItem(3), window.results:GetItem(5);
+assert(first.baseBack == MQL.Theme.Inset and first.backColor == MQL.Theme.Inset, "the first row starts on Inset");
+assert(second.baseBack == MQL.Theme.RowAlt and second.backColor == MQL.Theme.RowAlt, "the next row alternates");
+assert(third.backColor == MQL.Theme.Inset, "a section header starts the stripe count again");
+assert(first.separator ~= nil and first.separator.backColor == MQL.Theme.EdgeDark, "each entry has a dark edge");
+-- Selection overrides the stripe and restores it when another row is chosen.
+second.MouseClick(second, {});
+assert(second.backColor == window.selectedBack and second.edge:IsVisible(), "selection shows the accent edge");
+first.MouseClick(first, {});
+assert(second.backColor == second.baseBack and not second.edge:IsVisible(), "the old stripe returns");
+assert(first.backColor == window.selectedBack and first.edge:IsVisible(), "the new selection wins");
+-- A wrapped name is taller than a single-line one.
+assert(second:GetHeight() > first:GetHeight(), "a wrapped name gets its own height");
+assert(second.text:GetLeft() + second.text:GetWidth() <= second.level:GetLeft(),
+	"the long name never runs under its level");
+window.results:SetSize(300, 400);
+print('PASS: result rows keep name and level apart at 280/300/360 px, section counts stay beside the text, stripes alternate and a wrapped name is taller');
+
+-- 7. Reward icons: 32 px in a 40 px tile, 4 px inside, 8 px to the name, 44 px rows.
+MQL.itemIndex = MQL.Data.itemIndex;
+local rewardRec = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	for _, entry in ipairs(record.rw or {}) do
+		local id = entry[#entry];
+		if (entry[1] == "i" or entry[1] == "c") and type(id) == "string"
+			and MQL.itemIndex[id] ~= nil then rewardRec = record; break; end
+	end
+	if rewardRec ~= nil then break; end
+end
+assert(rewardRec ~= nil, "a quest with an indexed item reward is needed");
+window:ShowDetails(rewardRec);
+local slot = window.rewardSlots[1];
+assert(slot ~= nil, "a reward slot is needed");
+assert(slot.iconHolder:GetWidth() == 40 and slot.iconHolder:GetHeight() == 40, "40 px tile");
+assert(slot.icon:GetLeft() == 4 and slot.icon:GetTop() == 4
+	and slot.icon:GetWidth() == 32 and slot.icon:GetHeight() == 32, "32 px icon with 4 px padding");
+assert(slot.tile.backColor == MQL.Theme.SurfaceHigh, "the tile surface stays SurfaceHigh");
+assert(slot.label:GetLeft() == 48, "8 px between tile and name");
+assert(slot.holder:GetHeight() >= 44, "a reward row is at least 44 px high");
+if slot.meta ~= nil and slot.meta.q ~= nil and MQL.Theme.Quality[slot.meta.q] ~= nil then
+	assert(slot.iconHolder.backColor == MQL.Theme.Quality[slot.meta.q], "the border carries the quality colour");
+end
+-- A wrapped name gets 56 px, "Choose one" 62, and a count sits on the right.
+MQL.itemIndex = { ["ABCD1234"] = { ic = 1090000001, q = "RARE" } };
+local longName = "Ein sehr langer Gegenstandsname, der in der Spalte umbrechen muss";
+window:ShowDetails({ id = "70000EEF", name = "Belohnung", p = {}, s = {}, t = {},
+	rw = { { "i", longName, nil, nil, nil, "ABCD1234" } } });
+slot = window.rewardSlots[1];
+assert(slot.holder:GetHeight() == 56, "a wrapped reward name gets 56 px: " .. tostring(slot.holder:GetHeight()));
+assert(slot.label:GetText() == longName, "the full reward name is shown");
+window:ShowDetails({ id = "70000EF0", name = "Belohnung", p = {}, s = {}, t = {},
+	rw = { { "c", "Kurz", nil, nil, nil, "ABCD1234" } } });
+slot = window.rewardSlots[1];
+assert(slot.holder:GetHeight() == 62, "a choice reward gets 62 px");
+assert(string.find(slot.label:GetText(), MQL.strings.choice, 1, true) ~= nil, "the choice line is inside the row");
+window:ShowDetails({ id = "70000EF1", name = "Belohnung", p = {}, s = {}, t = {},
+	rw = { { "i", "Kurz", nil, nil, 3, "ABCD1234" } } });
+slot = window.rewardSlots[1];
+assert(slot.holder:GetHeight() == 44, "a one-line reward row is 44 px high");
+assert(slot.countLabel:IsVisible() and slot.countLabel:GetText() == "×3", "the count sits on the right");
+assert(slot.countLabel.alignment == Turbine.UI.ContentAlignment.MiddleRight, "the count is right-aligned");
+assert(slot.countLabel:GetLeft() >= slot.label:GetLeft() + slot.label:GetWidth(), "the count never overlaps the name");
+MQL.itemIndex = MQL.Data.itemIndex;
+-- A record without content shows no heading and no placeholder line.
+window:ShowDetails({ id = "70000EEE", name = "Ohne Inhalt", p = {}, s = {}, t = {}, rw = {} });
+assert(window:DetailText() == "", "no block without content, no placeholder line");
+assert(window.detailList:GetItemCount() == 0, "no empty block is laid out");
+assert(not string.find(window.detailMeta:GetText(), "–", 1, true), "no placeholder dash in the meta line");
+-- A title reward alone leaves no empty "Rewards" heading.
+window:ShowDetails({ id = "70000EE2", name = "Nur Titel", p = {}, s = {}, t = {},
+	rw = { { "t", "Ein Titel" } } });
+assert(not string.find(window:DetailText(), MQL.strings.rewards, 1, true),
+	"no rewards heading without item rows");
+-- No spoilers: while objectives are hidden the map needs the giver position.
+-- A placed objective alone must not produce a button or a coordinate.
+local hiddenMap = { id = "70000F01", name = "Versteckte Karte",
+	p = { { k = "region:Eriador", n = "Eriador" } },
+	gt = { gm = 268437716, lat = 999, lon = -50 },
+	t = { { gm = 268437716, lat = -28.5, lon = -50.2, step = "1" } }, s = {}, sc = 1, rw = {} };
+window.showObjectives = false;
+window:ShowDetails(hiddenMap);
+assert(not window.mapButton:IsVisible(), "no map button without a giver position");
+assert(window.mapInfo:GetText() == "", "no coordinate text without a giver position");
+window:SetObjectives(true);
+assert(window.mapButton:IsVisible(), "with objectives shown a placed target may open the map");
+assert(string.find(window.mapInfo:GetText(), MQL.strings.step .. " 1", 1, true) ~= nil,
+	"the coordinate names the step: " .. tostring(window.mapInfo:GetText()));
+assert(not MQL.Map.IsOpen(), "showing objectives opens no window by itself");
+window:SetObjectives(false);
+window:ShowDetails(nil);
+-- The status dot in the detail keeps 4 px to the edge (header and step rows).
+local stepRec = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	MQL.Model.Details(record);
+	if record.s ~= nil and record.s[1] ~= nil and record.s[1].g ~= nil and #record.s[1].g > 0 then
+		stepRec = record; break;
+	end
+end
+assert(stepRec ~= nil, "a quest with step goals is needed");
+window.showObjectives = true;
+window:ShowDetails(stepRec, true);
+local marked = nil;
+for index = 1, window.detailList:GetItemCount() do
+	local item = window.detailList:GetItem(index);
+	if rawget(item, "mark") ~= nil then marked = item.mark; break; end
+end
+assert(marked ~= nil, "a step row carries its status dot");
+assert(marked:GetLeft() >= 4, "the status dot keeps 4 px to the edge");
+local paneRight = window.detailList:GetLeft() - 14 + window.detailWidth;
+assert(window.detailStatus:GetLeft() + window.detailStatus:GetWidth() <= paneRight - 4,
+	"the header status dot keeps 4 px to the pane edge");
+window:ShowDetails(nil);
+window.showObjectives = false;
+MQL.itemIndex = nil;
+print('PASS: reward icons are 32 px in a 40 px quality-bordered tile with 8 px to the name and 44 px rows');
+
+-- 8. Search prunes the tree to branches with hits; a branch click keeps the
+-- search alive and the X brings the full tree with progress back.
+window:ClearFilters();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+local collapsedRows = window.tree:GetItemCount();
+window.searchBox:SetText("bilbo");
+window:Search("bilbo");
+assert(window.query == "bilbo");
+assert(window.tree:GetItemCount() > 0, "a search keeps the branches that match");
+assert(window.tree:GetItemCount() < collapsedRows, "the tree is pruned to matching branches: "
+	.. tostring(window.tree:GetItemCount()) .. " of " .. tostring(collapsedRows));
+for _, rowData in ipairs(window.rows) do
+	local row = rowData.control;
+	assert(row.hitsAll > 0, "only branches with hits stay: " .. tostring(row.label:GetText()));
+	assert(row.count:GetText() == tostring(row.hitsAll),
+		"the counter is the hit count: " .. tostring(row.count:GetText()));
+	local bar = rawget(row, "bar");
+	if bar ~= nil then assert(not bar:IsVisible(), "progress bars hide during a search"); end
+end
+local firstRow = window.tree:GetItem(1);
+assert(firstRow.hitsAll > 0);
+gameTime = gameTime + 0.2;
+window.tree.selected = 1;
+window.tree.SelectedIndexChanged();
+assert(window.searchBox:GetText() == "bilbo" and window.query == "bilbo", "the branch click keeps the search");
+assert(window.areaPath ~= false, "the branch click selects the branch");
+assert(window.shownResults > 0, "the branch has hits in the middle list");
+assert(string.find(window.resultsHeading:GetText(), "bilbo", 1, true) ~= nil
+	and string.find(window.resultsHeading:GetText(), firstRow.label:GetText(), 1, true) ~= nil,
+	"the heading names search and branch: " .. tostring(window.resultsHeading:GetText()));
+window.clearButton.Click();
+assert(window.query == "" and window.searchBox:GetText() == "", "the X clears the search");
+local bars = 0;
+for _, rowData in ipairs(window.rows) do
+	local row = rowData.control;
+	assert(string.find(row.count:GetText(), "  ·  ", 1, true) == nil, "progress counters return");
+	local bar = rawget(row, "bar");
+	if bar ~= nil and bar:IsVisible() then bars = bars + 1; end
+end
+assert(bars > 0, "the full tree shows its progress bars again");
+assert(window.tree:GetItemCount() >= collapsedRows, "all branches are back");
+assert(window.areaPath ~= false, "the chosen branch stays selected after clearing");
+print('PASS: a search prunes the tree to hit branches, a branch click keeps the search, and the X brings back the full tree with progress');
+
+-- 9. Third tree level: a group below a zone is its own node with counters, and
+-- its list carries no section header of the same name.
+window:ClearFilters();
+window.expanded = {};
+window.searchExpanded = {};
+window.areaPath = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+local root = window.root;
+local gondor = root.children["region:Gondor"];
+local belfalas = gondor and gondor.children["zone:Belfalas & Dor-en-Ernil"];
+assert(belfalas ~= nil, "Belfalas must be a zone node");
+local nachbar = belfalas.children["category:491"];
+assert(nachbar ~= nil and nachbar.name == "Nachbar", "Nachbar must be a third-level node");
+assert(nachbar.total == 17 and #nachbar.items == 17, "Nachbar counts 17 entries: " .. tostring(nachbar.total));
+assert(nachbar.progress.total == 17 and nachbar.hits.all == 17,
+	"progress and hits of the group match its entries");
+local umher = belfalas.children["category:225"];
+assert(umher ~= nil and umher.name == "Umherziehende Bedrohungen" and umher.total == 5,
+	"Umherziehende Bedrohungen counts 5");
+local north = root.children["region:Eriador"].children["zone:The North Downs"];
+local auftrag = north and north.children["category:112"];
+assert(auftrag ~= nil and auftrag.name == "Auftrag" and auftrag.total == 46, "Auftrag counts 46");
+-- Open region and zone so the group row exists in the tree, then click it.
+local zonePath = "|0/region:Gondor" .. "1/zone:Belfalas & Dor-en-Ernil";
+window.expanded["|0/region:Gondor"] = true;
+window.expanded[zonePath] = true;
+window:Rebuild();
+local nachbarIndex = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	if row.label ~= nil and row.label:GetText() == "Nachbar" then nachbarIndex = index; end
+end
+assert(nachbarIndex ~= nil, "the group row must appear in the tree");
+gameTime = gameTime + 0.2;
+window.tree.selected = nachbarIndex;
+window.tree.SelectedIndexChanged();
+assert(window.shownResults == 17, "the group lists its 17 entries: " .. tostring(window.shownResults));
+assert(window.resultsHeading:GetText() == "Nachbar", "the heading names the group");
+local sameHeader = false;
+for index = 1, window.results:GetItemCount() do
+	local item = window.results:GetItem(index);
+	local textLabel = rawget(item, "textLabel");
+	if textLabel ~= nil and textLabel:GetText() == "Nachbar" then sameHeader = true; end
+end
+assert(not sameHeader, "the group list carries no section header of the same name");
+-- The search finds group nodes too (the tree opens matching branches).
+window:Search("nachbar");
+window.searchExpanded["|0/region:Gondor"] = true;
+window.searchExpanded[zonePath] = true;
+window:Rebuild();
+local foundGroup = nil;
+for _, rowData in ipairs(window.rows) do
+	if rowData.control.label:GetText() == "Nachbar" then foundGroup = rowData.control; end
+end
+assert(foundGroup ~= nil, "the search keeps the matching group node");
+assert(foundGroup.hitsAll == 17, "the group node counts its search hits");
+window.clearButton.Click();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+print('PASS: groups are third-level tree nodes (Nachbar 17, Umherziehende Bedrohungen 5, Auftrag 46), list without a duplicate header, search finds them');
+''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
     print('PASS: header sits below the title bar, search is labelled "%s"' % values['searchLabelText'])
@@ -1559,7 +2105,6 @@ mapShare = string.format("%.1f", 100 * withNumber / withGame);
     print('PASS: counters show "%s" with progress and claim nothing without it' % values['counterSample'])
     print('PASS: session plays and ruled-out alternatives stay out of the counters (the reported chapter group counts %s of %s entries)'
           % (values['bookCounted'], values['bookListed']))
-    print('PASS: MoorMap runs through a quickslot alias shortcut, not by printing the command')
     print('PASS: a progress file for another character is ignored instead of being shown as ours')
     print('PASS: several characters: import per character, switch, old live data taken over, new import read on opening')
     print('PASS: LOTRO markup is removed from texts, a stray "<" in real words is kept')

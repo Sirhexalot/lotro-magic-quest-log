@@ -188,10 +188,10 @@ function M.Section(parts, context, strings)
 	local above = {};
 	for index, part in ipairs(parts or {}) do
 		local name = M.Display(part.n, context, strings);
-		if index <= 2 then
+		if index <= 3 then
 			above[#above + 1] = name;
 		else
-			if index == 3 and string.sub(tostring(part.k), 1, 5) == "area:" then kind = "area"; end
+			if index == 4 and string.sub(tostring(part.k), 1, 5) == "area:" then kind = "area"; end
 			for _, upper in ipairs(above) do
 				local prefix = upper .. ":";
 				if string.lower(string.sub(name, 1, #prefix)) == string.lower(prefix) then
@@ -443,7 +443,13 @@ function M.Build(records, query, strings, completed, context, options)
 				flags.running = true;
 			else
 				flags.open = true;
-				if counts and M.Available(record, completed, options.level) then flags.available = true; end
+				-- "Requirements met" is the expensive predicate over prerequisite
+				-- lists. It is only needed when that filter is on; every other
+				-- pass skips it instead of computing it for all 15k entries.
+				if counts and options.available == true
+					and M.Available(record, completed, options.level) then
+					flags.available = true;
+				end
 			end
 			addHit(root, flags, record);
 		elseif navigation and eligible then
@@ -469,13 +475,13 @@ function M.Build(records, query, strings, completed, context, options)
 				root.total = root.total + 1;
 				if finished then root.done = root.done + 1; end
 			end
-			-- Two tree levels only (region or section, then area or book); what lies
-			-- deeper becomes the entry's list section within its area.
+			-- Three tree levels (region, area, group/sub-area); only what lies
+			-- deeper becomes the entry's list section within its group.
 			local node = root;
 			local depth = 0;
 			for _, part in ipairs(parts) do
 				depth = depth + 1;
-				if depth > 2 then break; end
+				if depth > 3 then break; end
 				local child = node.children[part.k];
 				if child == nil then
 					local caption = M.Display(part.n, context, strings);
@@ -609,16 +615,6 @@ function M.Coordinate(target)
 	if target == nil or target.lat == nil or target.lon == nil then return ""; end
 	return string.format("%.2f%s, %.2f%s", math.abs(target.lat), target.lat < 0 and "S" or "N",
 		math.abs(target.lon), target.lon < 0 and "W" or "E");
-end
-
---- MoorMap command for a verified position. Malformed input yields nil, never a guess.
-function M.MapCommand(target, questName)
-	if target == nil or type(target.map) ~= "number" or type(target.lat) ~= "number" or type(target.lon) ~= "number" then
-		return nil;
-	end
-	local function safe(text) return (string.gsub(tostring(text or ""), "[:\r\n<>]", " ")); end
-	return string.format("/moormap ping %d:%.5f:%.5f:%s:%s",
-		target.map, target.lat, target.lon, safe(target.n), safe(questName));
 end
 
 --- Which character properties the plugin may use. The public API has no sex getter,

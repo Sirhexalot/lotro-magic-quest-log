@@ -131,8 +131,8 @@ def check(locale, kind, records, details=None):
                 if goal.c is not None:
                     assert 0 < goal.c <= 100000, '%s %s: implausible count' % (locale, record.id)
         for target in (list(full.t.values()) if full.t is not None else []):
-            # map: MoorMap's number for the button. Absent on interior maps (inns,
-            # caves, dungeons) that MoorMap does not cover; the button stays hidden.
+            # map: MoorMap's number, kept for older readers. Absent on interior maps
+            # that MoorMap does not cover; the built-in map does not need it.
             assert target.map is None or (isinstance(target.map, int) and target.map > 0), \
                 '%s %s: bad map' % (locale, record.id)
             assert -180 <= target.lat <= 180 and -360 <= target.lon <= 360, \

@@ -42,14 +42,13 @@ Its **Progress** page also brings your older progress into the plugin (see below
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.
 - On the right, a scrollable list of blocks: **description**, **who and where**
-  (area, quest giver, a MoorMap button with the verified coordinate, or an honest
-  note when there is none), **objectives**, **rewards**, **requirements**,
-  **chain** and the catalogue address. **No spoilers by default:** the objectives
-  and steps stay hidden until "Show objectives" is pressed for that entry, and
-  MoorMap points at the quest giver instead of the objective. Known objective
-  counts read "required: 10"; running counters ("44/75") come from the LOTRO
-  Companion import, matched by objective and condition number, and say so.
-  Requirements are marked done or open.
+  (area, quest giver, a **Show on map** button with the verified coordinate, or
+  an honest note when there is none), **objectives**, **rewards**,
+  **requirements**, **chain** and the catalogue address. **No spoilers by
+  default:** the objectives and steps stay hidden until "Show objectives" is
+  pressed for that entry. Known objective counts read "required: 10"; running
+  counters ("44/75") come from the LOTRO Companion import, matched by objective
+  and condition number, and say so. Requirements are marked done or open.
 - Clicking an area shows its level range and its finished/total count. The footer
   names all three numbers separately: area progress, catalogue finished/total and
   the matches in the middle pane.
@@ -68,8 +67,12 @@ Its **Progress** page also brings your older progress into the plugin (see below
   server, and the window shows the logged-in character's progress. The toolbar
   carries no character switch; live completions only ever come in for the
   logged-in character.
-- **Show in MoorMap** through a quickslot with an alias shortcut, whenever a
-   position has been verified.
+- **A map of its own.** The **Show on map** button in "who and where" opens the
+  client's own map texture for the entry's game map, with a pin on the quest
+  giver and numbered rings on its objectives. One switch toggles the rings; a
+  click on a ring closes the map and marks that step in the detail blocks. The
+  button appears only for a verified position — without one the pane keeps its
+  honest note and opens nothing. No quickslot, no second plugin, no zoom or pan.
 - The detail pane names the catalogue address of the shown entry
   (`llb.sirhexalot.de/de/aufgabe/7000000C`) as selectable text, built from the
   client language, the kind and the id. The client opens no browser, so the line
@@ -89,14 +92,14 @@ Its **Progress** page also brings your older progress into the plugin (see below
   from our own game-data exports. Only simple territory/species defeat rules and
   base-world outdoor placements are supported; additional predicates, exclusions,
   item-drop events and other content layers are not guessed. Hints stay behind
-  “Show objectives”. MoorMap can show one recorded enemy placement, not a claimed
+  “Show objectives”. They name recorded placements, never a claimed
   hunting-area centre. The companion site groups nearby placements visually.
 - Window in the client's own style: title bar, close button, draggable.
 - **Start icon** at the right screen edge: a click opens or hides the window, a
   drag moves it. Window and icon position as well as visibility are remembered.
 - Test and developer content is hidden, and the tests keep it that way.
 
-Not included: items, crafting, equipment, an own map and character export.
+Not included: items, crafting, equipment and character export.
 
 **Collecting deeds above all?** Have a look at
 [Deed Tracker](https://www.lotrointerface.com/downloads/info1139-DeedTracker.html)
@@ -111,10 +114,10 @@ start collapsed:
 
 ![The tree: regions, epic story and the special branches](docs/screenshots/tree-overview.png)
 
-Description and objectives split into steps, with the verified MoorMap position
-underneath:
+Description and objectives split into steps, with the verified position and the
+map button underneath:
 
-![Quest details with numbered steps and the MoorMap button](docs/screenshots/quest-details.jpg)
+![Quest details with numbered steps and the map button](docs/screenshots/quest-details.jpg)
 
 Progress while playing — every branch counts what you have finished:
 
@@ -136,10 +139,10 @@ The same progress on the web map, with a character switch in the menu:
 ## Using it
 
 - `/mql` opens or hides the window; `/mql show` and `/mql hide` are explicit.
-- **MoorMap** opens through the small quickslot next to "Show in MoorMap" in the
-  detail pane. A plugin cannot run a slash command itself; MoorMap can only be
-  driven by a quickslot shortcut. That is the documented way (as Compendium does
-  it), which is why it is a quickslot and not a plain button.
+- **Show on map** is a plain button in the detail pane, next to the verified
+  coordinate. It opens the plugin's own map window; there is no quickslot and no
+  second plugin. The map is drawn from the client's own texture, so it needs no
+  add-on and no slash command.
 - To pick up a new catalog after a game update, **restart the game**. Unloading
   and loading the plugin again in the same session can fail — the client is
   32-bit and does not manage to import the large catalog a second time; it then
@@ -204,8 +207,8 @@ textures in `Resources/`. The SVGs sit unchanged in `icon-sources/`;
 | `closed.tga`, `open.tga` (`chevron-*`) | collapsed / expanded nodes |
 | `todo.tga` (`circle`), `done.tga` (`circle-check`) | open / finished in the list |
 | `todobig.tga`, `donebig.tga` | the same marks in the detail pane |
-| `mappin.tga` (`map-pin`) | the hint covering the MoorMap quickslot |
-| `marker.tga` (`circle`) | ring of an objective marker on the map |
+| `marker.tga` (`circle`, 24 px) | ring of every map marker: giver with a status dot, steps and stacks with a number |
+| `pluginicon.tga` (`scroll-text`, 64 px) | icon in the client's plugin manager |
 
 **Every icon is rendered at exactly the pixel size it is drawn at.** The client
 samples plugin textures poorly, so a downscaled 32 px icon looks jagged. The size
@@ -262,7 +265,7 @@ and is not affected by it.
 
 ### The tree
 
-Two levels, as before, but ordered like the game:
+Three levels, ordered like the game:
 
 ```
 Eriador · Rhovanion · Rohan · Gondor · Mordor · Haradwaith · Rhûn
@@ -273,10 +276,12 @@ Weitere Inhalte
 ```
 
 Landscapes come first because that is what a player looks for; "Weitere Inhalte"
-is last. Inside a region the areas are alphabetical. Inside the epic story the
-list sections read "Band II > Buch 9: …", ordered by volume and then by book or
-chapter — roman and arabic numerals alike, Prolog first, Zwischenspiel after the
-books, Epilog last. Chapters sort numerically ("Kapitel 2.2" before "Kapitel 10").
+is last. Inside a region the areas are alphabetical, and a third level carries
+the groups and sub-areas (e.g. "Nachbar" or "Auftrag") with their own counters.
+Inside the epic story the second level is the volume and the list below it reads
+"Buch 9: …", ordered by book or chapter — roman and arabic numerals alike, Prolog
+first, Zwischenspiel after the books, Epilog last. Chapters sort numerically
+("Kapitel 2.2" before "Kapitel 10").
 
 The examples assume `PLUGIN_DIR` is the game's `Plugins` folder.
 
@@ -333,9 +338,11 @@ catalogue stays the one source for plugin and website. Format, hidden-entry
 reasons and acceptance checks are in
 [`docs/catalogue-format.md`](docs/catalogue-format.md).
 
-The catalogue carries what the window needs from the map data: each entry's map
-id, its MoorMap number and its coordinates. **MoorMap is used for one thing
-only**: its map numbers, so the "Show in MoorMap" button opens the right map.
+The catalogue carries what the window needs from the map data: each entry's game
+map id and its coordinates. The map window turns a position into a pixel through
+the frame of that game map, which `tools/build_map_index.py` derives from the
+client's own map definitions (`lotro-data/map-definitions.json`). The plugin
+draws the map texture the client already ships, so no second plugin is needed.
 
 ```sh
 MagicQuestLog/tools/rebuild-from-catalogue.command [BUILD] [PLUGINS_DIR]
@@ -482,8 +489,9 @@ over as an opaque blob.
   language (~4.8 MB) beside the lazily loaded detail blocks, deeds one file per
   language (~6.5 MB). That costs time when loading. Splitting quests further is
   not planned.
-- **MoorMap needs one click** on the quickslot. A slash command cannot be run
-  from inside a plugin.
+- **The map knows no zoom or pan.** It shows the whole map texture at the one
+  size that fits the screen, so a very large map is drawn small. Markers use the
+  same scale, so none drifts from its map.
 - **Progress** is only as complete as its sources. A Companion import is a
   snapshot from one point in time; live tracking only knows what happened since
   the plugin was loaded with that character. Neither replaces the other.
@@ -516,8 +524,8 @@ over as an opaque blob.
   Rhovanion.
 - A position is placed on a game map only when the map's region matches and its
   bounds hold the position (see "Where the catalog comes from"); 15,111 of the
-  15,118 quests have at least one evidenced position. The MoorMap button appears
-  only where MoorMap has a map number for that map or a larger one.
+  15,118 quests have at least one evidenced position. The map button appears
+  only where the generated map index carries a frame for that map.
 - Positions come from the original coordinates of objectives and bestowers.
   They are not always the start of the quest.
 - The catalog totals are entries, not "reachable" quests. Class, race,
@@ -540,10 +548,12 @@ in [`packaging/lotrointerface.md`](packaging/lotrointerface.md).
 
 The plugin test drives the real window code against stubbed client classes:
 collapsed start, accent-insensitive search, details without raw placeholders,
-wrapped rows, the MoorMap shortcut, settings stored as text, live completion from
-the quest and advancement channels, session plays and ruled-out alternatives kept
-out of the counters, and several characters (import per character, switch, old
-live data taken over, a new import read when the window opens). The browser
+wrapped rows, the map button and its one objectives switch, the tree counters and
+their hit numbers, settings stored as text, live completion from the quest and
+advancement channels, session plays and ruled-out alternatives kept out of the
+counters, and several characters (import per character, switch, old live data
+taken over, a new import read when the window opens). `tools/test_map.py` checks
+the map window itself against the generated index. The browser
 converter is tested in the map repository against a real LOTRO Companion folder,
 down to the plugin's own loader. What a headless test cannot judge — row heights,
 how the list stacks rows — is checked in the game.
@@ -553,6 +563,12 @@ how the list stacks rows — is checked in the game.
 **0.7.0** — docked Quests and Deeds tabs, separate panes for areas, results and
 details, status counts and level bounds in the quick-filter bar, and the game's
 item icons next to reward names. Area progress stays independent of filters.
+The **Show on map** button now opens the plugin's own map window on the client's
+map texture, with a giver pin, numbered objective rings and one objectives
+switch; a clicked ring marks its step in the detail blocks. The map needs no
+second plugin and no quickslot. Tree counters stay on one line, a status without
+a selected area lists its entries across all areas, and narrowing the list also
+shows each branch's hit count and dims branches without hits.
 
 **0.6.0** — deeds come in live, and the catalog has one source.
 - A finished deed is recognised from the client's own line (`You have completed
@@ -643,10 +659,10 @@ item icons next to reward names. Area progress stays independent of filters.
   character level, level ranges per area, "~" for scaling quests.
 - Running counters ("44/75") and the character level from the Companion import.
 - Search also finds areas; clicking an area shows a summary.
-- A tree of two levels only: region (or section, volume), then area. Clicking a
-  region opens it and shows its areas; an area lists its entries under section
-  headers — the area itself ("General"), then sub-areas, then quest groups —
-  each foldable. Grammar marks such as "[m]" no longer show in names.
+- A tree of three levels: region (or section), area, then group or sub-area.
+  Clicking a branch opens it and shows its children; the entries below a group
+  are listed under the remaining section headers. Grammar marks such as "[m]" no
+  longer show in names.
 - Quests whose category has no place are placed by where their giver stands
   (catch-all "No geographic assignment" 1,402 -> 913).
 - Facts from the game data: LOTRO points (deeds, mapped from the game's tier and

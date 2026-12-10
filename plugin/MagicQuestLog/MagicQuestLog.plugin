@@ -2,9 +2,10 @@
 <Plugin>
 	<Information>
 		<Name>Magic Quest Log</Name>
-		<Author>Adrian</Author>
+		<Author>Sirhexalot</Author>
 		<Version>0.7.0</Version>
-		<Description>Quest and deed atlas: tree by area and epic story, name search, details and MoorMap.</Description>
+		<Description>Quest and deed atlas: tree by area and epic story, name search, details and map.</Description>
+		<Icon>Resources/pluginicon.tga</Icon>
 	</Information>
 	<Package>MagicQuestLog.Main</Package>
 	<Configuration Apartment="MagicQuestLog" />
