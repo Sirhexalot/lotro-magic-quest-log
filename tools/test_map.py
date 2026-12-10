@@ -1,0 +1,307 @@
+"""Headless map window test: Lua 5.1, generated map index, stubbed Turbine UI.
+
+Covers what the map module promises without a game client: the projection against
+MoorMap's known Bree values, the completeness of the generated index, opening and
+closing, the giver marker, the one objectives switch, numbered rings, stacks, the
+250-marker cap and the empty cases. It says nothing about how the texture looks in
+the client.
+"""
+from pathlib import Path
+import sys
+
+from lupa.lua51 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / 'plugin/MagicQuestLog'
+sys.path.insert(0, str(ROOT / 'tools'))
+
+import build_map_index  # noqa: E402
+
+STUBS = r'''
+-- Modules are executed explicitly by the test; import() only has to exist.
+imports = {};
+function import(name) imports[#imports + 1] = name; return name end
+
+local function controlFactory()
+	local object = { width = 100, height = 20, text = "", visible = true };
+	return setmetatable(object, { __index = function(self, key)
+		if key == "GetWidth" then return function(s) return s.width end end
+		if key == "GetHeight" then return function(s) return s.height end end
+		if key == "SetSize" then return function(s, w, h) s.width = w; s.height = h end end
+		if key == "SetWidth" then return function(s, w) s.width = w end end
+		if key == "SetHeight" then return function(s, h) s.height = h end end
+		if key == "GetText" then return function(s) return s.text end end
+		if key == "SetText" then return function(s, v) s.text = v end end
+		if key == "SetParent" then return function(s, p) s.parent = p end end
+		if key == "GetParent" then return function(s) return s.parent end end
+		if key == "SetPosition" then return function(s, l, t) s.left = tonumber(l) or 0; s.top = tonumber(t) or 0 end end
+		if key == "GetLeft" then return function(s) return s.left or 0 end end
+		if key == "GetTop" then return function(s) return s.top or 0 end end
+		if key == "SetBackground" then return function(s, v) s.background = v end end
+		if key == "GetBackground" then return function(s) return s.background end end
+		if key == "SetBackColor" then return function(s, v) s.backColor = v end end
+		if key == "SetForeColor" then return function(s, v) s.foreColor = v end end
+		if key == "SetFont" then return function(s, v) s.font = v end end
+		if key == "SetMouseVisible" then return function(s, v) s.mouseVisible = v end end
+		if key == "SetVisible" then return function(s, v) s.visible = v ~= false end end
+		if key == "IsVisible" then return function(s) return s.visible ~= false end end
+		if key == "SetTextAlignment" then return function(s, v) s.alignment = v end end
+		if key == "SetZOrder" then return function(s, v) s.zOrder = v end end
+		if key == "SetOpacity" then return function(s, v) s.opacity = v end end
+		if key == "SetStretchMode" then return function(s, v) s.stretchMode = v end end
+		return function() end
+	end });
+end
+
+Turbine = {};
+Turbine.Engine = { GetGameTime = function() return 0 end };
+Turbine.UI = { Orientation = { Vertical = 1 }, ContentAlignment = { MiddleCenter = 2 } };
+Turbine.UI.Color = function(...) return { ... } end;
+Turbine.UI.MouseButton = { Left = 1 };
+Turbine.UI.Lotro = {};
+Turbine.UI.Lotro.Font = { Verdana12 = 1, Verdana14 = 2, Verdana16 = 3, TrajanPro16 = 4 };
+Turbine.UI.Control = controlFactory;
+Turbine.UI.Label = controlFactory;
+local windowPrototype = controlFactory();
+windowPrototype.Constructor = function(self)
+	self.width = self.width or 100;
+	self.height = self.height or 20;
+end;
+Turbine.UI.Window = windowPrototype;
+Turbine.UI.Lotro.Window = windowPrototype;
+Turbine.UI.Display = { GetWidth = function() return 1920 end, GetHeight = function() return 1080 end };
+Turbine.Shell = { IsCommand = function() return false end, WriteLine = function() end };
+'''
+
+LUA = r'''
+local M = MagicQuestLog.Map;
+local index = MagicQuestLog.Data.mapIndex;
+MagicQuestLog.language = "de";
+assert(M ~= nil and index ~= nil, "map module and index loaded");
+
+-- ---- Index completeness -------------------------------------------------
+local count, usable = 0, 0;
+for key, entry in pairs(index) do
+	count = count + 1;
+	assert(entry.im == entry.imd, "image resource id in both forms: " .. tostring(key));
+	assert(type(entry.n) == "table" and #entry.n == 3, "three names: " .. tostring(key));
+	local named = 0;
+	for slot = 1, 3 do if entry.n[slot] ~= "" then named = named + 1; end end
+	assert(named == 0 or named == 3, "all names filled or none, never half: " .. tostring(key));
+	assert(entry.w > 0 and entry.h > 0, "image size: " .. tostring(key));
+	assert(entry.p == 0 or index[entry.p] ~= nil, "parent in the table: " .. tostring(key));
+	if entry.f == 1 then
+		usable = usable + 1;
+		assert(type(entry.hf) == "number" and type(entry.ho) == "number"
+			and type(entry.vf) == "number" and type(entry.vo) == "number",
+			"frame numbers: " .. tostring(key));
+	end
+end
+assert(count == 232, "all 232 maps in the index: " .. count);
+assert(usable == 226, "226 maps place points: " .. usable);
+assert(index[268437557].f == 1, "Eriador gets its fitted overview frame");
+assert(index[268437554].f == 0, "Middle-earth has no frame that places points");
+assert(M.Entry(268437554) == nil, "Middle-earth must not place a marker");
+assert(M.Entry(nil) == nil and M.Entry("x") == nil, "malformed map id is no map");
+assert(index[268451286].n[1] == "", "the game data leaves some maps unnamed");
+
+-- ---- Projection, against MoorMap's known Bree row ------------------------
+-- MoorMap 9 (Bree): HFactor 150, HOffset 8194, VFactor -150, VOffset -4210.
+-- /moormap ping 9:-28.5:-50.2 lands near (664, 65). Our own frame differs by
+-- a couple of pixels because it comes from the current game data, not MoorMap.
+local bree = index[268437716];
+local x, y = M.Project(bree, -28.5, -50.2);
+assert(math.abs(x - 664) <= 3, "Bree X matches MoorMap: " .. tostring(x));
+assert(math.abs(y - 65) <= 3, "Bree Y matches MoorMap: " .. tostring(y));
+local west = -bree.ho / bree.hf;
+local north = -bree.vo / bree.vf;
+local east = (bree.w - bree.ho) / bree.hf;
+local south = (bree.h - bree.vo) / bree.vf;
+local x0, y0 = M.Project(bree, north, west);
+local x1, y1 = M.Project(bree, south, east);
+assert(math.abs(x0) < 0.01 and math.abs(y0) < 0.01, "west/north corner is pixel 0,0");
+assert(math.abs(x1 - bree.w) < 0.01 and math.abs(y1 - bree.h) < 0.01, "east/south corner is the image corner");
+assert(M.Project(bree, nil, 0) == nil, "a missing coordinate projects to nothing");
+
+-- ---- Records used below --------------------------------------------------
+local BREE, SHIRE = 268437716, 268437678;
+local record = { id = "q1", name = "Test", gt = { gm = BREE, map = 9, lat = -28.5, lon = -50.2 },
+	t = { { gm = BREE, map = 9, lat = -28.6, lon = -50.1, step = "1" },
+	      { gm = BREE, map = 9, lat = -28.5, lon = -50.2, step = "2" },
+	      { gm = BREE, map = 9, lat = -28.7, lon = -50.3, step = "3" } } };
+assert(M.Available(record), "a giver with a frame makes the map available");
+
+-- ---- Open, title, texture, giver marker ---------------------------------
+local steps, toggles = {}, {};
+assert(M.Show(record, nil, nil, { showObjectives = false,
+	onStep = function(n) steps[#steps + 1] = n end,
+	onToggleObjectives = function(v) toggles[#toggles + 1] = v end }), "map opens");
+assert(M.IsOpen(), "window is open");
+local window = MagicQuestLog.MapWindow;
+assert(window.titleLabel:GetText() == "Bree", "the title is the map name: " .. tostring(window.titleLabel:GetText()));
+assert(window.canvas.background == bree.im, "the client map texture is loaded by resource id");
+local stats = M.Stats();
+assert(stats.markers == 1 and stats.giver, "only the quest giver is drawn by default: " .. tostring(stats.markers));
+assert(#window.markerList == 1 and window.markerList[1].kind == "giver", "the giver is the one marker");
+
+-- ---- The one switch shows objectives and rings ---------------------------
+window.toggle.Click(window.toggle, nil);
+assert(toggles[1] == true, "switch reports its new state");
+stats = M.Stats();
+assert(stats.markers == 3, "three marker groups: " .. tostring(stats.markers));
+assert(stats.stacks == 1 and stats.objectives == 3, "giver and step 2 share one stack");
+local stack;
+for _, marker in ipairs(window.markerList) do if marker.kind == "stack" then stack = marker; end end
+assert(stack ~= nil and stack.count == 2, "one stack of two points");
+assert(stack.label:GetText() == "2", "the stack marker shows its count");
+stack.control.MouseClick(stack.control, nil);
+assert(window.stack ~= nil and window.stack:IsVisible(), "clicking a stack unfolds it");
+assert(#window.stack.rows == 2, "the stack lists both points");
+assert(window.stack.rows[1].text ~= window.stack.rows[2].text, "giver and step are named apart");
+window.stack.rows[2].MouseClick(window.stack.rows[2], nil);
+assert(steps[1] == 2, "clicking a target jumps to its step: " .. tostring(steps[1]));
+assert(not M.IsOpen(), "the map closes before the step is shown");
+
+-- A single ring carries its step number and jumps there.
+assert(M.Show(record, nil, nil, { showObjectives = true,
+	onStep = function(n) steps[#steps + 1] = n end,
+	onToggleObjectives = function(v) toggles[#toggles + 1] = v end }), "map reopens with objectives");
+local single;
+for _, marker in ipairs(MagicQuestLog.MapWindow.markerList) do
+	if marker.kind == "objective" and marker.step == 1 then single = marker; end
+end
+assert(single ~= nil, "the step 1 ring exists");
+assert(single.label:GetText() == "1", "the ring shows its step number as text");
+single.control.MouseClick(single.control, nil);
+assert(steps[#steps] == 1, "the ring jumps to its own step");
+assert(not M.IsOpen(), "a target click closes the map");
+M.Close();
+assert(not M.IsOpen(), "Close is idempotent");
+
+-- ---- The switch hides objectives again -----------------------------------
+assert(M.Show(record, nil, nil, { showObjectives = true,
+	onToggleObjectives = function(v) toggles[#toggles + 1] = v end }), "map opens with rings");
+MagicQuestLog.MapWindow.toggle.Click(MagicQuestLog.MapWindow.toggle, nil);
+assert(toggles[#toggles] == false, "switch turns objectives off");
+assert(M.Stats().markers == 1, "rings disappear with the switch: " .. tostring(M.Stats().markers));
+M.Close();
+
+-- ---- A deed has no giver; its objectives still place the map -------------
+local deed = { id = "d1", name = "Deed", t = {
+	{ gm = SHIRE, map = 26, lat = -34.2, lon = -75.1, step = "1" },
+	{ gm = SHIRE, map = 26, lat = -34.3, lon = -75.2, step = "2" } } };
+assert(M.Available(deed), "objectives alone make the map available");
+assert(M.Show(deed, nil, nil, { showObjectives = false }), "deed map opens");
+assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Das Auenland", "the objective map becomes the background");
+stats = M.Stats();
+assert(stats.markers == 0 and not stats.giver, "no giver, no marker while objectives are hidden");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Kein Questgeber", 1, true) ~= nil,
+	"the footer says that no giver is recorded");
+MagicQuestLog.MapWindow.toggle.Click(MagicQuestLog.MapWindow.toggle, nil);
+assert(M.Stats().markers == 2, "both objective rings appear");
+M.Close();
+
+-- ---- Objectives on another map are named, never drawn on this one --------
+local mixed = { gt = { gm = BREE, lat = -28.5, lon = -50.2 },
+	t = { { gm = SHIRE, lat = -34.2, lon = -75.1, step = "1" } } };
+assert(M.Available(mixed));
+assert(M.Show(mixed, nil, nil, { showObjectives = true }));
+assert(M.Stats().markers == 1 and M.Stats().other == 1, "the other-map objective is not drawn here");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "1 Ziele auf anderen Karten", 1, true) ~= nil,
+	"the footer names the other map");
+M.Close();
+
+-- ---- Empty cases: no window without a proven position --------------------
+local empty = { id = "x", name = "Nothing" };
+assert(not M.Available(empty), "no giver, no targets: not available");
+assert(not M.Show(empty, nil, nil, {}), "no map window is opened");
+assert(not M.IsOpen(), "the empty call leaves nothing open");
+assert(M.Reason() == "noposition", "the reason is the missing position");
+assert(not M.Available({ gt = { gm = 268437554, lat = -30, lon = -60 } }),
+	"Middle-earth's frame does not place points");
+assert(not M.Available({ gt = { gm = 12345, lat = -30, lon = -60 } }), "unknown map id");
+assert(not M.Available({ gt = { gm = BREE, lat = nil, lon = -50 } }), "missing latitude");
+assert(not M.Available({ t = { { gm = BREE, lat = 999, lon = -50, step = "1" } } }),
+	"a target far outside the frame is not a position");
+
+-- A map without a name shows an honest placeholder, not an invented name.
+local unnamed = { t = { { gm = 268451286, lat = 22, lon = -18, step = "1" } } };
+assert(M.Show(unnamed, nil, nil, { showObjectives = true }), "an unnamed map still opens");
+assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Unbenannte Karte", "the title says the map is unnamed");
+M.Close();
+
+-- 6 % edge tolerance: just outside the frame is still placed, far outside is not.
+local near = { t = { { gm = BREE, lat = north + 0.1, lon = west - 0.05 * (east - west), step = "1" } } };
+local far = { t = { { gm = BREE, lat = north + 0.1, lon = west - 0.20 * (east - west), step = "1" } } };
+assert(M.Available(near), "a point 5 % outside the edge is tolerated");
+assert(not M.Available(far), "a point 20 % outside is rejected");
+assert(M.Show(near, nil, nil, { showObjectives = true }));
+assert(M.Stats().markers == 1 and M.Stats().giver == false, "the tolerated point is drawn");
+local drawn = MagicQuestLog.MapWindow.markerList[1].control;
+assert(drawn:GetLeft() >= 0 and drawn:GetTop() >= 0, "a tolerated point is clamped onto the map");
+M.Close();
+
+-- ---- A missing index is an honest "no position", not a guess -------------
+local saved = MagicQuestLog.Data.mapIndex;
+MagicQuestLog.Data.mapIndex = nil;
+M.index = nil;
+assert(not M.Available(record), "without the index no record is available");
+assert(not M.Show(record, nil, nil, {}), "without the index no map opens");
+assert(not M.IsOpen());
+MagicQuestLog.Data.mapIndex = saved;
+M.index = nil;
+assert(M.Available(record), "the restored index works again");
+
+-- ---- 250 markers at most; the rest is named ------------------------------
+local capTargets = {};
+for row = 0, 14 do
+	for column = 0, 19 do
+		local lon = west + (east - west) * (0.03 + 0.94 * column / 19);
+		local lat = north + (south - north) * (0.03 + 0.94 * row / 14);
+		capTargets[#capTargets + 1] = { gm = BREE, lat = lat, lon = lon, step = tostring(#capTargets + 1) };
+	end
+end
+assert(#capTargets == 300, "300 distinct objectives");
+local cap = { t = capTargets };
+assert(M.Available(cap), "300 targets place the map");
+assert(M.Show(cap, nil, nil, { showObjectives = true }), "the capped map opens");
+stats = M.Stats();
+assert(stats.markers == 250, "at most 250 marker groups: " .. tostring(stats.markers));
+assert(stats.hidden == 50, "the remaining 50 are counted: " .. tostring(stats.hidden));
+assert(#MagicQuestLog.MapWindow.markerList == 250, "only 250 marker controls exist");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "+50 weitere", 1, true) ~= nil,
+	"the footer names what was left out");
+M.Close();
+assert(not M.IsOpen(), "the capped map closes");
+
+return "map checks passed";
+'''
+
+
+def run():
+    text = build_map_index.build()
+    again = build_map_index.build()
+    assert text == again, 'map index build is not deterministic'
+    assert '232 maps, 226 with a frame' in text, 'index header names the totals'
+    assert 'sha256 ' + build_map_index.source_hash() in text, 'index names its source'
+    assert text.count('im=0x') == 232 and text.count('imd=') == 232, 'every map names its texture in hex and decimal'
+    assert text.count(',f=1,') == 226, 'exactly 226 rows carry a usable frame'
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(STUBS)
+    for name in ('Class.lua', 'Theme.lua', 'Frame.lua', 'Map.lua'):
+        lua.execute((PLUGIN / name).read_text(encoding='utf-8'))
+    lua.execute(text)
+    lua.execute(LUA)
+    print('PASS: map index is complete and deterministic (232 maps, 226 frames), header names source and totals')
+    print('PASS: projection matches MoorMap\'s Bree values and maps the frame corners onto the image')
+    print('PASS: the window opens on the giver map and texture, shows the giver, and closes')
+    print('PASS: one switch shows and hides numbered objective rings; a ring jumps to its step after closing')
+    print('PASS: points at the same spot stack; the stack unfolds and each row jumps to its step')
+    print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
+    print('PASS: empty records, unknown maps and a missing index open no window at all')
+    print('PASS: at most 250 marker groups are drawn, the rest is named in the footer')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(run())

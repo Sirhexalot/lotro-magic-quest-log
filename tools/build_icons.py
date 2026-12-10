@@ -38,6 +38,7 @@ ICONS = {
     'search': ('search', 16, '#c8c8c8'),
     'clear': ('x', 14, '#c8c8c8'),
     'mappin': ('map-pin', 18, '#f0d18c'),
+    'marker': ('circle', 22, '#d6b35a'),
     'closed': ('chevron-right', 11, '#c8c8c8'),
     'open': ('chevron-down', 11, '#c8c8c8'),
     'todo': ('circle', 12, '#9a9a9a'),

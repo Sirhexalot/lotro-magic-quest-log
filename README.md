@@ -191,6 +191,7 @@ textures in `Resources/`. The SVGs sit unchanged in `icon-sources/`;
 | `todo.tga` (`circle`), `done.tga` (`circle-check`) | open / finished in the list |
 | `todobig.tga`, `donebig.tga` | the same marks in the detail pane |
 | `mappin.tga` (`map-pin`) | the hint covering the MoorMap quickslot |
+| `marker.tga` (`circle`) | ring of an objective marker on the map |
 
 **Every icon is rendered at exactly the pixel size it is drawn at.** The client
 samples plugin textures poorly, so a downscaled 32 px icon looks jagged. The size
@@ -271,6 +272,9 @@ MagicQuestLog/tools/rebuild-from-catalogue.command "<BUILD>" "<PLUGIN_DIR>"
 
 # reward icons, item levels and landmarks for the detail pane (writes Data/)
 .venv/bin/python MagicQuestLog/tools/build_plugin_extras.py
+
+# map textures and frames for the map window (writes Data/MapIndex.lua)
+.venv/bin/python MagicQuestLog/tools/build_map_index.py
 
 # re-render the icons from the Lucide SVGs (read-only)
 python3 MagicQuestLog/tools/build_icons.py

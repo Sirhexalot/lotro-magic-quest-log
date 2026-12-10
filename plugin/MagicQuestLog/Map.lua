@@ -1,0 +1,472 @@
+import "Turbine";
+import "Turbine.UI";
+import "Turbine.UI.Lotro";
+import "MagicQuestLog.Class";
+import "MagicQuestLog.Theme";
+import "MagicQuestLog.Frame";
+
+-- The map window: the client's own map texture, drawn by resource id, with
+-- markers on a layer above it. Nothing is scaled by the player: no zoom, no pan.
+-- A position becomes a pixel through the map's frame, the same linear form
+-- MoorMap uses (X = lon * hf + ho, Y = lat * vf + vo). The frame table comes from
+-- Data/MapIndex.lua, built by tools/build_map_index.py from the game data.
+--
+-- A map only opens for a proven position. Without one there is no button, no
+-- link and no window: Map.Available(record) is the guard the detail pane uses.
+MagicQuestLog = MagicQuestLog or {};
+
+local Theme = MagicQuestLog.Theme;
+local Frame = MagicQuestLog.Frame;
+
+local Map = {};
+MagicQuestLog.Map = Map;
+
+local TITLE = Theme.TitleBar;
+local FOOT = 46;
+local RING = 22;
+local PIN = 18;
+local MAX_MARKERS = 250;
+local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
+local GIVER_TEXTURE = "MagicQuestLog/Resources/mappin.tga";
+local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
+
+-- Words for the window itself. Strings.lua belongs to the window, not to this
+-- module; the map carries its own three languages.
+local TEXTS = {
+	de = { giver = "Questgeber", objectives = "Ziele anzeigen", target = "Ziel (Schrittnummer)",
+		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
+		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
+		unnamed = "Unbenannte Karte" },
+	en = { giver = "Quest giver", objectives = "Show objectives", target = "Objective (step number)",
+		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
+		nogiver = "No quest giver recorded", noposition = "No position recorded",
+		unnamed = "Unnamed map" },
+	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs", target = "Objectif (numéro d'étape)",
+		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
+		nogiver = "Aucun donneur de quête enregistré", noposition = "Aucune position enregistrée",
+		unnamed = "Carte sans nom" },
+};
+
+local function solid(parent, colour)
+	local control = Turbine.UI.Control();
+	control:SetParent(parent);
+	control:SetBackColor(colour);
+	control:SetMouseVisible(false);
+	return control;
+end
+
+local function label(parent, font, colour, text)
+	local control = Turbine.UI.Label();
+	control:SetParent(parent);
+	control:SetFont(font);
+	control:SetForeColor(colour);
+	control:SetMouseVisible(false);
+	control:SetText(text or "");
+	return control;
+end
+
+local function languageOf(options)
+	local language = options and options.language or MagicQuestLog.language;
+	if language ~= "de" and language ~= "fr" then language = "en"; end
+	return language;
+end
+
+--- The index table, imported once. A missing file is not an error: the map then
+--- reports every record as without position instead of drawing a guess.
+function Map.Index()
+	if Map.index == nil then
+		local data = MagicQuestLog.Data;
+		if type(data) ~= "table" or data.mapIndex == nil then
+			pcall(function() import("MagicQuestLog.Data.MapIndex"); end);
+			data = MagicQuestLog.Data;
+		end
+		Map.index = (type(data) == "table" and data.mapIndex) or false;
+	end
+	return Map.index or {};
+end
+
+--- The frame of a game map, or nil when its frame cannot place points (the
+--- overviews apart from Eriador, and Middle-earth itself).
+function Map.Entry(gm)
+	gm = tonumber(gm);
+	if gm == nil then return nil; end
+	local entry = Map.Index()[gm];
+	if entry == nil or entry.f ~= 1 then return nil; end
+	if type(entry.hf) ~= "number" or type(entry.ho) ~= "number"
+		or type(entry.vf) ~= "number" or type(entry.vo) ~= "number" then
+		return nil;
+	end
+	return entry;
+end
+
+--- Image pixel of a position on a map frame. X rightwards, Y downwards.
+function Map.Project(entry, lat, lon)
+	if entry == nil then return nil; end
+	lat, lon = tonumber(lat), tonumber(lon);
+	if lat == nil or lon == nil then return nil; end
+	return lon * entry.hf + entry.ho, lat * entry.vf + entry.vo;
+end
+
+function Map.Name(entry, language)
+	local names = entry and entry.n or nil;
+	if type(names) ~= "table" then return ""; end
+	local index = language == "de" and 1 or (language == "fr" and 3 or 2);
+	return names[index] or names[2] or names[1] or "";
+end
+
+--- A position the window can place: a game map with a frame, both coordinates,
+--- and inside the frame (with the site's 6 % edge tolerance). Nil when any of
+--- that is missing; nothing is invented to fill a gap.
+local function place(point)
+	if type(point) ~= "table" then return nil; end
+	local entry = Map.Entry(point.gm);
+	if entry == nil then return nil; end
+	local lat, lon = tonumber(point.lat), tonumber(point.lon);
+	if lat == nil or lon == nil then return nil; end
+	local x, y = Map.Project(entry, lat, lon);
+	if x == nil or y == nil then return nil; end
+	local mx, my = entry.w * EDGE, entry.h * EDGE;
+	if x < -mx or x > entry.w + mx or y < -my or y > entry.h + my then return nil; end
+	return { x = x, y = y, entry = entry, gm = tonumber(point.gm), step = point.step };
+end
+
+--- Whether a record has any proven position. The detail pane must not offer the
+--- map, and this module must not open a window, when this is false.
+function Map.Available(record)
+	if type(record) ~= "table" then return false; end
+	if place(record.gt) ~= nil then return true; end
+	local targets = record.t;
+	if type(targets) == "table" then
+		for _, point in ipairs(targets) do
+			if place(point) ~= nil then return true; end
+		end
+	end
+	return false;
+end
+
+local function stepOf(point, fallback)
+	local value = tonumber(point.step);
+	if value == nil then value = fallback; end
+	return value;
+end
+
+function Map.Stats()
+	local window = MagicQuestLog.MapWindow;
+	if window == nil then
+		return { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0, giver = false };
+	end
+	return window.stats;
+end
+
+function Map.IsOpen()
+	local window = MagicQuestLog.MapWindow;
+	return window ~= nil and window:IsVisible() == true;
+end
+
+function Map.Reason()
+	return Map.lastReason or "";
+end
+
+--- Close the map. Every marker belongs to the record that opened the window, so
+--- the next Show builds a fresh one instead of reusing stale points.
+function Map.Close()
+	local window = MagicQuestLog.MapWindow;
+	MagicQuestLog.MapWindow = nil;
+	Map.markerList = {};
+	if window ~= nil then
+		if window.stack then window.stack:SetVisible(false); end
+		window:SetVisible(false);
+	end
+end
+
+--- Open the map for a record. options:
+---   showObjectives     draw the numbered objective rings
+---   onStep(step)       a ring was clicked; the window closes first
+---   onToggleObjectives(show)  the one switch on the map was used
+---   language           override the client language for titles and words
+--- Returns false and opens nothing when the record has no proven position.
+function Map.Show(record, strings, context, options)
+	options = options or {};
+	if type(record) ~= "table" then
+		Map.lastReason = "norecord";
+		return false;
+	end
+	if not Map.Available(record) then
+		Map.lastReason = "noposition";
+		return false;
+	end
+	Map.Close();
+	Map.lastReason = "";
+	local language = languageOf(options);
+	local texts = TEXTS[language];
+	local showObjectives = options.showObjectives == true;
+
+	local giver = place(record.gt);
+	local background = giver and giver.entry or nil;
+	if background == nil then
+		for _, point in ipairs(record.t or {}) do
+			local placed = place(point);
+			if placed ~= nil then background = placed.entry; break; end
+		end
+	end
+	if background == nil then
+		Map.lastReason = "noposition";
+		return false;
+	end
+
+	local objectives, other = {}, 0;
+	for _, point in ipairs(record.t or {}) do
+		local placed = place(point);
+		if placed ~= nil then
+			if placed.entry == background then
+				objectives[#objectives + 1] = placed;
+			else
+				other = other + 1;
+			end
+		end
+	end
+
+	-- Fit the map on screen without zoom controls. The texture is drawn at this
+	-- one size; markers use the same scale, so a marker never drifts from its map.
+	local display = Turbine.UI.Display;
+	local fitWidth = (display:GetWidth() - 80) / background.w;
+	local fitHeight = (display:GetHeight() - 140) / background.h;
+	local scale = math.min(1, fitWidth, fitHeight);
+	if scale < 0.25 then scale = 0.25; end
+	local mapW = math.floor(background.w * scale + 0.5);
+	local mapH = math.floor(background.h * scale + 0.5);
+	local width = mapW + 2;
+	local height = TITLE + mapH + FOOT;
+
+	local mapName = Map.Name(background, language);
+	if mapName == "" then mapName = texts.unnamed; end
+	local window = Frame(mapName);
+	MagicQuestLog.MapWindow = window;
+	-- Real values, never nil: an unset field on a client class reads back as a
+	-- method, which would look like a live stack or layer.
+	window.stack = false;
+	window.stackOwner = false;
+	window.layer = false;
+	window.markerList = {};
+	window.stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0, giver = false };
+	window:SetSize(width, height);
+	window:SetPosition(math.max(0, math.floor((display:GetWidth() - width) / 2)),
+		math.max(0, math.floor((display:GetHeight() - height) / 2)));
+	window.Close = function() Map.Close(); end;
+	window:SetVisible(true);
+	if window.SetZOrder ~= nil then pcall(function() window:SetZOrder(200); end); end
+
+	local canvas = Turbine.UI.Control();
+	canvas:SetParent(window);
+	canvas:SetPosition(1, TITLE);
+	canvas:SetSize(mapW, mapH);
+	canvas:SetMouseVisible(true);
+	window.canvas = canvas;
+	-- The client resamples plugin textures poorly; a map texture is a client
+	-- resource and may be stretched to the window size, so stretch mode 1 is set
+	-- inside pcall (older clients differ here).
+	pcall(function() canvas:SetStretchMode(1); end);
+	pcall(function() canvas:SetBackground(background.im); end);
+	if canvas.GetBackground == nil or canvas:GetBackground() == nil then
+		-- A client that refused the texture cannot show a map. Do not keep an
+		-- empty window with markers that no longer sit on anything.
+		Map.lastReason = "notexture";
+		Map.Close();
+		return false;
+	end
+
+	-- Footer: the legend, the one switch, and the honest notes that belong to
+	-- this record (hidden markers, objectives on other maps, no giver).
+	local footerTop = TITLE + mapH;
+	local separator = solid(window, Theme.EdgeLight);
+	separator:SetPosition(1, footerTop);
+	separator:SetSize(mapW, 1);
+
+	local giverIcon = Turbine.UI.Control();
+	giverIcon:SetParent(window);
+	giverIcon:SetSize(PIN, PIN);
+	giverIcon:SetPosition(10, footerTop + 4);
+	giverIcon:SetMouseVisible(false);
+	giverIcon:SetBackground(GIVER_TEXTURE);
+	local giverLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.giver);
+	giverLabel:SetPosition(32, footerTop + 5);
+	giverLabel:SetSize(120, 18);
+
+	local ringIcon = Turbine.UI.Control();
+	ringIcon:SetParent(window);
+	ringIcon:SetSize(RING, RING);
+	ringIcon:SetPosition(160, footerTop + 2);
+	ringIcon:SetMouseVisible(false);
+	ringIcon:SetBackground(RING_TEXTURE);
+	local ringLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.target);
+	ringLabel:SetPosition(188, footerTop + 5);
+	ringLabel:SetSize(200, 18);
+
+	local note = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Gold, "");
+	note:SetPosition(10, footerTop + 26);
+	note:SetSize(math.max(120, mapW - 170), 18);
+	window.note = note;
+
+	local toggle = MagicQuestLog.FlatButton(texts.objectives, showObjectives);
+	toggle:SetParent(window);
+	toggle:SetSize(150, 22);
+	toggle:SetFont(Turbine.UI.Lotro.Font.Verdana12);
+	toggle:SetPosition(math.max(1, width - 156), footerTop + 6);
+	window.toggle = toggle;
+
+	local function closeStack()
+		if window.stack then
+			window.stack:SetVisible(false);
+			window.stack = false;
+			window.stackOwner = false;
+		end
+	end
+
+	local function jump(step)
+		Map.Close();
+		if options.onStep ~= nil then options.onStep(step); end
+	end
+
+	local function openStack(group, marker)
+		closeStack();
+		local rows = #group.items;
+		local panel = Turbine.UI.Control();
+		panel:SetParent(canvas);
+		panel:SetSize(154, rows * 18 + 8);
+		panel:SetBackColor(Theme.SurfaceHigh);
+		panel:SetMouseVisible(true);
+		panel:SetZOrder(60);
+		panel:SetPosition(
+			math.min(math.max(2, group.sx + 18), math.max(2, mapW - 156)),
+			math.min(math.max(2, group.sy - 10), math.max(2, mapH - (rows * 18 + 10))));
+		panel.rows = {};
+		for index, item in ipairs(group.items) do
+			local text = item.kind == "giver" and texts.giver
+				or string.format(texts.step, stepOf(item.point, index));
+			local row = label(panel, Turbine.UI.Lotro.Font.Verdana12,
+				item.kind == "giver" and Theme.Gold or Theme.Text, text);
+			row:SetPosition(6, 4 + (index - 1) * 18);
+			row:SetSize(142, 18);
+			panel.rows[#panel.rows + 1] = row;
+			if item.kind == "objective" then
+				row:SetMouseVisible(true);
+				row.MouseEnter = function() row:SetForeColor(Theme.Accent); end;
+				row.MouseLeave = function() row:SetForeColor(Theme.Text); end;
+				row.MouseClick = function()
+					closeStack();
+					jump(stepOf(item.point, index));
+				end;
+			end
+		end
+		window.stack = panel;
+		window.stackOwner = marker;
+	end
+
+	--- Draw the markers that belong to the current switch. A group at the same
+	--- pixel becomes one stack with its count; the first 250 stacks are drawn and
+	--- the rest are named in the footer.
+	local function drawMarkers()
+		closeStack();
+		if window.layer then window.layer:SetVisible(false); end
+		local layer = Turbine.UI.Control();
+		layer:SetParent(canvas);
+		layer:SetPosition(0, 0);
+		layer:SetSize(mapW, mapH);
+		layer:SetMouseVisible(false);
+		window.layer = layer;
+		window.markerList = {};
+		Map.markerList = window.markerList;
+		local stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0,
+			other = other, giver = giver ~= nil };
+		window.stats = stats;
+
+		local groups, order = {}, {};
+		local function add(point, kind, step)
+			local sx = math.max(0, math.min(mapW, math.floor(point.x * scale + 0.5)));
+			local sy = math.max(0, math.min(mapH, math.floor(point.y * scale + 0.5)));
+			local key = sx .. ":" .. sy;
+			local group = groups[key];
+			if group == nil then
+				group = { sx = sx, sy = sy, items = {} };
+				groups[key] = group;
+				order[#order + 1] = group;
+			end
+			group.items[#group.items + 1] = { point = point, kind = kind, step = step };
+		end
+		if giver ~= nil then add(giver, "giver"); end
+		if showObjectives then
+			for index, point in ipairs(objectives) do
+				add(point, "objective", stepOf(point, index));
+			end
+			stats.objectives = #objectives;
+		end
+
+		for index, group in ipairs(order) do
+			if index > MAX_MARKERS then
+				stats.hidden = stats.hidden + 1;
+			else
+				local marker = Turbine.UI.Control();
+				marker:SetParent(layer);
+				marker:SetMouseVisible(true);
+				local entry = { control = marker, items = group.items, count = #group.items };
+				local step = group.items[1].step;
+				if #group.items == 1 and group.items[1].kind == "giver" then
+					marker:SetSize(PIN, PIN);
+					marker:SetBackground(GIVER_TEXTURE);
+					marker:SetPosition(math.max(0, math.min(mapW - PIN, group.sx - PIN / 2)),
+						math.max(0, math.min(mapH - PIN, group.sy - PIN / 2)));
+					entry.kind = "giver";
+				else
+					marker:SetSize(RING, RING);
+					marker:SetBackground(RING_TEXTURE);
+					marker:SetPosition(math.max(0, math.min(mapW - RING, group.sx - RING / 2)),
+						math.max(0, math.min(mapH - RING, group.sy - RING / 2)));
+					local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
+					local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
+						Theme.Background, caption);
+					number:SetPosition(0, 0);
+					number:SetSize(RING, RING);
+					number:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleCenter);
+					entry.label = number;
+					if #group.items == 1 then
+						entry.kind = "objective";
+						entry.step = step;
+						marker.MouseClick = function() jump(step); end;
+					else
+						entry.kind = "stack";
+						stats.stacks = stats.stacks + 1;
+						local groupRef = group;
+						marker.MouseClick = function()
+							if window.stackOwner == marker then
+								closeStack();
+							else
+								openStack(groupRef, marker);
+							end
+						end;
+					end
+				end
+				window.markerList[#window.markerList + 1] = entry;
+				stats.markers = stats.markers + 1;
+			end
+		end
+
+		local notes = {};
+		if stats.hidden > 0 then notes[#notes + 1] = string.format(texts.more, stats.hidden); end
+		if stats.other > 0 then notes[#notes + 1] = string.format(texts.other, stats.other); end
+		if giver == nil then notes[#notes + 1] = texts.nogiver; end
+		note:SetText(table.concat(notes, "  ·  "));
+		note:SetForeColor(stats.hidden > 0 and Theme.Gold or Theme.Weak);
+	end
+
+	toggle.Click = function()
+		showObjectives = not showObjectives;
+		toggle:SetActive(showObjectives);
+		if options.onToggleObjectives ~= nil then options.onToggleObjectives(showObjectives); end
+		drawMarkers();
+	end;
+
+	drawMarkers();
+	return true;
+end
+
+return Map;
