@@ -7,6 +7,7 @@ import "MagicQuestLog.Strings";
 import "MagicQuestLog.Settings";
 import "MagicQuestLog.Theme";
 import "MagicQuestLog.Frame";
+import "MagicQuestLog.Tooltip";
 
 MagicQuestLog = MagicQuestLog or {};
 
@@ -78,6 +79,7 @@ MagicQuestLog.Window = class(MagicQuestLog.Frame);
 local Window = MagicQuestLog.Window;
 local Theme = MagicQuestLog.Theme;
 local FlatButton = MagicQuestLog.FlatButton;
+local Tooltip = MagicQuestLog.Tooltip;
 
 local MARGIN = 14;
 -- The standard window paints a title bar above its client area; anything at y<30
@@ -374,6 +376,7 @@ function Window:Constructor(strings, catalogs)
 		local settingsNow = MagicQuestLog.Settings.Get();
 		settingsNow.windowVisible = self:IsVisible();
 		MagicQuestLog.Settings.Save();
+		if not self:IsVisible() then Tooltip:Clear(); end;
 		if self:IsVisible() then
 			-- A hidden window cannot measure wrapped text; the first time it is on
 			-- screen the rows are measured for real. Later openings keep the heights.
@@ -599,7 +602,11 @@ function Window:ShowRewardIcons(record)
 			local id = entry[#entry];
 			local meta = (type(id) == "string") and index[id] or nil;
 			if meta ~= nil and meta.ic ~= nil then
-				items[#items + 1] = meta;
+				items[#items + 1] = {
+					meta = meta,
+					name = MagicQuestLog.Model.Resolve(entry[2], self.context or {}, self.strings),
+					choice = kind == "c",
+				};
 			end
 		end
 	end
@@ -620,13 +627,24 @@ function Window:ShowRewardIcons(record)
 			icon:SetPosition(1, 1);
 			icon:SetSize(20, 20);
 			icon:SetMouseVisible(false);
+			holder:SetMouseVisible(true);
+			holder.MouseEnter = function()
+				Tooltip:Show(slot, { name = slot.rewardName, meta = slot.meta, choice = slot.choice }, self.strings);
+			end;
+			holder.MouseLeave = function() Tooltip:Hide(slot); end;
+			holder.MouseClick = function(_, args)
+				if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
+				Tooltip:Click(slot, { name = slot.rewardName, meta = slot.meta, choice = slot.choice }, self.strings);
+			end;
 			slot = { holder = holder, icon = icon };
 			self.rewardSlots[index2] = slot;
 		end
+		local item = items[index2];
+		slot.rewardName, slot.meta, slot.choice = item.name, item.meta, item.choice;
 		slot.holder:SetPosition((index2 - 1) * 26, 0);
 		slot.holder:SetVisible(true);
-		slot.holder:SetBackColor(Theme.Quality[items[index2].q or ""] or Theme.Border);
-		slot.icon:SetBackground(items[index2].ic);
+		slot.holder:SetBackColor(Theme.Quality[item.meta.q or ""] or Theme.Border);
+		slot.icon:SetBackground(item.meta.ic);
 	end
 	self.rewardStrip:SetVisible(shown > 0);
 	self:PlaceDetail(shown > 0);
@@ -1052,6 +1070,7 @@ function Window:ShowDetails(record, keepObjectives)
 	-- object's own lookup and could look like a set value.
 	if not keepObjectives then self.showObjectives = false; end
 	self.record = record or false;
+	Tooltip:Clear();
 	if record == nil then
 		self.detailTitle:SetText(self.strings.choose);
 		self.detailStatus:SetVisible(false);

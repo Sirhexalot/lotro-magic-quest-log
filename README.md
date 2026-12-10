@@ -53,8 +53,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
    position has been verified.
 - **Rewards from the game's own reward table.** Quests and deeds show what they
   grant: items (including "choose one"), titles, virtues, traits and emotes, with
-  item quality, item level and binding. Names and texts are translated; nothing
-  is guessed. Quest XP and money are not shown, because the client's default
+  item quality, item level and binding. Item rewards also carry the game's own
+  icon, taken from its resource id; hovering shows name, quality, item level and
+  minimum level, a click pins the tooltip. Values are the base record, so a scaled
+  item does not claim values for higher levels. Names and texts are translated;
+  nothing is guessed. Quest XP and money are not shown, because the client's default
   calculation is not decoded yet.
 - Some defeat-enemy deeds have separately labelled **possible hunting locations**
   from our own game-data exports. Only simple territory/species defeat rules and

@@ -174,7 +174,7 @@ def run():
 
     lua.globals().ladeModul = lade_modul
     lua.execute(STUBS)
-    for name in ('Perf.lua', 'Class.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Theme.lua', 'Frame.lua', 'Window.lua'):
+    for name in ('Perf.lua', 'Class.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Theme.lua', 'Frame.lua', 'Tooltip.lua', 'Window.lua'):
         lua.execute((PLUGIN / name).read_text(encoding='utf-8'))
     lua.execute((DATA / 'Quests_de.lua').read_text(encoding='utf-8'))
     lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))
@@ -323,6 +323,23 @@ MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
 window:ShowDetails(rewardRecord);
 assert(window.rewardStrip:IsVisible(), "the reward strip must show");
 assert(window.detailText:GetTop() > plainTop, "icons must move the text down");
+-- Hover shows the item tooltip, a click pins it, a second click releases it.
+local slot = window.rewardSlots[1];
+assert(slot ~= nil and slot.holder ~= nil, "a reward slot is needed");
+assert(not MQL.Tooltip:IsVisible(), "tooltip hidden before hovering");
+slot.holder.MouseEnter();
+assert(MQL.Tooltip:IsVisible(), "tooltip must show on hover");
+assert(MQL.Tooltip:Title() == slot.rewardName, "tooltip names the reward: " .. tostring(MQL.Tooltip:Title()));
+slot.holder.MouseLeave();
+assert(not MQL.Tooltip:IsVisible(), "tooltip hides when the mouse leaves");
+slot.holder.MouseClick(nil, {});
+assert(MQL.Tooltip:IsVisible(), "a click pins the tooltip");
+slot.holder.MouseLeave();
+assert(MQL.Tooltip:IsVisible(), "a pinned tooltip survives leaving the icon");
+slot.holder.MouseClick(nil, {});
+assert(not MQL.Tooltip:IsVisible(), "a second click releases the pin");
+window:ShowDetails(nil);
+assert(not MQL.Tooltip:IsVisible(), "changing the record drops the tooltip");
 window:ShowDetails(nil);
 assert(not window.rewardStrip:IsVisible(), "clearing the detail hides the strip");
 MQL.itemIndex = nil;
