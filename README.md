@@ -306,7 +306,11 @@ the one LOTRO Log Book lists (`tools/build_epik.py`, `web/epik-kapitel.js`):
 Prolog before chapter 1, books and chapters numerically ("Kapitel 2.2" before
 "Kapitel 10"), Zwischenspiel after the books, Epilog last. Inside a book the
 chapters come first; chronicle, expedition and instance rows stay behind them,
-never between the chapters, as on the website.
+never between the chapters, as on the website. A prologue stays with its band or
+book and reads in the order of the client's own prerequisite chain (never the
+alphabet): the foreword that opens a chain stands before the one that needs it,
+and an instance row that carries a foreword's title follows that foreword instead
+of repeating its name somewhere else in the block.
 
 The examples assume `PLUGIN_DIR` is the game's `Plugins` folder.
 

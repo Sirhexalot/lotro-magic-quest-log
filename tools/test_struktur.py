@@ -105,6 +105,38 @@ end
     print('PASS: region order follows the game, "Weitere Inhalte" last; books and '
           'chapters numeric, Prolog first, Epilog last')
 
+    # A prologue block is one story: the client's prerequisite edges order it, a
+    # row without one keeps the catalogue's order (never the alphabet), and an
+    # instance row that carries a foreword's title sits directly behind it.
+    lua.execute(r'''
+local M = MagicQuestLog.Model;
+local function block(name)
+	return { { k = "theme:epic", n = "@themeEpic" }, { k = "volume:II", n = "@volume:II" },
+		{ k = "category:52", n = name } };
+end
+local rows = {
+	{ id = "A0000004", name = "Vorwort: Drei Wege", p = block("Prolog") },
+	{ id = "A0000001", name = "Vorwort: Bollwerk", p = block("Prolog") },
+	{ id = "A0000002", name = "Vorwort: Die Gefährten brechen auf", p = block("Prolog"),
+	  vo = { "A0000001" } },
+	{ id = "A0000003", name = "Instanz: Die Gefährten brechen auf", p = block("Prolog"), ix = 1 },
+	{ id = "A0000005", name = "Vorwort: Doppelt", p = block("Prolog") },
+	{ id = "A0000006", name = "Prolog: Doppelt", p = block("Prolog") },
+	{ id = "A0000007", name = "Instanz: Doppelt", p = block("Prolog"), ix = 1 },
+};
+local root = M.Build(rows, "", MagicQuestLog.Strings.de, nil, {});
+local book = root.children["theme:epic"].children["volume:II"].children["category:52"];
+chainRows = {};
+for _, record in ipairs(book.items) do chainRows[#chainRows + 1] = record.displayName; end
+''')
+    chain = [str(value) for value in lua.eval('chainRows').values()]
+    assert chain == ['Vorwort: Drei Wege', 'Vorwort: Bollwerk', 'Vorwort: Doppelt',
+                     'Prolog: Doppelt', 'Vorwort: Die Gefährten brechen auf',
+                     'Instanz: Die Gefährten brechen auf', 'Instanz: Doppelt'], chain
+    print('PASS: a prologue block reads along its prerequisites (the two free forewords in '
+          'catalogue order, then the one that needs them), an instance follows its '
+          'foreword, and a title that names two rows stays a row of its own')
+
     # Detail loading: once per block, honest when the block is missing.
     lua.execute(r'''
 MagicQuestLog.Data = MagicQuestLog.Data or {};
@@ -177,7 +209,54 @@ epicRows = {
 	moria = rowNames(epic.children["volume:II"].children["category:72"]),
 	vorwort = rowNames(epic.children["volume:II"].children["category:73"]),
 	arc = rowNames(epic.children["category:270"]),
+	firstBook = rowNames(epic.children["volume:I"].children["category:32"]),
+	firstPrologue = rowNames(epic.children["volume:I"].children["category:29"]),
+	secondPrologue = rowNames(epic.children["volume:II"].children["category:52"]),
+	nazgul = rowNames(epic.children["volume:II"].children["category:104"]),
 };
+-- No row of a prologue block may name a prerequisite that stands behind it, and a
+-- block may not collect rows of another volume. An instance of a foreword has to
+-- follow that foreword.
+prologueFaults = {};
+local function prologueCheck(node, volume, unique)
+	if node == nil then prologueFaults[#prologueFaults + 1] = "missing " .. volume; return; end
+	local place, position = {}, {};
+	for index, record in ipairs(node.items) do
+		position[record.id] = index;
+		local here = "";
+		for _, part in ipairs(record.p or {}) do here = here .. tostring(part.k) .. " "; end
+		if not string.find(here, volume, 1, true) then
+			prologueFaults[#prologueFaults + 1] = record.displayName .. " from " .. here;
+		end
+	end
+	for index, record in ipairs(node.items) do
+		for _, list in ipairs({ record.v or {}, record.pq or {} }) do
+			for _, id in ipairs(list) do
+				if position[id] ~= nil and position[id] > index then
+					prologueFaults[#prologueFaults + 1] = "chain " .. record.displayName;
+				end
+			end
+		end
+		if record.nq ~= nil and position[record.nq] ~= nil and position[record.nq] < index then
+			prologueFaults[#prologueFaults + 1] = "next " .. record.displayName;
+		end
+	end
+	-- A prologue may hold class and race variants of one step under one name (the
+	-- starting epic does); the volume's foreword block may not name a row twice.
+	if unique then
+		local seen = {};
+		for _, record in ipairs(node.items) do
+			if seen[record.displayName] ~= nil then
+				prologueFaults[#prologueFaults + 1] = "twice " .. record.displayName;
+			end
+			seen[record.displayName] = true;
+		end
+	end
+end
+prologueCheck(epic.children["volume:I"].children["category:29"], "volume:I", false);
+prologueCheck(epic.children["volume:II"].children["category:52"], "volume:II", true);
+prologueCheck(epic.children["volume:III"].children["category:109"], "volume:III", false);
+prologueCheck(epic.children["story:shadow"].children["category:389"], "story:shadow", false);
 ''')
     print('PASS: %s core entries carry no description or steps, all name their detail block '
            '(%s with steps)' % (lua.eval('checked'), lua.eval('withDetail')))
@@ -218,6 +297,53 @@ epicRows = {
     print('PASS: the epic story is grouped and ordered like the website: volumes, the '
           'starting epic and the story arcs; Prolog first, books numeric, interlude and '
           'epilogue at the end; chapters before chronicle, expedition and instance')
+
+    # A prologue stays with its volume, reads along the client's prerequisites and
+    # keeps its foreword and the foreword's instance together.
+    faults = lua.eval('prologueFaults')
+    faults = [] if faults is None else [str(value) for value in faults.values()]
+    assert faults == [], faults
+    first = rows['firstPrologue']
+    assert first[0] == 'Prolog: Auf Geheiß Unnarrs', first[0]
+    assert first[-1] == 'Prolog: Der Mann, der Streicher genannt wird', first[-1]
+    assert first.index('Prolog: Das Versteck') + 1 == first.index('Instanz: Das Versteck'), first
+    assert first.index('Prolog: Unter dem Grünfeld') + 1 == first.index('Instanz: Unter dem Grünfeld')
+    second = rows['secondPrologue']
+    assert len(second) == 12, len(second)
+    assert second[-2:] == ['Vorwort: Die Gefährten brechen auf',
+                           'Instanz: Die Gefährten brechen auf'], second[-2:]
+    assert second.index('Vorwort: Bollwerk des Westens') < second.index(
+        'Vorwort: Die Gefährten brechen auf'), second
+    assert 'Vorwort: Welcher Weg für die Elben?' in second, second
+    assert not any(name.startswith('Vorwort: Der Abgesandte') for name in second), second
+    print('PASS: every prologue stays in its volume (%s rows in Band I, %s in Band II), '
+          'reads in the order of its prerequisites, and its instance follows its '
+          'foreword' % (len(first), len(second)))
+
+    # A book keeps its own foreword at the top: the volume's before chapter 1 (the
+    # book label in the name is no chapter marker) and Band I Book 1 as the site
+    # counts it: one foreword, 12 chapters, 3 instances.
+    firstbook = rows['firstBook']
+    assert len(firstbook) == 16, len(firstbook)
+    assert firstbook[0] == 'Vorwort: Ein unerwünschter Gast', firstbook[0]
+    chapters = [name for name in firstbook if 'Kapitel' in name]
+    assert len(chapters) == 12, chapters
+    assert firstbook[-3:] == ['Instanz: Das Dunkel lichtet sich',
+                              'Instanz: Niederlage der Schwarzwolds',
+                              'Instanz: Othrongroth'], firstbook[-3:]
+    moriaChapters = [name for name in moria if 'Kapitel' in name]
+    assert len(moriaChapters) == 28, len(moriaChapters)
+    nazgul = rows['nazgul']
+    assert nazgul[0] == 'Buch 9, Vorwort: Das dunkle Ufer', nazgul[0]
+    forewords = [i for i, name in enumerate(nazgul) if 'Vorwort' in name]
+    assert len(forewords) == 8, forewords
+    assert max(forewords) < nazgul.index('Kapitel 1: Die Pläne des Goldenen Heeres'), nazgul[:10]
+    assert nazgul.index('Vorwort: Angriff auf dem Hügel') + 1 == nazgul.index(
+        'Instanz: Angriff auf dem Hügel'), nazgul[:10]
+    print('PASS: a book keeps its foreword before its chapters (Band I Book 1: %s '
+          'foreword, %s chapters, %s instances; Band II Book 1: %s chapters; Book 9: '
+          '%s forewords with their instance before chapter 1)'
+          % (1, len(chapters), 3, len(moriaChapters), len(forewords)))
     return 0
 
 

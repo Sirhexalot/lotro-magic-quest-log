@@ -2819,6 +2819,51 @@ window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
 print('PASS: the epic book lists its chapters in reading order and the chronicle, expedition and instance rows behind them');
+
+-- 16. The volume's prologue is one block of its own band, read along the
+-- client's prerequisites, with the foreword last and its instance behind it.
+window.expanded = {};
+window.expanded["|0/theme:epic"] = true;
+window.expanded["|0/theme:epic1/volume:II"] = true;
+window.treeCacheKey = false;
+window:Rebuild(true);
+local prologIndex = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	local text = row.label ~= nil and row.label:GetText() or "";
+	if text == "Band II" then
+		for later = index + 1, window.tree:GetItemCount() do
+			local child = window.tree:GetItem(later);
+			local childText = child.label ~= nil and child.label:GetText() or "";
+			if childText == "Prolog" then prologIndex = later; break; end;
+		end
+	end
+end
+assert(prologIndex ~= nil, "the second volume's prologue is a node of its own");
+window.tree.selected = prologIndex;
+window.tree.SelectedIndexChanged();
+assert(window.shownResults == 12, "the prologue lists its twelve entries: " .. tostring(window.shownResults));
+local prologRows = {};
+for index = 1, window.results:GetItemCount() do
+	local item = window.results:GetItem(index);
+	local textLabel = rawget(item, "text");
+	if textLabel ~= nil then prologRows[#prologRows + 1] = textLabel:GetText(); end
+end
+assert(#prologRows == 12, "every prologue entry gets its row: " .. tostring(#prologRows));
+assert(prologRows[1] == "Vorwort: Bollwerk des Westens", prologRows[1]);
+assert(prologRows[#prologRows - 1] == "Vorwort: Die Gefährten brechen auf", prologRows[#prologRows - 1]);
+assert(prologRows[#prologRows] == "Instanz: Die Gefährten brechen auf", prologRows[#prologRows]);
+local seenNames = {};
+for _, name in ipairs(prologRows) do
+	assert(seenNames[name] == nil, "the prologue names no entry twice: " .. name);
+	seenNames[name] = true;
+end
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+print('PASS: the prologue is its volume\'s own block and reads along its prerequisite chain, the foreword last with its instance behind it');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

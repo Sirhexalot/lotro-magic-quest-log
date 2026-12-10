@@ -406,11 +406,53 @@ function M.EpicNodeRank(part, name, depth)
 	return nil;
 end
 
+-- The client sometimes leaves the book label in the row's name ("Buch 9,
+-- Vorwort: Das dunkle Ufer"). The website strips it before it decides what a
+-- row is (web/epik-kapitel.js: BUCH_PRAEFIX), and so does the plugin: a book
+-- label is no chapter marker and must not hide a foreword. "Buch 1 - Kapitel 1"
+-- keeps its label, only a label followed by a comma is dropped.
+local BOOK_WORDS = { "buch", "book", "livre", "band" };
+local function stripBookPrefix(text)
+	local lower = string.lower(text);
+	for _, word in ipairs(BOOK_WORDS) do
+		if string.sub(lower, 1, #word) == word then
+			local label = string.match(text, "^%a+%s+[%w%-%.]+,%s*");
+			if label ~= nil then return string.sub(text, #label + 1); end
+			return text;
+		end
+	end
+	return text;
+end
+
+--- Is this row part of a prologue block ("Prolog: …", "Vorwort: …", "Foreword: …",
+--- also behind a book label)? The name alone decides, as on the website.
+local function isForeword(text)
+	local name = M.Normalize(stripBookPrefix(plain(text)));
+	return startsWith(name, PROLOG_WORDS) or wordIn(name, { "prolog", "prologue" });
+end
+
+--- "Instanz: X" / "Instance: X" — the playable part of a chapter named X.
+local INSTANCE_WORDS = { "instanz", "instance" };
+local function instanceTitle(text)
+	local body = plain(text);
+	local lower = string.lower(body);
+	for _, word in ipairs(INSTANCE_WORDS) do
+		if string.sub(lower, 1, #word) == word then
+			local colon = string.find(body, ":", #word + 1, true);
+			if colon ~= nil then
+				local title = string.match(string.sub(body, colon + 1), "^%s*(.-)%s*$");
+				if title ~= "" then return title; end
+			end
+		end
+	end
+	return nil;
+end
+
 --- Reading order of the rows inside one epic book. Prologue first, chapters
 --- numerically, interlude, other side content, epilogue last: side content never
 --- splits the chapters.
 function M.EpicOrderKey(name)
-	local text = M.Normalize(plain(name));
+	local text = M.Normalize(stripBookPrefix(plain(name)));
 	if startsWith(text, PROLOG_WORDS) or wordIn(text, { "prolog", "prologue" }) then return "0"; end
 	local major, minor;
 	for _, word in ipairs(CHAPTER_WORDS) do
@@ -425,6 +467,122 @@ function M.EpicOrderKey(name)
 	if wordIn(text, INTERLUDE_WORDS) then return "2"; end
 	if wordIn(text, EPILOG_WORDS) then return "4"; end
 	return "3";
+end
+
+--- Reading order of the prologue blocks, per volume and per book.
+---
+--- LOTRO Log Book keeps a prologue where it belongs and never in one pot for the
+--- whole story: the volume's own prologue book stands first in that volume
+--- (tools/build_epik.py: ist_prolog, buch_rang, kapitel_rang), and a book's
+--- foreword stands before its chapters (web/epik-kapitel.js: VORWORT, rang 0).
+--- That structure is the tree's; this only orders the rows inside one block.
+---
+--- The rows of a block are one story, so the client's own prerequisite edges
+--- (v, vo, pq, nq) decide who comes first: a foreword whose prerequisite is in
+--- the same block stands behind it. Rows the data does not link keep the
+--- catalogue's order, which is the client's own; the alphabet is never used.
+---
+--- An instance row that carries a foreword's title ("Instanz: Die Gefährten
+--- brechen auf" beside "Vorwort: Die Gefährten brechen auf") is that foreword's
+--- playable part. It stays a row of its own — a quest log must not hide a quest —
+--- and sits directly behind its foreword, so the two read as one chapter with
+--- its instance instead of as two unrelated entries. A title that names more
+--- than one row stays alone, the same rule the website's instance link uses
+--- (tools/build_questmerkmale.py).
+function M.EpicChains(records)
+	local areas, order = {}, {};
+	for _, record in ipairs(records or {}) do
+		if record.epic then
+			local area = "";
+			for _, part in ipairs(record.p or {}) do area = area .. tostring(part.k) .. "\1"; end
+			if areas[area] == nil then areas[area] = {}; order[#order + 1] = area; end
+			local rows = areas[area];
+			rows[#rows + 1] = record;
+		end
+	end
+	for _, area in ipairs(order) do
+		local rows = areas[area];
+		local byId = {};
+		for _, record in ipairs(rows) do byId[record.id] = record; end
+		-- Which foreword does an instance row belong to? Only a title that names
+		-- exactly one row of this area may claim it.
+		local claimed = {};
+		for _, record in ipairs(rows) do
+			if record.ix == 1 then
+				local title = instanceTitle(record.name);
+				if title ~= nil then
+					local found = nil;
+					for _, other in ipairs(rows) do
+						if other.ix ~= 1 and other.id ~= record.id
+							and string.sub(plain(other.name), -#title) == title then
+							if found ~= nil then found = false; break; end
+							found = other;
+						end
+					end
+					if found then
+						record.epicPartOf = found.id;
+						claimed[found.id] = (claimed[found.id] or 0) + 1;
+					end
+				end
+			end
+		end
+		for _, record in ipairs(rows) do
+			if record.epicPartOf ~= nil and claimed[record.epicPartOf] ~= 1 then record.epicPartOf = nil; end
+		end
+		-- Prerequisite edges, only inside this area: an edge leaves the block
+		-- unusable for the order, because its other end is not shown here.
+		local previous = {};
+		local function link(from, to)
+			if from == nil or to == nil or from == to then return; end
+			local list = previous[to];
+			if list == nil then list = {}; previous[to] = list; end
+			list[#list + 1] = from;
+		end
+		for _, record in ipairs(rows) do
+			for _, list in ipairs({ record.v or {}, record.vo or {}, record.pq or {} }) do
+				for _, id in ipairs(list) do
+					if byId[id] ~= nil then link(id, record.id); end
+				end
+			end
+			if record.nq ~= nil and byId[record.nq] ~= nil then link(record.id, record.nq); end
+		end
+		-- Longest prerequisite chain that ends in this row; a cycle counts once
+		-- and cannot loop.
+		local depth, open = {}, {};
+		local function rank(id)
+			if depth[id] ~= nil then return depth[id]; end
+			if open[id] then return 0; end
+			open[id] = true;
+			local best = 0;
+			for _, earlier in ipairs(previous[id] or {}) do
+				local value = rank(earlier) + 1;
+				if value > best then best = value; end
+			end
+			open[id] = nil;
+			depth[id] = best;
+			return best;
+		end
+		for index, record in ipairs(rows) do
+			if isForeword(record.name) then
+				record.epicForeword = true;
+				record.epicChain = rank(record.id);
+				record.epicSeq = index;
+			end
+		end
+		for _, record in ipairs(rows) do
+			if record.epicForeword then
+				record.epicKey = string.format("0%09d.%09d.%d", record.epicChain, record.epicSeq, 0);
+			elseif record.epicPartOf ~= nil then
+				local chapter = byId[record.epicPartOf];
+				if chapter ~= nil and chapter.epicForeword then
+					record.epicPart = true;
+					-- Same chain step as the foreword, one place behind it: the pair
+					-- stays together even when other rows share its depth.
+					record.epicKey = string.format("0%09d.%09d.%d", chapter.epicChain, chapter.epicSeq, 1);
+				end
+			end
+		end
+	end
 end
 
 -- A chronicle is a reading page of the epic story, not a task: the game marks
@@ -492,9 +650,11 @@ function M.Build(records, query, strings, completed, context, options)
 			record.section, record.sectionKind = M.Section(record.p, context, strings);
 			record.sectionKey = M.SectionSortKey(record.section);
 			-- The epic story's rows sit directly in their book and follow the
-			-- website's reading order instead of the alphabet.
+			-- website's reading order instead of the alphabet. A prologue block
+			-- already carries its order (M.EpicChains); the rest is decided by
+			-- the chapter number and the side-content rank.
 			if record.epic and record.section == "" then
-				record.sectionKey = M.EpicOrderKey(record.displayName);
+				record.sectionKey = record.epicKey or M.EpicOrderKey(record.displayName);
 			end
 			record.sortKey = M.SortKey(record.displayName);
 			record.displayKey = key;
@@ -536,6 +696,13 @@ function M.Build(records, query, strings, completed, context, options)
 		record.epic = pathHas(record, "theme:epic") or nil;
 		record.chronicle = M.IsChronicle(record) or nil;
 		byId[record.id] = record;
+	end
+	-- The prologue order is a property of the catalogue, not of this pass: it is
+	-- worked out once and kept on the records, so a filter or search rebuild
+	-- never repeats it.
+	if records ~= nil and records.epicChains == nil then
+		M.EpicChains(records);
+		records.epicChains = true;
 	end
 	-- A removed duplicate points at its replacement. A character's progress
 	-- written under the old id still counts for the new entry; the old record
