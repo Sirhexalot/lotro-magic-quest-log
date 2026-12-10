@@ -14,6 +14,11 @@ Two rules matter for how they look in the game:
   ignores transparency and always paints an opaque background, and this way both
   renderers produce the same mask.
 
+An icon that has to stay readable on a light and on a dark background cannot be
+one colour. The entrance mark is therefore drawn in three masks, painted one over
+the other: a dark outline, a light body and the gold inner edge. Its tones are
+the same values Theme.lua records (EdgeDark, EntranceFace, Gold).
+
 ImageMagick is used first; a few Lucide icons contain compact arc flags
 ("a3 3 0 01-3-3") that its parser rejects, and those fall back to macOS Quick
 Look. The fallback is the only macOS-only part.
@@ -59,6 +64,19 @@ MARKS = {
     'pluginicon': ('llb-mark', 64, '#d6b35a'),
 }
 
+# Marks built from several masks, painted in this order. The entrance marker has
+# to hold on a light Shire map and on a dark hall: its dark outline separates it
+# from the light ground, its near-white body from the dark one, and the gold line
+# between them keeps the plugin's colour and gives it a shape that is not a ring.
+# The drawing is 19 px wide and 20 px high inside the 24 px hit area.
+LAYERED = {
+    'entrance': (24, [
+        ('entrance-outline', '#0b0c0d'),  # Theme.EdgeDark
+        ('entrance-body', '#f6f0e0'),     # Theme.EntranceFace
+        ('entrance-core', '#d6b35a'),     # Theme.Gold
+    ]),
+}
+
 INK = 8  # alpha above this counts as drawn, for cropping
 
 
@@ -85,6 +103,39 @@ def sized_copy(name, slug, size, stroke='#000000'):
     copy = SOURCES / (name + '.plain.svg')
     copy.write_text(text, encoding='utf-8')
     return copy
+
+
+def plain_copy(slug, size, name=None):
+    """A copy of the mask SVG, declared at the target size, without recolouring.
+
+    The layered marks carry black shapes already; only the declared size matters
+    so the renderer draws at exactly the pixels the texture has.
+    """
+    source = SOURCES / (slug + '.svg')
+    assert source.is_file(), 'missing icon source: %s' % source
+    text = source.read_text(encoding='utf-8')
+    text = declare_size(text, 'width', size)
+    text = declare_size(text, 'height', size)
+    copy = SOURCES / ((name or slug) + '.plain.svg')
+    copy.write_text(text, encoding='utf-8')
+    return copy
+
+
+def mask_of(slug, size):
+    """Alpha mask of a black-on-white SVG source."""
+    svg = plain_copy(slug, size)
+    try:
+        mask = with_magick(svg, size)
+        if mask is None:
+            big = plain_copy(slug, size * 8, slug + '.big')
+            try:
+                mask = with_quicklook(big, size)
+            finally:
+                big.unlink(missing_ok=True)
+    finally:
+        svg.unlink(missing_ok=True)
+    assert mask is not None, 'no renderer produced ' + slug
+    return mask
 
 
 def to_alpha(grey):
@@ -177,6 +228,28 @@ def render(name, slug, size, colour):
     return target
 
 
+def render_layered(name, layers, size):
+    """Paint several masks over each other: outline, body, then the core.
+
+    Each layer is its own SVG source, so the shape of one pass can be thinner
+    than the one under it. The result is one 32-bit Targa with alpha outside.
+    """
+    image = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    for slug, colour in layers:
+        sprite = Image.new('RGBA', (size, size), colour)
+        sprite.putalpha(mask_of(slug, size))
+        image = Image.alpha_composite(image, sprite)
+    solid = image.getchannel('A').getextrema()
+    assert solid[1] > 200, 'icon %s stayed empty' % name
+    assert solid[0] < 60, 'icon %s has no transparency' % name
+    corners = [image.getpixel(corner)[3] for corner in
+               ((0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1))]
+    assert corners == [0, 0, 0, 0], 'icon %s paints its corner' % name
+    target = TARGET / (name + '.tga')
+    target.write_bytes(tga32(image))
+    return target
+
+
 def main():
     TARGET.mkdir(parents=True, exist_ok=True)
     for name, (slug, size, colour) in sorted(ICONS.items()):
@@ -185,6 +258,10 @@ def main():
     for name, (slug, size, colour) in sorted(MARKS.items()):
         target = render(name, slug, size, colour)
         print('%-10s %-12s %2dpx  %s' % (name, slug, size, target.name))
+    for name, (size, layers) in sorted(LAYERED.items()):
+        target = render_layered(name, layers, size)
+        print('%-10s %-12s %2dpx  %s' % (name, '+'.join(slug.split('-')[1] for slug, _ in layers),
+                                         size, target.name))
     return 0
 
 

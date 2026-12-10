@@ -283,27 +283,26 @@ assert(stats.entrances == 1 and stats.markers == 1 and stats.objectives == 1,
 local door = MagicQuestLog.MapWindow.markerList[1];
 assert(door.kind == "entrance" and door.entrance == true, "the marker is an entrance");
 assert(door.label == nil, "an entrance carries no step number: " .. tostring(door.label));
--- A door is a light 16 px square with a 2 px dark edge inside a 24 px hit area:
--- readable on a dark and on a light map image, and never a target ring.
-assert(door.square ~= nil and door.square:GetWidth() == 16 and door.square:GetHeight() == 16,
-	"the entrance mark is a 16 px square: " .. tostring(door.square and door.square:GetWidth()));
-assert(door.edge ~= nil and door.edge:GetWidth() == 20 and door.edge:GetHeight() == 20,
-	"the square carries a 2 px edge on every side: " .. tostring(door.edge and door.edge:GetWidth()));
-assert(door.edge.backColor == MagicQuestLog.Theme.EdgeDark, "the edge is the dark frame colour");
-assert(door.square.backColor == MagicQuestLog.Theme.Gold, "an open entrance is filled in the open colour");
-local function luminance(colour)
-	return 0.299 * colour[1] + 0.587 * colour[2] + 0.114 * colour[3];
-end
-assert(luminance(door.edge.backColor) < 0.1, "the edge stays dark on any map image");
-assert(luminance(door.square.backColor) > 0.5, "the fill stays light on any map image");
-assert(door.control:GetWidth() >= 24 and door.control:GetHeight() >= 24,
+-- A door is its own arch texture, drawn at 24 px in a 24 px hit area: an arch
+-- with a dark outline, a light body and a gold line, so it holds on a light
+-- Shire map and on a dark hall, and it never reads as a target ring.
+assert(door.texture == "MagicQuestLog/Resources/entrance.tga",
+	"the entrance names its own texture: " .. tostring(door.texture));
+assert(rawget(door.control, "background") == door.texture,
+	"the marker draws the entrance texture, not the ring");
+local face = MagicQuestLog.Theme.EntranceFace;
+assert(math.abs(face[1] * 255 - 246) < 0.6 and math.abs(face[2] * 255 - 240) < 0.6
+	and math.abs(face[3] * 255 - 224) < 0.6,
+	"Theme.EntranceFace is the tone the texture is painted in: " .. tostring(face[1]));
+assert(door.control:GetWidth() == 24 and door.control:GetHeight() == 24,
 	"the entrance keeps a 24 px hit area: " .. tostring(door.control:GetWidth()));
-assert(rawget(door.control, "background") == nil, "a door draws no target ring");
+assert(door.control.backColor[4] == 0, "the area around the arch stays transparent");
+assert(door.square == nil and door.edge == nil, "no square is drawn any more");
 assert(MagicQuestLog.MapWindow.entranceLegend:GetText() == "1 Eingang",
 	"the legend names the entrance: " .. tostring(MagicQuestLog.MapWindow.entranceLegend:GetText()));
-assert(MagicQuestLog.MapWindow.entranceIcon:IsVisible(), "the legend shows the entrance square");
-assert(rawget(MagicQuestLog.MapWindow.entranceIcon, "background") == nil,
-	"the legend square needs no ring texture either");
+assert(MagicQuestLog.MapWindow.entranceIcon:IsVisible(), "the legend shows the entrance arch");
+assert(rawget(MagicQuestLog.MapWindow.entranceIcon, "background") == door.texture,
+	"the legend uses the same texture as the marker");
 -- The marker carries the room's own spot on the landscape, not a door in
 -- another coordinate space.
 local frame = M.Entry(SHIRE);
@@ -420,6 +419,17 @@ assert(M.Show(record, nil, nil, {}), "the map opens again with the texture");
 assert(M.Stats().markers == 1, "the giver ring returns once the texture loads");
 M.Close();
 
+-- A missing entrance texture draws no entrance marker either.
+missingTexture = true;
+assert(M.Show(innRecord, nil, nil, { showObjectives = true }),
+	"the entrance map still opens without its texture");
+stats = M.Stats();
+assert(stats.markers == 0 and stats.entrances == 1,
+	"without the entrance texture no marker is drawn: " .. tostring(stats.markers));
+assert(#MagicQuestLog.MapWindow.markerList == 0, "no empty control is left on the layer");
+M.Close();
+missingTexture = false;
+
 return "map checks passed";
 '''
 
@@ -446,6 +456,33 @@ def run():
             assert alpha.getpixel(corner) == 0, 'outside the ring is transparent'
         opaque = sum(alpha.point(lambda value: 1 if value > 200 else 0).histogram()[1:])
         assert opaque > 60, 'the ring itself is opaque'
+
+    # The entrance mark: a 24 px arch with a transparent opening, drawn in the
+    # three tones Theme and build_icons.py agree on.
+    entrance = (PLUGIN / 'Resources/entrance.tga').read_bytes()
+    assert entrance[2] == 2, 'entrance.tga is uncompressed true colour'
+    assert entrance[16] == 32 and entrance[17] & 0x0F == 8, 'entrance.tga is 32-bit with 8 alpha bits'
+    with Image.open(PLUGIN / 'Resources/entrance.tga') as image:
+        rgba = image.convert('RGBA')
+        assert rgba.size == (24, 24), 'entrance.tga is drawn at 24 px: %s' % (rgba.size,)
+        alpha = rgba.getchannel('A')
+        for corner in ((0, 0), (23, 0), (0, 23), (23, 23)):
+            assert alpha.getpixel(corner) == 0, 'outside the arch is transparent'
+        solid = alpha.point(lambda value: 255 if value > 127 else 0)
+        box = solid.getbbox()
+        assert box is not None, 'the arch is drawn'
+        width, height = box[2] - box[0], box[3] - box[1]
+        assert 18 <= width <= 20 and 18 <= height <= 20, 'the drawing is 18-20 px: %dx%d' % (width, height)
+        assert alpha.getpixel((12, 10)) < 20, 'the archway is open, not a filled block'
+        pixels = rgba.load()
+        counts = {}
+        for y in range(24):
+            for x in range(24):
+                if pixels[x, y][3] > 200:
+                    counts[pixels[x, y][:3]] = counts.get(pixels[x, y][:3], 0) + 1
+        for name, colour in (('outline', (11, 12, 13)), ('face', (246, 240, 224)),
+                             ('gold', (214, 179, 90))):
+            assert counts.get(colour, 0) >= 10, 'the %s tone is missing: %s' % (name, counts)
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
     for name in ('Class.lua', 'Theme.lua', 'Frame.lua', 'Map.lua'):
@@ -459,7 +496,7 @@ def run():
     print('PASS: points at the same spot stack; the stack unfolds and each row jumps to its step')
     print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
     print('PASS: empty records, unknown maps and a missing index open no window at all')
-    print('PASS: a room point opens the landscape map with an entrance square, no step number, and the honest note')
+    print('PASS: a room point opens the landscape map with an entrance arch, no step number, and the honest note')
     print('PASS: at most 250 marker groups are drawn, the rest is named in the footer')
     print('PASS: the marker texture is a 32-bit Targa with alpha, transparent outside its 24 px ring')
     return 0

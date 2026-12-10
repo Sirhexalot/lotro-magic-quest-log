@@ -10,7 +10,8 @@ test can prove:
 - the corner pixels are transparent, so the icon sits on the game's own
   background instead of a black box,
 - the two plugin marks are present at their sizes and drawn in the wordmark's
-  gold (#d6b35a), and the .plugin file names the manager icon.
+  gold (#d6b35a), and the entrance mark carries its dark outline, light face and
+  gold line in an open arch, and the .plugin file names the manager icon.
 
 Run:  .venv/bin/python tools/test_icons.py
 """
@@ -24,8 +25,16 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin/MagicQuestLog'
 RESOURCES = PLUGIN / 'Resources'
 GOLD = (214, 179, 90)
+OUTLINE = (11, 12, 13)
+FACE = (246, 240, 224)
 
 EXPECTED = {'pluginicon.tga': 64, 'start.tga': 24}
+
+# The entrance mark is drawn from three masks: a dark outline, a near-white body
+# and the gold line between them. It has to hold on a light Shire map and on a
+# dark hall, so it is checked as a two-tone drawing, not as one flat colour.
+ENTRANCE = {'size': 24, 'tones': {'outline': OUTLINE, 'face': FACE, 'gold': GOLD},
+            'smallest_tone': 10, 'drawing': (18, 20)}
 
 
 def header(path):
@@ -79,6 +88,42 @@ def main():
             assert not wrong, '%s is not drawn in the wordmark gold: %s' % (
                 name, sorted(set(wrong))[:3])
     print('PASS: pluginicon.tga 64 px and start.tga 24 px, drawn in #d6b35a')
+
+    # The entrance mark: an open arch, not a filled square, with its three tones.
+    path = RESOURCES / 'entrance.tga'
+    assert path.is_file(), 'missing texture entrance.tga'
+    head = header(path)
+    size = ENTRANCE['size']
+    assert (head['width'], head['height']) == (size, size), '%s is %dx%d, not %dx%d' % (
+        path.name, head['width'], head['height'], size, size)
+    with Image.open(path) as image:
+        image.load()
+        rgba = image.convert('RGBA')
+        alpha = rgba.getchannel('A')
+        corners = [alpha.getpixel(corner) for corner in
+                   ((0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1))]
+        assert corners == [0, 0, 0, 0], 'the entrance mark paints its corner: %s' % corners
+        assert alpha.getextrema()[1] == 255, 'the entrance mark has no opaque pixel'
+        solid = alpha.point(lambda value: 255 if value > 127 else 0)
+        box = solid.getbbox()
+        assert box is not None, 'the entrance mark is empty'
+        width, height = box[2] - box[0], box[3] - box[1]
+        small_w, tall_h = ENTRANCE['drawing']
+        assert small_w <= width <= tall_h, 'the drawing is %d px wide' % width
+        assert small_w <= height <= tall_h, 'the drawing is %d px high' % height
+        assert alpha.getpixel((12, 10)) < 20, 'the archway is filled in, not open'
+        pixels = rgba.load()
+        counts = {}
+        for y in range(size):
+            for x in range(size):
+                if pixels[x, y][3] > 200:
+                    counts[pixels[x, y][:3]] = counts.get(pixels[x, y][:3], 0) + 1
+        for name, colour in sorted(ENTRANCE['tones'].items()):
+            count = counts.get(colour, 0)
+            assert count >= ENTRANCE['smallest_tone'], 'the %s tone is missing (%d px): %s' % (
+                name, count, sorted(counts)[:4])
+        assert max(counts.values()) < size * size / 2, 'the mark is a block, not an arch'
+    print('PASS: entrance.tga 24 px: open arch, dark outline, light face, gold line, transparent outside')
 
     plugin_file = PLUGIN / 'MagicQuestLog.plugin'
     text = plugin_file.read_text(encoding='utf-8')

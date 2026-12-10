@@ -29,3 +29,10 @@ llb-mark.svg is the project's own artwork: the open journal and quill of the
 website's wordmark (lotro-log-book/web/lotro-log-book-mark.svg#marke), with the
 stroke weight the site's favicon uses at small sizes. It is MIT licensed with
 the rest of this repository and is used for pluginicon.tga and start.tga.
+
+entrance-outline.svg, entrance-body.svg and entrance-core.svg are the project's
+own artwork too, MIT licensed with the rest of this repository. They are the
+three masks of one drawing, an arch gate for a room's point on the map: the
+outline pass (dark), the body pass (near-white) and the gold line between them.
+tools/build_icons.py paints them over each other in that order, which is how the
+mark keeps its shape on a light and on a dark map.

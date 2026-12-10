@@ -31,13 +31,12 @@ local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
 -- the transparent corners would paint the dark square the game showed.
 local MARKER = 24;
 local GIVER_DOT = 6;
--- A room's door: a 16 px light square with a 2 px dark edge (20 px in all),
--- inside the 24 px hit area. Square, never a ring, so it cannot be mistaken
--- for a target ring; the dark edge keeps it readable on light and on dark maps.
-local ENTRANCE_SIZE = 16;
-local ENTRANCE_EDGE = 2;
-local ENTRANCE_BOX = ENTRANCE_SIZE + ENTRANCE_EDGE * 2;
+-- A room's door: its own texture, a 19 px wide, 20 px high arch in the 24 px hit
+-- area. A dark outline holds it on a light map, the near-white body on a dark
+-- one, and the gold line keeps the plugin's colour. Never a ring, so it cannot
+-- be mistaken for a target.
 local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
+local ENTRANCE_TEXTURE = "MagicQuestLog/Resources/entrance.tga";
 local DOT_COLOUR = {
 	open = Theme.Gold,
 	done = Theme.Done,
@@ -82,7 +81,7 @@ end
 --- Is the marker texture really on the control? A background that did not load
 --- comes back empty; an empty 24 px square would be worse than no marker. A
 --- client without the getter keeps the old behaviour and is not blocked.
-local function ringLoaded(control)
+local function textureLoaded(control)
 	local ok, value = pcall(function() return control:GetBackground(); end);
 	if not ok then return true; end
 	return value ~= nil and value ~= false and value ~= 0 and value ~= "";
@@ -482,20 +481,15 @@ function Map.Show(record, strings, context, options)
 	ringLabel:SetSize(120, 18);
 	window.ringLegend = ringLabel;
 
-	-- Legend for the entrance square. It appears only while an entrance is on the
+	-- Legend for the entrance mark. It appears only while an entrance is on the
 	-- map and only when the footer has the room; otherwise the note names it.
 	local entranceIcon = Turbine.UI.Control();
 	entranceIcon:SetParent(window);
 	entranceIcon:SetSize(MARKER, MARKER);
 	entranceIcon:SetPosition(346, footerTop + 1);
 	entranceIcon:SetMouseVisible(false);
+	entranceIcon:SetBackground(ENTRANCE_TEXTURE);
 	entranceIcon:SetVisible(false);
-	local legendEdge = solid(entranceIcon, Theme.EdgeDark);
-	legendEdge:SetPosition(math.floor((MARKER - ENTRANCE_BOX) / 2), math.floor((MARKER - ENTRANCE_BOX) / 2));
-	legendEdge:SetSize(ENTRANCE_BOX, ENTRANCE_BOX);
-	local legendFill = solid(legendEdge, Theme.Gold);
-	legendFill:SetPosition(ENTRANCE_EDGE, ENTRANCE_EDGE);
-	legendFill:SetSize(ENTRANCE_SIZE, ENTRANCE_SIZE);
 	local entranceLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, "");
 	entranceLabel:SetPosition(376, footerTop + 5);
 	entranceLabel:SetSize(130, 18);
@@ -618,15 +612,16 @@ function Map.Show(record, strings, context, options)
 				marker:SetParent(layer);
 				marker:SetMouseVisible(true);
 				marker:SetSize(MARKER, MARKER);
-				-- An entrance is a square, not a ring: it must never read as a
-				-- target. It carries its own edge and fill and needs no texture.
-				if not door then marker:SetBackground(RING_TEXTURE); end
+				-- An entrance has its own arch texture, not the target ring: it
+				-- must never read as a step. Both are drawn at 24 px, the size the
+				-- client shows, because it resamples plugin textures poorly.
+				marker:SetBackground(door and ENTRANCE_TEXTURE or RING_TEXTURE);
 				-- A control paints its own surface behind the texture, and its
 				-- transparent corners then show as a dark square. The colour is
 				-- explicitly transparent (r, g, b, a: alpha last). Without a loaded
-				-- ring there is nothing to draw, so the marker stays hidden.
+				-- texture there is nothing to draw, so the marker stays hidden.
 				marker:SetBackColor(Turbine.UI.Color(0, 0, 0, 0));
-				if not door and not ringLoaded(marker) then
+				if not textureLoaded(marker) then
 					marker:SetVisible(false);
 					stats.hidden = stats.hidden + 1;
 				else
@@ -645,21 +640,12 @@ function Map.Show(record, strings, context, options)
 						entry.dot = dot;
 						if group.items[1].entrance then entry.entrance = true; end
 					elseif door then
-						-- A room's door: a 16 px light square with a 2 px dark edge,
-						-- no step number. The marker names the entrance, never the
-						-- target inside.
-						local box = solid(marker, Theme.EdgeDark);
-						box:SetPosition(math.floor((MARKER - ENTRANCE_BOX) / 2),
-							math.floor((MARKER - ENTRANCE_BOX) / 2));
-						box:SetSize(ENTRANCE_BOX, ENTRANCE_BOX);
-						local square = solid(box, DOT_COLOUR[state] or Theme.Gold);
-						square:SetPosition(ENTRANCE_EDGE, ENTRANCE_EDGE);
-						square:SetSize(ENTRANCE_SIZE, ENTRANCE_SIZE);
+						-- A room's door: the arch texture, no step number. The marker
+						-- names the entrance, never the target inside.
 						entry.kind = "entrance";
 						entry.entrance = true;
 						entry.step = step;
-						entry.square = square;
-						entry.edge = box;
+						entry.texture = ENTRANCE_TEXTURE;
 						marker.MouseClick = function() jump(step); end;
 					else
 						local caption = #group.items > 1 and tostring(#group.items) or tostring(step);

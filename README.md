@@ -88,7 +88,7 @@ Its **Progress** page also brings your older progress into the plugin (see below
 - **Inside a room.** A point that lies in an inn, cave, instance or cellar is no
   landscape place: the game gives the room's own coordinate, not one on the
   landscape. Such a point becomes an **entrance** marker — the landscape map
-  with a square instead of a step number, and the row and footer say "Entrance —
+  with an arch instead of a step number, and the row and footer say "Entrance —
   the target lies inside". No coordinate is passed off as the goal inside. The
   room frames come from the same generated index; a record with no placeable
   point at all keeps its honest note and gets no button.
@@ -216,10 +216,11 @@ by either licence.
 
 The small control icons come from [Lucide](https://lucide.dev) (ISC licence, see
 `icon-sources/NOTICE`); the plugin manager and start icons carry the project's
-own mark, the open journal and quill of the website's wordmark. The client
-paints no SVG, so they ship as 32-bit Targa textures in `Resources/`. The SVGs
-sit unchanged in `icon-sources/`; `tools/build_icons.py` only recolours and
-sizes them.
+own mark, the open journal and quill of the website's wordmark, and the map's
+entrance arch is drawn for this plugin. The client paints no SVG, so they ship as
+32-bit Targa textures in `Resources/`. The Lucide SVGs sit unchanged in
+`icon-sources/`; `tools/build_icons.py` only recolours and sizes them, and paints
+the entrance arch from its three masks (outline, face, gold line).
 
 | Icon | Used for |
 |---|---|
@@ -231,6 +232,7 @@ sizes them.
 | `todo.tga` (`circle`), `done.tga` (`circle-check`) | open / finished in the list |
 | `todobig.tga`, `donebig.tga` | the same marks in the detail pane |
 | `marker.tga` (`circle`, 24 px) | ring of every map marker: giver with a status dot, steps and stacks with a number |
+| `entrance.tga` (own arch, 24 px) | a room's point: an arch with a dark outline, a light face and a gold line, so it holds on a light and on a dark map |
 
 **Every icon is rendered at exactly the pixel size it is drawn at.** The client
 samples plugin textures poorly, so a downscaled 32 px icon looks jagged. The size

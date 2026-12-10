@@ -28,6 +28,10 @@ local Theme = {
 	RowAlt      = Turbine.UI.Color(0.125, 0.133, 0.149); -- #202226
 	EdgeDark    = Turbine.UI.Color(0.043, 0.047, 0.051); -- #0b0c0d
 	EdgeLight   = Turbine.UI.Color(0.290, 0.298, 0.318); -- #4a4c51
+	-- The entrance marker's near-white body. Its texture is baked, so this value
+	-- is the one tools/build_icons.py must paint: a light face carries the mark on
+	-- a dark hall, the dark edge on a light Shire map.
+	EntranceFace = Turbine.UI.Color(0.965, 0.941, 0.878); -- #f6f0e0
 };
 
 -- Item quality keeps the game's five hues; it is never used as a UI accent.
