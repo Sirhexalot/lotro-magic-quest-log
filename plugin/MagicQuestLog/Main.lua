@@ -11,6 +11,7 @@ import "MagicQuestLog.Live";
 import "MagicQuestLog.Characters";
 import "MagicQuestLog.Icon";
 import "MagicQuestLog.Window";
+import "MagicQuestLog.Map";
 
 MagicQuestLog = MagicQuestLog or {};
 
