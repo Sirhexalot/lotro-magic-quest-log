@@ -37,6 +37,10 @@ function Frame:Constructor(title)
 	self:SetBackColor(Theme.Background);
 	self:SetMouseVisible(true);
 
+	-- The client paints no background for a plain window, so the frame fills one
+	-- itself; without it a dialog is a set of floating controls.
+	self.surface = Solid(self, Theme.Background);
+
 	-- Dark outer edge, light inner edge, then the title bar with a gloss band and
 	-- a shadow line. Solid rectangles only: the client paints no gradients.
 	self.frame = {};
@@ -50,7 +54,7 @@ function Frame:Constructor(title)
 
 	self.titleBar = Solid(self, Theme.Surface);
 	self.titleBar:SetMouseVisible(true);
-	self.titleBar:SetZOrder(5);
+	self.titleBar:SetZOrder(100);
 
 	self.titleGloss = Solid(self.titleBar, Theme.SurfaceHigh);
 	self.titleShade = Solid(self.titleBar, Theme.EdgeDark);
@@ -60,7 +64,7 @@ function Frame:Constructor(title)
 
 	self.closeButton = Solid(self.titleBar, Theme.SurfaceHigh);
 	self.closeButton:SetMouseVisible(true);
-	self.closeButton:SetZOrder(6);
+	self.closeButton:SetZOrder(101);
 	self.closeLabel = Label(self.closeButton,
 		Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, "X");
 	self.closeLabel:SetPosition(4, 2);
@@ -90,6 +94,9 @@ function Frame:Constructor(title)
 	end;
 	self.titleBar.MouseUp = function() self.dragging = false; end;
 
+	-- A window that is resized after construction must lay its frame out again.
+	self.SizeChanged = function() Frame.Layout(self); end;
+
 	-- Call the frame layout, not self:Layout: the subclass overrides that one and
 	-- its controls do not exist yet.
 	Frame.Layout(self);
@@ -105,6 +112,10 @@ end;
 
 function Frame:Layout()
 	local width, height = self:GetWidth(), self:GetHeight();
+	if self.surface ~= nil then
+		self.surface:SetPosition(0, 0);
+		self.surface:SetSize(width, height);
+	end
 	local frame = self.frame;
 	frame[1]:SetPosition(0, 0); frame[1]:SetSize(width, 1);
 	frame[2]:SetPosition(0, height - 1); frame[2]:SetSize(width, 1);

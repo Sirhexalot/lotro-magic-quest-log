@@ -561,6 +561,8 @@ function Window:OpenQuestFilter()
 	top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
 	dialog:SetPosition(left, top);
 	dialog:SetVisible(true);
+	-- A second plugin window opens behind the first unless it is activated.
+	pcall(function() dialog:Activate(); end);
 end
 
 --- Run a search now. A single character would match most of the catalog, so it
@@ -679,7 +681,8 @@ function Window:ShowSource(record)
 		self.sourceLabel:SetText("");
 		return;
 	end
-	self.sourceLabel:SetText(string.format("llb.sirhexalot.de/%s/%s/%s", language, entity, string.upper(id)));
+	self.sourceLabel:SetText(string.format("%s llb.sirhexalot.de/%s/%s/%s",
+		self.strings.sourceprefix or "In browser:", language, entity, string.upper(id)));
 	self.sourceLabel:SetVisible(true);
 end
 
@@ -1239,7 +1242,6 @@ function Window:ShowDetails(record, keepObjectives)
 		return;
 	end
 	self.detailTitle:SetText(record.displayName or record.name);
-	self:ShowRewardIcons(record);
 	self:ShowSource(record);
 	self:ShowChain(record);
 	if self.completed then
@@ -1262,6 +1264,9 @@ function Window:ShowDetails(record, keepObjectives)
 		showSteps = showSteps, deed = deed });
 	if record.detailMissing then text = text .. "\n\n" .. self.strings.detailmissing; end
 	self:SetDetailText(text);
+	-- Rewards live in the detail block that was just imported, so the icons are
+	-- filled after it, not when the record is selected.
+	self:ShowRewardIcons(record);
 	-- Objectives on request, for quests and deeds: a button right under the
 	-- description. Once shown, the pane uses its full height again.
 	local hasSteps = (record.s ~= nil and #record.s > 0) or (record.sc or 0) > 0;
