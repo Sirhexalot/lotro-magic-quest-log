@@ -141,6 +141,18 @@ function M.QuestType(record)
 	return "normal";
 end
 
+--- The task board is a property, not a category shortcut: the client labels its
+--- board quests "Auftrag", "Task" or "Tâche" in every language and puts them in
+--- category 112. Deed kinds such as "Aufgaben" must not match, so the long word
+--- form is not used here.
+function M.IsTaskBoard(record)
+	for _, part in ipairs(record.p or {}) do
+		local name = M.Normalize(part.n or "");
+		if name == "auftrag" or name == "task" or name == "tache" then return true; end;
+	end
+	return false;
+end
+
 function M.QuestFilterMatch(record, filters)
 	filters = filters or {};
 	local group = M.QuestGroup(record);
@@ -328,7 +340,11 @@ function M.Build(records, query, strings, completed, context, options)
 		return true;
 	end
 	local byId = {};
-	for _, record in ipairs(records or {}) do byId[record.id] = record; end
+	for _, record in ipairs(records or {}) do
+		-- One recorded flag, so the filters never have to inspect a translated label.
+		record.tb = M.IsTaskBoard(record) or nil;
+		byId[record.id] = record;
+	end
 	-- A removed duplicate points at its replacement. A character's progress
 	-- written under the old id still counts for the new entry; the old record
 	-- itself leaves the tree, so the list shows the name once.

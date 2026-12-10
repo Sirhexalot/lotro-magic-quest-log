@@ -288,6 +288,13 @@ function Window:Constructor(strings, catalogs)
 	-- One shared status mark for the shown record (the tree uses its own marks).
 	self.detailStatus = makeStatusMark(self, 18);
 	self.detailStatus:SetVisible(false);
+	-- Reward icons sit above the description. The game's own resource ids are
+	-- textures; the plugin ships no icon files for them.
+	self.rewardStrip = Turbine.UI.Control();
+	self.rewardStrip:SetParent(self);
+	self.rewardStrip:SetMouseVisible(false);
+	self.rewardStrip:SetVisible(false);
+	self.rewardSlots = {};
 	self.detailText = makeLabel(self, self.body, self.trim);
 	self.detailText:SetSelectable(true);
 	self.detailText:SetMultiline(true);
@@ -552,20 +559,77 @@ function Window:Layout()
 	self.detailTitle:SetSize(detailWidth - 30, 46);
 	self.detailStatus:SetPosition(detailLeft + detailWidth - 24, bodyTop + 2);
 	self.detailButtonTop = bodyTop + bodyHeight - 30;
-	self.detailText:SetPosition(detailLeft, bodyTop + 52);
-	local textHeight = math.max(60, self.detailButtonTop - (bodyTop + 52) - 8);
-	self.detailText:SetSize(detailWidth - 14, textHeight);
-	self.detailScroll:SetPosition(detailLeft + detailWidth - 14, bodyTop + 52);
-	self.detailScroll:SetHeight(textHeight);
+	self.detailLeft = detailLeft;
+	self.detailWidth = detailWidth;
+	self.detailBaseTop = bodyTop + 52;
+	self.rewardStrip:SetPosition(detailLeft, bodyTop + 50);
+	self.rewardStrip:SetSize(detailWidth - 14, 24);
+	self:PlaceDetail(self.rewardStrip:IsVisible());
 	self.mapSlot:SetPosition(detailLeft, self.detailButtonTop);
 	self.mapCover:SetPosition(detailLeft, self.detailButtonTop);
 	self.mapIcon:SetPosition(2, 2);
 	self.mapLabel:SetPosition(detailLeft + 30, self.detailButtonTop + 5);
 	self.mapLabel:SetSize(150, 20);
-	self.detailLeft, self.detailTop, self.detailMax = detailLeft, bodyTop + 52, textHeight;
 	self.mapInfo:SetPosition(detailLeft + 186, self.detailButtonTop + 4);
 	self.mapInfo:SetSize(math.max(60, detailWidth - 186), 20);
 	for _, row in ipairs(self.rows) do self:Sizes(row.control, row.depth); end
+end
+
+--- Place the description below the title, or below the reward icons when the
+--- record has any. Keeps the scroll bar height in step.
+function Window:PlaceDetail(withIcons)
+	if self.detailLeft == nil then return; end
+	local top = self.detailBaseTop + (withIcons and 28 or 0);
+	self.detailText:SetPosition(self.detailLeft, top);
+	local textHeight = math.max(60, self.detailButtonTop - top - 8);
+	self.detailText:SetSize(math.max(60, self.detailWidth - 14), textHeight);
+	self.detailScroll:SetPosition(self.detailLeft + self.detailWidth - 14, top);
+	self.detailScroll:SetHeight(textHeight);
+	self.detailTop, self.detailMax = top, textHeight;
+end
+
+--- Icons for the item rewards of the shown record. The client's item textures are
+--- addressed by resource id, so nothing has to be shipped for them.
+function Window:ShowRewardIcons(record)
+	local index = MagicQuestLog.itemIndex or {};
+	local items = {};
+	for _, entry in ipairs((record and record.rw) or {}) do
+		local kind = entry[1];
+		if kind == "i" or kind == "c" then
+			local id = entry[#entry];
+			local meta = (type(id) == "string") and index[id] or nil;
+			if meta ~= nil and meta.ic ~= nil then
+				items[#items + 1] = meta;
+			end
+		end
+	end
+	local room = math.max(0, math.floor(((self.detailWidth or 200) - 20) / 26));
+	local shown = math.min(#items, room);
+	for index2 = 1, #self.rewardSlots do
+		self.rewardSlots[index2].holder:SetVisible(index2 <= shown);
+	end
+	for index2 = 1, shown do
+		local slot = self.rewardSlots[index2];
+		if slot == nil then
+			local holder = Turbine.UI.Control();
+			holder:SetParent(self.rewardStrip);
+			holder:SetSize(22, 22);
+			holder:SetMouseVisible(false);
+			local icon = Turbine.UI.Control();
+			icon:SetParent(holder);
+			icon:SetPosition(1, 1);
+			icon:SetSize(20, 20);
+			icon:SetMouseVisible(false);
+			slot = { holder = holder, icon = icon };
+			self.rewardSlots[index2] = slot;
+		end
+		slot.holder:SetPosition((index2 - 1) * 26, 0);
+		slot.holder:SetVisible(true);
+		slot.holder:SetBackColor(Theme.Quality[items[index2].q or ""] or Theme.Border);
+		slot.icon:SetBackground(items[index2].ic);
+	end
+	self.rewardStrip:SetVisible(shown > 0);
+	self:PlaceDetail(shown > 0);
 end
 
 function Window:SetFilter(filter)
@@ -998,10 +1062,12 @@ function Window:ShowDetails(record, keepObjectives)
 		self.mapInfo:SetText("");
 		self.command = false;
 		self.stepsButton:SetVisible(false);
+		self:ShowRewardIcons(nil);
 		self:FitDetail(false);
 		return;
 	end
 	self.detailTitle:SetText(record.displayName or record.name);
+	self:ShowRewardIcons(record);
 	if self.completed then
 		self.detailStatus:SetVisible(true);
 		self.detailStatus:SetDone(self.completed[record.id] == true);

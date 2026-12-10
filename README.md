@@ -254,6 +254,9 @@ The examples assume `PLUGIN_DIR` is the game's `Plugins` folder.
 # the shipped path: take the published catalogue, check it, install it
 MagicQuestLog/tools/rebuild-from-catalogue.command "<BUILD>" "<PLUGIN_DIR>"
 
+# reward icons, item levels and landmarks for the detail pane (writes Data/)
+.venv/bin/python MagicQuestLog/tools/build_plugin_extras.py
+
 # re-render the icons from the Lucide SVGs (read-only)
 python3 MagicQuestLog/tools/build_icons.py
 

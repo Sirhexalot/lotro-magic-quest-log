@@ -299,6 +299,41 @@ assert(window.stepsButton:GetText() == MQL.strings.showsteps and MQL.strings.sho
 assert(window.stepsButton:GetTop() > window.detailText:GetTop() and window.stepsButton:GetTop() <= window.detailText:GetTop() + window.detailText:GetHeight() + 6,
 	"the button sits right under the description");
 assert(window.findButton == nil or type(window.findButton) == "function", "no requirement search button any more");
+-- Reward icons: an item id from the generated index becomes a texture slot above
+-- the text. Without the lookup the same record shows text only.
+local rewardRecord, rewardId = nil, nil;
+for _, quest in ipairs(MQL.catalogs.quests) do
+	for _, entry in ipairs(quest.rw or {}) do
+		local kind = entry[1];
+		local id = entry[#entry];
+		if (kind == "i" or kind == "c") and type(id) == "string" and string.find(id, "^%x%x%x%x%x%x%x%x$") then
+			rewardRecord, rewardId = quest, id;
+			break;
+		end
+	end
+	if rewardRecord ~= nil then break; end
+end
+assert(rewardRecord ~= nil, "a quest with an item reward is needed");
+local plainTop = window.detailText:GetTop();
+MQL.itemIndex = nil;
+window:ShowDetails(rewardRecord);
+assert(window.rewardStrip ~= nil and not window.rewardStrip:IsVisible(), "no index, no icons");
+assert(window.detailText:GetTop() == plainTop, "text stays up without icons");
+MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
+window:ShowDetails(rewardRecord);
+assert(window.rewardStrip:IsVisible(), "the reward strip must show");
+assert(window.detailText:GetTop() > plainTop, "icons must move the text down");
+window:ShowDetails(nil);
+assert(not window.rewardStrip:IsVisible(), "clearing the detail hides the strip");
+MQL.itemIndex = nil;
+window:ShowDetails(rewardRecord);
+assert(window.detailText:GetTop() == plainTop, "without the index the text returns to the top");
+-- The generated lookups themselves: the item index answers for the catalogues and
+-- the landmarks carry a position.
+MQL.itemIndex = nil;
+MQL.itemIndex = MagicQuestLog.Data.itemIndex;
+assert(MQL.itemIndex ~= nil and next(MQL.itemIndex) ~= nil, "item index missing or empty");
+assert(MQL.landmarks ~= nil and next(MQL.landmarks) ~= nil, "landmarks missing or empty");
 if sample.gt ~= nil then
 	assert(string.find(window.command, string.format("%d:", sample.gt.map), 1, true), "MoorMap must point at the giver by default");
 end
@@ -641,6 +676,13 @@ assert(window.detailStatus.background ~= nil, "status mark must carry a texture"
 assert(window.kindQuestIcon.background == MQL.Icons.quests, "quest tab icon missing");
 assert(window.kindDeedIcon.background == MQL.Icons.deeds, "deed tab icon missing");
 assert(window.tree.top > window.searchBox.top, "tree must sit below the header");
+-- Task board: one recorded flag on the built records, derived from the client's
+-- "Auftrag"/"Task"/"Tâche" category. The count is the one the site reports.
+local taskCount = 0;
+for _, quest in ipairs(MQL.catalogs.quests) do
+	if quest.tb == true then taskCount = taskCount + 1; end
+end
+assert(taskCount == 540, "task board flag expected on 540 quests, got " .. taskCount);
 -- Expanding must not rebuild and re-sort the catalog again.
 local builds, originalBuild = 0, MQL.Model.Build;
 MQL.Model.Build = function(...) builds = builds + 1; return originalBuild(...); end;

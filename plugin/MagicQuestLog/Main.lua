@@ -28,6 +28,17 @@ local function playerContext()
 end
 
 --- A present table is the only reliable success signal for import().
+--- Small lookups built from the neutral catalogue: item icons and landmarks.
+--- Missing files are not an error; the window then shows no icons and no places.
+local function loadExtras()
+	pcall(function()
+		import("MagicQuestLog.Data.ItemIndex");
+		import("MagicQuestLog.Data.Landmarks");
+	end);
+	local data = MagicQuestLog.Data or {};
+	return data.itemIndex or {}, data.landmarks or {};
+end
+
 local function loadCatalog(language)
 	local started = MagicQuestLog.Perf.Now();
 	pcall(function()
@@ -178,6 +189,7 @@ function MagicQuestLog.Load(plugin)
 	local settings = MagicQuestLog.Settings.Load();
 	local context = playerContext();
 	MagicQuestLog.catalogs = { quests = quests, deeds = deeds };
+	MagicQuestLog.itemIndex, MagicQuestLog.landmarks = loadExtras();
 	MagicQuestLog.window = MagicQuestLog.Window(strings, MagicQuestLog.catalogs);
 	MagicQuestLog.window:SetContext(context);
 	MagicQuestLog.context = context;
