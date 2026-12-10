@@ -721,7 +721,7 @@ function M.Detail(record, strings, context, opts)
 			elseif kind == "c" then
 				choice[#choice + 1] = name;
 			elseif kind == "t" then
-				extras[#extras + 1] = strings.title .. ": " .. name;
+				extras[#extras + 1] = strings.rewardtitle .. ": " .. name;
 			elseif kind == "v" then
 				extras[#extras + 1] = strings.virtue .. ": " .. name;
 			elseif kind == "tr" then

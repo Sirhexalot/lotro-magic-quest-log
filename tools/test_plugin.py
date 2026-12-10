@@ -705,6 +705,12 @@ assert(window.kindQuest.top >= 30 and window.searchBox.top >= 30,
 -- colour arguments keep the palette independent of the client's alpha order.
 assert(MQL.Theme ~= nil and MQL.Theme.Background ~= nil and MQL.Theme.Accent ~= nil,
 	"theme palette missing");
+-- One table holds both names, and the reward label once overwrote the product
+-- title: the window then read "Titel". They must stay separate.
+assert(MQL.strings.title == "Magic Quest Log", "window title: " .. tostring(MQL.strings.title));
+assert(MQL.strings.rewardtitle == "Titel", "reward title label: " .. tostring(MQL.strings.rewardtitle));
+assert(window.titleLabel ~= nil and window.titleLabel:GetText() == MQL.strings.title,
+	"the frame must show the product name, got " .. tostring(window.titleLabel and window.titleLabel:GetText()));
 assert(window.frame ~= nil and window.titleBar ~= nil and window.closeButton ~= nil,
 	"frame must draw its own title bar and close button");
 assert(window.titleBar.top >= 0 and window.titleBar.top < 30,
