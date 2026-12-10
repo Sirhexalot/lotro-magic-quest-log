@@ -10,7 +10,7 @@ local KEY = "MagicQuestLogSettings";
 local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false, filter = "all",
 	minLevel = "", maxLevel = "",
 	questFilters = {
-		groupNone = true, groupSmall = true, groupFellowship = true,
+		groupNone = false, groupSmall = false, groupFellowship = false,
 		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
 		typeSkirmish = true, typeFestival = true, typeEpic = true, typeOther = true,
 		typeCraft = true, typeClass = true, typeRace = true,
@@ -24,7 +24,7 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- Placement, the switches, the list filter and whether objectives are shown (off by
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
-	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel", "areaFilters", "deedFilters" };
+	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel", "deedFilters" };
 -- Level bounds are numbers in memory and whole numbers as text on disk, so the
 -- German client's decimal comma cannot break the file.
 local LEVELS = { "minLevel", "maxLevel" };
@@ -83,7 +83,6 @@ function S.Load()
 	settings.useIcon = settings.useIcon ~= false;
 	settings.showObjectives = settings.showObjectives == true or settings.showObjectives == "true";
 	if not FILTERS[tostring(settings.filter)] then settings.filter = "all"; end
-	settings.areaFilters = { quests = flagSet(settings.areaFilters, "quests"), deeds = flagSet(settings.areaFilters, "deeds") };
 	settings.deedFilters = { kinds = flagSet(settings.deedFilters, "kinds"), rewards = flagSet(settings.deedFilters, "rewards") };
 	S.current = settings;
 	return settings;

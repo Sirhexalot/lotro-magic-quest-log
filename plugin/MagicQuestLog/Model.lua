@@ -159,9 +159,12 @@ function M.QuestFilterMatch(record, filters)
 	filters = filters or {};
 	local group = M.QuestGroup(record);
 	local kind = M.QuestType(record);
-	local groupAllowed = (group == "small" and filters.groupSmall)
-		or (group == "fellowship" and filters.groupFellowship)
-		or (group == "none" and filters.groupNone);
+	-- Ticked group boxes mean "only these"; no tick means no narrowing.
+	local anyGroup = filters.groupNone == true or filters.groupSmall == true or filters.groupFellowship == true;
+	local groupAllowed = not anyGroup
+		or (group == "small" and filters.groupSmall == true)
+		or (group == "fellowship" and filters.groupFellowship == true)
+		or (group == "none" and filters.groupNone == true);
 	local typeAllowed = (kind == "normal" and filters.typeNormal)
 		or (kind == "task" and filters.typeTask)
 		or (kind == "instance" and filters.typeInstance)
@@ -301,15 +304,26 @@ function M.Build(records, query, strings, completed, context, options)
 	local running = options.running or {};
 	local root = { key = "root", name = "root", children = {}, order = {}, items = {}, total = 0 };
 	local navigation = options.navigation;
+	-- Capture mode builds one search/facet pass and keeps a list per status, so a
+	-- status switch later costs no second pass over the catalog.
+	local capture = options.capture == true;
 	local low, high = tonumber(options.minLevel), tonumber(options.maxLevel);
-	local function countHit(node, finished, underway, counts)
-		local hits = node.hits;
-		hits.all = hits.all + 1;
-		if finished then hits.done = hits.done + 1;
-		elseif underway then hits.running = hits.running + 1;
-		elseif counts then hits.open = hits.open + 1; end
+	local function freshHits() return { all = 0, open = 0, running = 0, done = 0, available = 0 }; end
+	local function freshLists()
+		return { all = {}, open = {}, running = {}, done = {}, available = {} };
 	end
-	if navigation then root.hits = { all = 0, open = 0, running = 0, done = 0 }; end
+	local function addHit(node, flags, record)
+		local hits = node.hits;
+		for key in pairs(flags) do hits[key] = hits[key] + 1; end
+		if node.lists ~= nil then
+			for key in pairs(flags) do
+				local list = node.lists[key];
+				list[#list + 1] = record;
+			end
+		end
+	end
+	if navigation or capture then root.hits = freshHits(); end
+	if capture then root.lists = freshLists(); end
 	if completed ~= nil then root.done = 0; end
 	local key = M.ContextKey(context);
 	local function display(record)
@@ -394,10 +408,6 @@ function M.Build(records, query, strings, completed, context, options)
 			if shown and questFilters.mTaskboard then shown = record.tb == true; end
 		end
 		local parts = record.p or {};
-		if shown and options.areas and next(options.areas) then
-			local area = parts[2] or parts[1];
-			shown = area ~= nil and options.areas[area.k] == true;
-		end
 		if shown and options.deedFilters ~= nil then
 			local kinds, rewards = options.deedFilters.kinds, options.deedFilters.rewards;
 			if next(kinds) then
@@ -424,8 +434,27 @@ function M.Build(records, query, strings, completed, context, options)
 		end
 		local eligible = shown;
 		local underway = running[record.id] ~= nil and not finished;
-		if navigation and eligible then countHit(root, finished, underway, counts); end
-		if shown and filter ~= "all" then
+		local flags = nil;
+		if capture and eligible then
+			flags = { all = true };
+			if finished then
+				flags.done = true;
+			elseif underway then
+				flags.running = true;
+			else
+				flags.open = true;
+				if counts and M.Available(record, completed, options.level) then flags.available = true; end
+			end
+			addHit(root, flags, record);
+		elseif navigation and eligible then
+			root.hits.all = root.hits.all + 1;
+			if finished then root.hits.done = root.hits.done + 1;
+			elseif underway then root.hits.running = root.hits.running + 1;
+			elseif counts then root.hits.open = root.hits.open + 1; end
+		end
+		-- With capture the status is applied by the window from the stored lists,
+		-- so one pass serves every status button.
+		if not capture and shown and filter ~= "all" then
 			if filter == "done" then shown = finished;
 			elseif filter == "open" then shown = counts and not finished and not underway;
 			elseif filter == "running" then shown = underway;
@@ -453,15 +482,27 @@ function M.Build(records, query, strings, completed, context, options)
 					child = { key = part.k, name = caption, sortKey = M.SortKey(caption),
 						children = {}, order = {}, items = {}, total = 0, levels = {}, scaling = 0 };
 					if completed ~= nil then child.done = 0; end
-					if navigation then
-						child.hits = { all = 0, open = 0, running = 0, done = 0 };
+					if navigation or capture then
+						child.hits = freshHits();
 						child.progress = { total = 0, done = completed and 0 or nil };
+						if capture then child.lists = freshLists(); end
 					end
 					node.children[part.k] = child;
 					table.insert(node.order, child);
 				end
-				if navigation then
-					if eligible then countHit(child, finished, underway, counts); end
+				if capture then
+					if flags ~= nil then addHit(child, flags, record); end
+					if counts then
+						child.progress.total = child.progress.total + 1;
+						if finished then child.progress.done = child.progress.done + 1; end
+					end
+				elseif navigation then
+					if eligible then
+						child.hits.all = child.hits.all + 1;
+						if finished then child.hits.done = child.hits.done + 1;
+						elseif underway then child.hits.running = child.hits.running + 1;
+						elseif counts then child.hits.open = child.hits.open + 1; end
+					end
 					if counts then
 						child.progress.total = child.progress.total + 1;
 						if finished then child.progress.done = child.progress.done + 1; end
@@ -669,23 +710,12 @@ function M.Resolve(text, context, strings, total)
 	return text, needsCounter;
 end
 
---- Right-hand pane text for one record. opts: completed (set or nil), level,
---- byId (all records), running (counters from the import for this id), showSteps
---- (objectives and steps; off by default so the solution is not in view), deed.
-function M.Detail(record, strings, context, opts)
+--- Everything the detail pane needs for one record, as fields instead of one
+--- text block. A value the data does not carry stays nil; nothing is invented.
+--- opts: completed, level, byId, running, showSteps.
+function M.Parts(record, strings, context, opts)
 	opts = opts or {};
 	local completed = opts.completed;
-	local parts = {};
-	local head = {};
-	local level = M.LevelText(record);
-	if level ~= nil then
-		head[#head + 1] = strings.level .. " " .. level .. (record.ls == 1 and (" (" .. strings.scaling .. ")") or "");
-	end
-	if not opts.organized and record.g ~= nil and record.g ~= "" then
-		head[#head + 1] = string.format(strings.from, record.g);
-	end
-	if #head > 0 then table.insert(parts, table.concat(head, "  ·  ")); end
-	-- Facts from the game data in one line.
 	local facts = {};
 	if tonumber(record.lp) then facts[#facts + 1] = string.format(strings.lp, tonumber(record.lp)); end
 	if record.dy == 1 then facts[#facts + 1] = strings.daily; end
@@ -698,21 +728,14 @@ function M.Detail(record, strings, context, opts)
 		local seconds = tonumber(record.tl);
 		facts[#facts + 1] = string.format(strings.timelimit, seconds >= 120 and (tostring(math.floor(seconds / 60 + 0.5)) .. " min") or (tostring(seconds) .. " s"));
 	end
-	if #facts > 0 then table.insert(parts, table.concat(facts, "  ·  ")); end
-	-- Why an entry is not counted. The row is dimmed in the tree; this says why.
-	if record.sessionPlay then
-		table.insert(parts, strings.sessionnote);
-	end
-	if record.monsterPlay then
-		table.insert(parts, strings.monsternote);
-	end
+	local notes = {};
+	if record.sessionPlay then notes[#notes + 1] = strings.sessionnote; end
+	if record.monsterPlay then notes[#notes + 1] = strings.monsternote; end
 	if record.excluded then
-		-- Resolve returns two values; the second would become table.insert's position.
-		local note = M.Resolve(string.format(strings.alternativenote,
+		-- Resolve returns two values; the second would become the next table slot.
+		notes[#notes + 1] = M.Resolve(string.format(strings.alternativenote,
 			tostring(record.excludedByName or record.excludedBy or "")), context, strings);
-		table.insert(parts, note);
 	end
-	-- Requirements, each with its state for the shown character.
 	local function state(id)
 		if completed == nil then return ""; end
 		return "  (" .. (completed[id] == true and strings.reqdone or strings.reqopen) .. ")";
@@ -724,7 +747,7 @@ function M.Detail(record, strings, context, opts)
 	end
 	local requirements = {};
 	if tonumber(record.vl) ~= nil then
-		local line = "- " .. string.format(strings.reqlevel, tostring(record.vl));
+		local line = string.format(strings.reqlevel, tostring(record.vl));
 		if opts.level ~= nil then
 			line = line .. "  (" .. (opts.level >= tonumber(record.vl) and strings.reqdone or strings.reqopen) .. ")";
 		end
@@ -733,119 +756,157 @@ function M.Detail(record, strings, context, opts)
 	-- Requirements outside the catalogue say nothing useful and are left out.
 	local known = opts.byId or {};
 	for _, id in ipairs(record.v or {}) do
-		if known[id] ~= nil then requirements[#requirements + 1] = "- " .. nameOf(id) .. state(id); end
+		if known[id] ~= nil then requirements[#requirements + 1] = nameOf(id) .. state(id); end
 	end
 	local alternatives = {};
 	for _, id in ipairs(record.vo or {}) do
-		if known[id] ~= nil then alternatives[#alternatives + 1] = "    " .. nameOf(id) .. state(id); end
+		if known[id] ~= nil then alternatives[#alternatives + 1] = nameOf(id) .. state(id); end
 	end
 	if #alternatives > 0 then
-		requirements[#requirements + 1] = "- " .. strings.reqoneof;
+		requirements[#requirements + 1] = strings.reqoneof;
 		for _, line in ipairs(alternatives) do requirements[#requirements + 1] = line; end
 	end
-	if record.vb == 1 then requirements[#requirements + 1] = "- " .. strings.reqother; end
-	if #requirements > 0 then
-		table.insert(parts, strings.requirements .. "\n" .. table.concat(requirements, "\n"));
-	end
-	-- Quest chain: what leads here, what comes next.
+	if record.vb == 1 then requirements[#requirements + 1] = strings.reqother; end
 	local chain = {};
-	for _, id in ipairs(record.pq or {}) do chain[#chain + 1] = "- " .. strings.before .. ": " .. nameOf(id) .. state(id); end
-	if record.nq ~= nil then chain[#chain + 1] = "- " .. strings.after .. ": " .. nameOf(record.nq) .. state(record.nq); end
-	if #chain > 0 then
-		table.insert(parts, strings.chain .. "\n" .. table.concat(chain, "\n"));
-	end
+	for _, id in ipairs(record.pq or {}) do chain[#chain + 1] = strings.before .. ": " .. nameOf(id) .. state(id); end
+	if record.nq ~= nil then chain[#chain + 1] = strings.after .. ": " .. nameOf(record.nq) .. state(record.nq); end
 	local description = M.Resolve(record.d, context, strings);
-	if (string.gsub(description, "%s", "")) ~= "" then
-		local block = strings.description .. "\n\n" .. description;
-		if opts.organized then table.insert(parts, 1, block);
-		else table.insert(parts, block); end
+	if (string.gsub(description, "%s", "")) == "" then description = nil; end
+	local where = {};
+	if record.g ~= nil and record.g ~= "" then where.giver = record.g; end
+	local path = record.p or {};
+	local area = path[2] or path[1];
+	if area ~= nil then where.area = M.Display(area.n, context, strings); end
+	local rewards = {};
+	for _, entry in ipairs(record.rw or {}) do
+		local kind = entry[1];
+		local item = { kind = kind, name = M.Resolve(entry[2], context, strings), ref = entry };
+		if kind == "i" or kind == "c" then
+			item.id = entry[#entry];
+			item.count = tonumber(entry[5]);
+			item.choice = kind == "c";
+		end
+		rewards[#rewards + 1] = item;
+	end
+	local steps = nil;
+	if opts.showSteps then
+		steps = {};
+		local running = opts.running;
+		for _, step in ipairs(record.s or {}) do
+			local block = { number = step.i, lines = {}, goals = {} };
+			for _, line in ipairs(step.n or {}) do block.lines[#block.lines + 1] = M.Resolve(line, context, strings); end
+			for _, goal in ipairs(step.g or {}) do
+				local text = M.Resolve(goal.t, context, strings, goal.c);
+				-- Counter from the Companion import, matched by objective and
+				-- condition number; never by text, never invented.
+				local row = running ~= nil and goal.k ~= nil and running[tostring(step.i) .. ":" .. tostring(goal.k)] or nil;
+				local done, counter = false, nil;
+				if row ~= nil then
+					if row.done then done = true;
+					elseif row.count ~= nil and tonumber(goal.c) ~= nil and tonumber(goal.c) > 1 then
+						counter = string.format("%d/%d", math.min(row.count, tonumber(goal.c)), tonumber(goal.c));
+					end
+				end
+				block.goals[#block.goals + 1] = { text = text, done = done, counter = counter };
+			end
+			steps[#steps + 1] = block;
+		end
+	end
+	return {
+		level = M.LevelText(record);
+		facts = table.concat(facts, "  ·  ");
+		notes = notes;
+		requirements = requirements;
+		chain = chain;
+		description = description;
+		where = where;
+		rewards = rewards;
+		steps = steps;
+		hunting = (record.h ~= nil and #record.h > 0) and #record.h or nil;
+	};
+end
+
+--- The same detail as one text block, kept for callers that render text.
+--- opts: completed, level, byId, running, showSteps, organized, rewardItems.
+function M.Detail(record, strings, context, opts)
+	opts = opts or {};
+	local p = M.Parts(record, strings, context, opts);
+	local parts = {};
+	local head = {};
+	if p.level ~= nil then
+		head[#head + 1] = strings.level .. " " .. p.level .. (record.ls == 1 and (" (" .. strings.scaling .. ")") or "");
+	end
+	if not opts.organized and p.where.giver ~= nil then
+		head[#head + 1] = string.format(strings.from, p.where.giver);
+	end
+	if #head > 0 then parts[#parts + 1] = table.concat(head, "  ·  "); end
+	if p.facts ~= "" then parts[#parts + 1] = p.facts; end
+	for _, note in ipairs(p.notes) do parts[#parts + 1] = note; end
+	if #p.requirements > 0 then
+		parts[#parts + 1] = strings.requirements .. "\n" .. table.concat(p.requirements, "\n");
+	end
+	if #p.chain > 0 then
+		parts[#parts + 1] = strings.chain .. "\n" .. table.concat(p.chain, "\n");
+	end
+	-- Rewards are part of what the quest journal shows before you accept, so they
+	-- stay visible; only the objectives themselves are hidden.
+	local fixed, choice, extras = {}, {}, {};
+	for _, item in ipairs(p.rewards) do
+		local separate = opts.rewardItems and opts.rewardItems[item.ref];
+		if item.kind == "i" and not separate then
+			local count = item.count or 1;
+			fixed[#fixed + 1] = (count > 1 and (tostring(count) .. " × ") or "") .. item.name;
+		elseif item.kind == "c" and not separate then
+			choice[#choice + 1] = item.name;
+		elseif item.kind == "t" then
+			extras[#extras + 1] = strings.rewardtitle .. ": " .. item.name;
+		elseif item.kind == "v" then
+			extras[#extras + 1] = strings.virtue .. ": " .. item.name;
+		elseif item.kind == "tr" then
+			extras[#extras + 1] = strings.trait .. ": " .. item.name;
+		elseif item.kind == "e" then
+			extras[#extras + 1] = strings.emote .. ": " .. item.name;
+		end
+	end
+	local lines = {};
+	for _, line in ipairs(fixed) do lines[#lines + 1] = "- " .. line; end
+	for _, line in ipairs(extras) do lines[#lines + 1] = "- " .. line; end
+	if #choice > 0 then lines[#lines + 1] = strings.choice .. ": " .. table.concat(choice, " · "); end
+	if #lines > 0 then parts[#parts + 1] = strings.rewards .. "\n\n" .. table.concat(lines, "\n"); end
+	if p.description ~= nil then
+		local block = strings.description .. "\n\n" .. p.description;
+		if opts.organized then table.insert(parts, 1, block); else parts[#parts + 1] = block; end
 	end
 	if opts.organized then
 		local where = {};
-		if record.g ~= nil and record.g ~= "" then where[#where + 1] = record.g; end
-		local path = record.p or {};
-		local area = path[2] or path[1];
-		if area then where[#where + 1] = M.Display(area.n, context, strings); end
+		if p.where.giver ~= nil then where[#where + 1] = p.where.giver; end
+		if p.where.area ~= nil then where[#where + 1] = p.where.area; end
 		if #where > 0 then
 			table.insert(parts, #parts > 0 and 2 or 1, strings.wherewho .. "\n\n" .. table.concat(where, "  ·  "));
 		end
 	end
-	-- Rewards are part of what the quest journal shows before you accept, so they
-	-- stay visible; only the objectives themselves are hidden.
-	if record.rw ~= nil and #record.rw > 0 then
-		local fixed, choice, extras = {}, {}, {};
-		for _, entry in ipairs(record.rw) do
-			local kind, name = entry[1], M.Resolve(entry[2], context, strings);
-			local separate = opts.rewardItems and opts.rewardItems[entry];
-			if kind == "i" and not separate then
-				local count = tonumber(entry[5]) or 1;
-				fixed[#fixed + 1] = (count > 1 and (tostring(count) .. " × ") or "") .. name;
-			elseif kind == "c" and not separate then
-				choice[#choice + 1] = name;
-			elseif kind == "t" then
-				extras[#extras + 1] = strings.rewardtitle .. ": " .. name;
-			elseif kind == "v" then
-				extras[#extras + 1] = strings.virtue .. ": " .. name;
-			elseif kind == "tr" then
-				extras[#extras + 1] = strings.trait .. ": " .. name;
-			elseif kind == "e" then
-				extras[#extras + 1] = strings.emote .. ": " .. name;
-			end
-		end
-		local lines = {};
-		for _, line in ipairs(fixed) do lines[#lines + 1] = "- " .. line; end
-		for _, line in ipairs(extras) do lines[#lines + 1] = "- " .. line; end
-		if #choice > 0 then
-			lines[#lines + 1] = strings.choice .. ": " .. table.concat(choice, " · ");
-		end
-		if #lines > 0 then
-			table.insert(parts, strings.rewards .. "\n\n" .. table.concat(lines, "\n"));
-		end
-	end
-	-- Hidden objectives: the text ends with the description, and the window puts
-	-- its "show objectives" button right under it.
-	if not opts.showSteps then
-		return table.concat(parts, "\n\n\n");
-	end
-	local running = opts.running;
-	local blocks, current, currentStep = {}, {}, nil;
-	local function flush()
-		if #current > 0 then
-			table.insert(blocks, strings.step .. " " .. tostring(currentStep) .. "\n\n" .. table.concat(current, "\n"));
-		end
-		current = {};
-	end
-	for _, step in ipairs(record.s or {}) do
-		local number = step.i;
-		if #current > 0 then flush(); end
-		currentStep = number;
-		for _, line in ipairs(step.n or {}) do
-			current[#current + 1] = M.Resolve(line, context, strings);
-		end
-		for _, goal in ipairs(step.g or {}) do
-			local line = "\n- " .. M.Resolve(goal.t, context, strings, goal.c);
-			-- Counter from the Companion import, matched by objective and condition
-			-- number; never by text, never invented.
-			local row = running ~= nil and goal.k ~= nil and running[tostring(step.i) .. ":" .. tostring(goal.k)] or nil;
-			if row ~= nil then
-				if row.done then
+	if p.steps ~= nil then
+		local blocks = {};
+		for _, step in ipairs(p.steps) do
+			local body = {};
+			for _, line in ipairs(step.lines) do body[#body + 1] = line; end
+			for _, goal in ipairs(step.goals) do
+				local line = "- " .. goal.text;
+				if goal.done then
 					line = line .. "  (" .. strings.reqdone .. ")";
-				elseif row.count ~= nil and tonumber(goal.c) ~= nil and tonumber(goal.c) > 1 then
-					line = line .. "  [" .. tostring(math.min(row.count, tonumber(goal.c))) .. "/" .. tostring(goal.c)
-						.. ", " .. strings.imported .. "]";
+				elseif goal.counter ~= nil then
+					line = line .. "  [" .. goal.counter .. ", " .. strings.imported .. "]";
 				end
+				body[#body + 1] = line;
 			end
-			current[#current + 1] = line;
+			if #body > 0 then
+				blocks[#blocks + 1] = strings.step .. " " .. tostring(step.number) .. "\n\n" .. table.concat(body, "\n");
+			end
 		end
-	end
-	flush();
-	if opts.organized and #blocks > 0 then
-		table.insert(parts, 1, strings.whattodo .. "\n\n" .. table.concat(blocks, "\n\n"));
-	else
-		for _, block in ipairs(blocks) do table.insert(parts, block); end
-	end
-	if record.h ~= nil and #record.h > 0 then
-		table.insert(parts, strings.hunting .. " (" .. tostring(#record.h) .. ")\n\n" .. strings.huntinghint);
+		for _, block in ipairs(blocks) do parts[#parts + 1] = block; end
+		if p.hunting ~= nil then
+			parts[#parts + 1] = strings.hunting .. " (" .. tostring(p.hunting) .. ")\n\n" .. strings.huntinghint;
+		end
 	end
 	return table.concat(parts, "\n\n\n");
 end

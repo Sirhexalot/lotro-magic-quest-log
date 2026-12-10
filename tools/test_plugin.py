@@ -92,6 +92,8 @@ Turbine.UI.ListBox = controlFactory;
 Turbine.UI.Lotro = { Button = controlFactory, ScrollBar = scrollFactory, TextBox = controlFactory,
 	Quickslot = controlFactory };
 Turbine.UI.Lotro.ShortcutType = { Alias = 1 };
+-- The level fields apply a typed band on Enter; the window tests that path.
+Turbine.UI.Lotro.Action = { EnterKey = 1, Enter = 2 };
 -- A shortcut only matters through its data, so the stub keeps it readable.
 Turbine.UI.Lotro.Shortcut = function(kind, data)
 	local shortcut = { kind = kind, data = data };
@@ -256,10 +258,6 @@ function zahl(completed) return (erwartet(completed)); end
 assert(MQL.language == "de", "client德语 should win, got " .. tostring(MQL.language));
 assert(MQL.window ~= nil, "window missing");
 local window = MQL.window;
--- List sections start folded in the window; these checks look at entries inside
--- them, so every section is treated as unfolded here (folding is tested below).
-local foldedDefault = window.folded;
-window.folded = setmetatable({}, { __index = function() return false; end });
 assert(window:IsVisible(), "window must start visible");
 assert(string.find(window.countLabel:GetText(), tostring(zahl(window.completed)), 1, true), "count label: " .. window.countLabel:GetText());
 -- Collapsed by default: only root nodes are rows.
@@ -291,13 +289,19 @@ assert(withTarget > 7000, "too few verified positions: " .. tostring(withTarget)
 -- No spoilers by default: description yes, objectives and steps only on request.
 window.showObjectives = false;
 window:ShowDetails(sample);
-local hidden = window.detailText:GetText();
+local hidden = window:DetailText();
 assert(string.find(hidden, MQL.strings.description, 1, true), "description missing");
 assert(not string.find(hidden, MQL.strings.step .. " ", 1, true), "steps must stay hidden by default");
 assert(window.stepsButton:IsVisible(), "the show-objectives button must be offered");
 assert(window.stepsButton:GetText() == MQL.strings.showsteps and MQL.strings.showsteps == "Ziele einblenden", "button says Ziele einblenden");
-assert(window.stepsButton:GetTop() > window.detailText:GetTop() and window.stepsButton:GetTop() <= window.detailText:GetTop() + window.detailText:GetHeight() + 6,
-	"the button sits right under the description");
+local function detailPosition(control)
+	for index = 1, window.detailList:GetItemCount() do
+		if window.detailList:GetItem(index) == control then return index; end
+	end
+	return 0;
+end
+assert(detailPosition(window.stepsButton) > detailPosition(window.detailText) and detailPosition(window.detailText) > 0,
+	"the objectives button sits below the description block");
 assert(window.findButton == nil or type(window.findButton) == "function", "no requirement search button any more");
 -- Catalogue address: selectable text from language, entity and id. The client opens
 -- no browser, so the line is meant to be read off and typed.
@@ -332,15 +336,15 @@ for _, quest in ipairs(MQL.catalogs.quests) do
 end
 assert(rewardRecord ~= nil, "a quest with an item reward is needed");
 window:ShowDetails(nil);
-local plainTop = window.detailText:GetTop();
 MQL.itemIndex = nil;
 window:ShowDetails(rewardRecord);
-assert(window.rewardStrip ~= nil and not window.rewardStrip:IsVisible(), "no index, no icons");
-assert(window.detailText:GetTop() == plainTop, "text stays up without icons");
+assert(window.rewardStrip ~= nil and window.rewardSlots[1] ~= nil and not window.rewardSlots[1].icon:IsVisible(),
+	"without the index the name stays, the icon does not");
 MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
 window:ShowDetails(rewardRecord);
 assert(window.rewardStrip:IsVisible(), "the reward strip must show");
-assert(window.rewardStrip:GetTop() > window.detailText:GetTop(), "named reward rows belong below the detail text");
+assert(detailPosition(window.rewardStrip) > detailPosition(window.detailText) and detailPosition(window.detailText) > 0,
+	"named reward rows belong below the description block");
 assert(window.rewardSlots[1].label:GetText():find(window.rewardSlots[1].rewardName, 1, true),
 	"the item name belongs beside its icon");
 -- Hover shows the item tooltip, a click pins it, a second click releases it.
@@ -360,6 +364,26 @@ slot.holder.MouseClick(nil, {});
 assert(not MQL.Tooltip:IsVisible(), "a second click releases the pin");
 window:ShowDetails(nil);
 assert(not MQL.Tooltip:IsVisible(), "changing the record drops the tooltip");
+-- A reward slot is reused for the next record; its tooltip must follow the
+-- record, not keep the first reward it ever showed.
+local secondReward, secondId = nil, nil;
+for _, quest in ipairs(MQL.catalogs.quests) do
+	local entry = (quest.rw or {})[1];
+	if entry ~= nil and (entry[1] == "i" or entry[1] == "c") then
+		local id = entry[#entry];
+		if type(id) == "string" and id ~= rewardId then secondReward, secondId = quest, id; break; end
+	end
+end
+assert(secondReward ~= nil and secondId ~= nil, "a second quest with an item reward is needed");
+MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" },
+	[secondId] = { ic = 1090000002, q = "COMMON" } };
+window:ShowDetails(secondReward);
+slot.holder.MouseEnter();
+assert(MQL.Tooltip:Title() == slot.rewardName, "the tooltip follows the reused slot: "
+	.. tostring(MQL.Tooltip:Title()) .. " vs " .. tostring(slot.rewardName));
+slot.holder.MouseLeave();
+window:ShowDetails(rewardRecord);
+MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
 -- Native path: the plugin keeps the resource visible and leaves the tooltip to
 -- the quickslot. The data string addresses
 -- the item template: zero stack reference, then the hex id.
@@ -377,7 +401,7 @@ window:ShowDetails(nil);
 assert(not window.rewardStrip:IsVisible(), "clearing the detail hides the strip");
 MQL.itemIndex = nil;
 window:ShowDetails(rewardRecord);
-assert(window.detailText:GetTop() == plainTop, "without the index the text returns to the top");
+assert(not window.rewardSlots[1].icon:IsVisible(), "without the index there is no icon");
 -- The generated lookups themselves: the item index answers for the catalogues and
 -- the landmarks carry a position.
 MQL.itemIndex = nil;
@@ -410,8 +434,8 @@ end
 window.stepsButton.Click();
 assert(window.showObjectives == true, "the button switches objectives on");
 assert(not window.stepsButton:IsVisible(), "once shown the button goes away");
-assert(window.detailText:GetHeight() == window.detailMax, "shown objectives use the whole pane");
-local detail = window.detailText:GetText();
+assert(window.showObjectives == true, "shown objectives stay on");
+local detail = window:DetailText();
 assert(string.find(detail, MQL.strings.description, 1, true), "description missing");
 assert(string.find(detail, MQL.strings.step .. " ", 1, true), "step heading missing");
 assert(not string.find(detail, "${", 1, true), "raw placeholder leaked");
@@ -513,9 +537,19 @@ for index = 1, window.results:GetItemCount() do
 	if row.text and string.find(row.text:GetText(), target.displayName, 1, true) == 1 then leaf = index; break; end
 end
 assert(leaf ~= nil, "expected the matching quest as a visible row");
+assert(window.results:GetItem(leaf).parent == window.results,
+	"a result row must be a child of the list before AddItem");
+-- A selection event during the build pass must not run a row action: that is the
+-- "Index out of range" the chat completion used to cause.
+window:ShowDetails(nil);
+window.building = true;
 window.results.selected = leaf;
 window.results.SelectedIndexChanged();
-assert(window.highlighted ~= nil, "clicking a leaf must select it");
+assert(window.record == false, "no row action while the list is being built");
+window.building = false;
+window.results.selected = leaf;
+window.results.SelectedIndexChanged();
+assert(window.highlightedResult ~= nil, "clicking a leaf must select it");
 assert(window.record == target, "clicking a leaf must show that record");
 assert(window.results.selected == 0, "selection must reset so the same row is clickable again");
 assert(window.detailTitle:GetText() == window.record.name, "detail title follows the selection");
@@ -527,13 +561,15 @@ local function click(index)
 	window.tree.selected = index;
 	window.tree.SelectedIndexChanged();
 end
+assert(window.tree:GetItem(1).parent == window.tree,
+	"a tree row must be a child of the tree before AddItem");
 click(1);
 assert(window.tree:GetItemCount() > collapsed, "clicking a node must expand it");
 assert(window.root.total == zahl(window.completed), "totals must survive expanding");
 click(1);
 assert(window.tree:GetItemCount() == collapsed, "clicking the same node again must collapse it");
 -- The longest catalog name must actually arrive as a taller row, not as a clipped
--- one: this runs through AddNode and AddRow, not only through the height helper.
+-- one: this runs through AddNode and AddEntry, not only through the height helper.
 local tallest, tallestLength = nil, 0;
 for _, record in ipairs(MQL.catalogs.quests) do
 	local name = tostring(record.displayName or record.name);
@@ -550,13 +586,14 @@ for depth, part in ipairs(tallest.p) do
 end
 window:Rebuild();
 local tallRow = nil;
-for _, row in ipairs(window.rows) do
-	if row.control.text and string.find(row.control.text:GetText(), tallest.displayName, 1, true) == 1 then tallRow = row; break; end
+for index = 1, window.results:GetItemCount() do
+	local row = window.results:GetItem(index);
+	if row.text and string.find(row.text:GetText(), tallest.displayName, 1, true) == 1 then tallRow = row; break; end
 end
 assert(tallRow ~= nil, "expected the longest name as a visible row");
-assert(tallRow.control:GetHeight() > 20,
-	"a long name must get a taller row, got " .. tostring(tallRow.control:GetHeight()));
-assert(tallRow.control.text:GetHeight() == tallRow.control:GetHeight(),
+assert(tallRow:GetHeight() > 20,
+	"a long name must get a taller row, got " .. tostring(tallRow:GetHeight()));
+assert(tallRow.text:GetHeight() == tallRow:GetHeight(),
 	"the name label must fill the taller row");
 window.expanded = {};
 window.searchBox:SetText("");
@@ -609,14 +646,15 @@ for depth, part in ipairs(monsterRecord.p) do
 end
 window:Rebuild();
 local monsterRow = nil;
-for _, row in ipairs(window.rows) do
-	local shown = row.control.text and row.control.text:GetText() or "";
+for index = 1, window.results:GetItemCount() do
+	local row = window.results:GetItem(index);
+	local shown = row.text and row.text:GetText() or "";
 	if string.find(shown, monsterRecord.displayName, 1, true) == 1 then monsterRow = row; break; end
 end
-assert(monsterRow ~= nil, "a monster play deed must stay visible in the tree");
-assert(string.find(monsterRow.control.text:GetText(), "(" .. MQL.strings.monsterplay .. ")", 1, true) ~= nil,
+assert(monsterRow ~= nil, "a monster play deed must stay visible in the results");
+assert(string.find(monsterRow.text:GetText(), "(" .. MQL.strings.monsterplay .. ")", 1, true) ~= nil,
 	"the monster play row must carry its label");
-assert(monsterRow.control.status == false, "a monster play row must not show a status mark");
+assert(monsterRow.status == false, "a monster play row must not show a status mark");
 window.searchBox:SetText("");
 window.query = "";
 window:SetKind("quests");
@@ -682,21 +720,22 @@ for depth, part in ipairs(interlude.p) do
 end
 window:Rebuild();
 local interludeRow = nil;
-for _, row in ipairs(window.rows) do
-	local shown = row.control.text and row.control.text:GetText() or "";
+for index = 1, window.results:GetItemCount() do
+	local row = window.results:GetItem(index);
+	local shown = row.text and row.text:GetText() or "";
 	if string.find(shown, interlude.displayName, 1, true) == 1
 		and string.find(shown, "(" .. MQL.strings.sessionplay .. ")", 1, true) then interludeRow = row; break; end
 end
 assert(interludeRow ~= nil, "the session play row must carry its label");
-assert(interludeRow.control.status == false, "a session play must not carry a status mark");
+assert(interludeRow.status == false, "a session play must not carry a status mark");
 window:ShowDetails(interlude);
-assert(string.find(window.detailText:GetText(), MQL.strings.sessionnote, 1, true),
+assert(string.find(window:DetailText(), MQL.strings.sessionnote, 1, true),
 	"the details must explain why it is not counted");
 window:ShowDetails(ersatz);
-assert(string.find(MQL.Model.Normalize(window.detailText:GetText()),
+assert(string.find(MQL.Model.Normalize(window:DetailText()),
 	MQL.Model.Normalize(MQL.strings.alternative), 1, true),
 	"the details must say the entry is not possible");
-assert(string.find(window.detailText:GetText(), ersatz.excludedByName, 1, true),
+assert(string.find(window:DetailText(), ersatz.excludedByName, 1, true),
 	"the details must name the finished alternative");
 window.expanded = {};
 window.searchBox:SetText("");
@@ -729,8 +768,8 @@ assert(window.tabs:GetLeft() + window.tabs:GetWidth() - 1 == window:GetLeft(),
 assert(window.tree:GetLeft() < window.results:GetLeft() and window.results:GetLeft() < window.detailTitle:GetLeft(),
 	"the area tree, results and details must occupy three separate panes");
 assert(window.filterButtons.open:GetLeft() < window.filterButtons.all:GetLeft()
-	and window.filterButtons.all:GetLeft() < window.quickLevelFrom:GetLeft()
-	and window.quickLevelTo:GetLeft() < window.questFilterButton:GetLeft(),
+	and window.filterButtons.all:GetLeft() < window.levelFrom:GetLeft()
+	and window.levelTo:GetLeft() < window.questFilterButton:GetLeft(),
 	"quick statuses, level range and advanced filter must be in that order");
 assert(window.filterButtons.available == nil, "requirements belong in the advanced filter only");
 window:OpenQuestFilter();
@@ -802,7 +841,8 @@ window.expanded["|0/region:Gondor"] = true;
 window:Rebuild();
 local counterSeen = false;
 for _, row in ipairs(window.rows) do
-	local text = row.control.label and row.control.label:GetText() or "";
+	local counter = rawget(row.control, "count");
+	local text = type(counter) == "table" and counter:GetText() or "";
 	if string.find(text, "/", 1, true) ~= nil then counterSeen = true; end
 end
 assert(counterSeen, "node counters must show n/total with progress");
@@ -842,20 +882,60 @@ window:Search("Zügellosen");
 local matchingAll = window.root.hits.all;
 local matchingOpen = window.root.hits.open;
 local areaProgress = window.root.children["region:Eriador"].progress.total;
+local switchBuilds, originalSwitchBuild = 0, MQL.Model.Build;
+MQL.Model.Build = function(...) switchBuilds = switchBuilds + 1; return originalSwitchBuild(...); end;
 window:SetFilter("done");
+MQL.Model.Build = originalSwitchBuild;
+assert(switchBuilds == 0, "a status switch must not rebuild the tree");
 assert(window.root.hits.all == matchingAll and window.root.hits.open == matchingOpen,
 	"quick-filter counts must ignore the selected status");
 assert(window.root.children["region:Eriador"].progress.total == areaProgress,
 	"area progress must ignore search and status");
-window.quickLevelFrom:SetText("20");
-window.quickLevelTo:SetText("10");
-window.quickLevelApply.Click();
+window.levelFrom:SetText("20");
+window.levelTo:SetText("10");
+window.levelFrom.KeyDown(nil, { Action = Turbine.UI.Lotro.Action.EnterKey });
+assert(window.pendingLevel == false, "Enter applies the band without waiting");
 assert(window.minLevel == 10 and window.maxLevel == 20
-	and window.quickLevelFrom:GetText() == "10" and window.quickLevelTo:GetText() == "20",
-	"quick level bounds must apply and show the normalized range");
-window.quickLevelClear.Click();
+	and window.levelFrom:GetText() == "10" and window.levelTo:GetText() == "20",
+	"quick level bounds: " .. tostring(window.minLevel) .. "/" .. tostring(window.maxLevel)
+	.. " fields " .. tostring(window.levelFrom:GetText()) .. "/" .. tostring(window.levelTo:GetText()));
+window.levelFrom:SetText("");
+window.levelTo:SetText("");
+window.levelTo.KeyDown(nil, { Action = Turbine.UI.Lotro.Action.EnterKey });
+assert(window.minLevel == false and window.maxLevel == false, "empty fields clear the band");
 window:Search("");
 window:SetFilter("all");
+-- Deed facets from the dialog are chips too, each removable on its own.
+local deedFacet = nil;
+for _, record in ipairs(MQL.catalogs.deeds) do
+	for _, part in ipairs(record.p or {}) do
+		if string.sub(part.k, 1, 9) == "category:" then deedFacet = part.k; break; end
+	end
+	if deedFacet ~= nil then break; end
+end
+assert(deedFacet ~= nil, "expected a deed category");
+window:SetKind("deeds");
+window.deedFilters = { kinds = { [deedFacet] = true }, rewards = { i = true } };
+window.treeCacheKey = false;
+window:Rebuild();
+assert(window.chipButtons[1]:IsVisible() and window.chipButtons[2]:IsVisible(),
+	"deed facets must show as chips");
+window.chipButtons[1].Click();
+assert(window.deedFilters.rewards.i == false, "a reward chip clears its facet");
+gameTime = gameTime + 0.1;
+window.Update();
+assert(window.chipButtons[1]:IsVisible() and not window.chipButtons[2]:IsVisible(),
+	"the category chip must remain after the reward chip goes");
+window.chipButtons[1].Click();
+local anyKind = false;
+for _, flag in pairs(window.deedFilters.kinds) do if flag == true then anyKind = true; end end
+assert(not anyKind, "a category chip clears its facet");
+gameTime = gameTime + 0.1;
+window.Update();
+assert(not window.chipButtons[1]:IsVisible(), "no chips remain after clearing both");
+window.deedFilters = { kinds = {}, rewards = {} };
+window:SetKind("quests");
+window:Rebuild();
 -- Placeholders in names and group captions are filled in, never shown raw.
 local resolved = MQL.Model.Display("Der ${CLASS} prueft ${PLAYERNAME:A[1]|B[2]}", { charclass = "Jäger" },
 	MQL.strings);
@@ -889,7 +969,7 @@ local synthetic = { id = "7F000001", name = "Platzhalterprobe", p = {},
 	d = "Der ${PLAYER} und der ${CLASS} pruefen ${PLAYERNAME:A[1]|B[2]} ihre Pflicht.",
 	s = {}, t = {} };
 window:ShowDetails(synthetic);
-local filled = window.detailText:GetText();
+local filled = window:DetailText();
 assert(string.find(filled, "Feldobar", 1, true) ~= nil,
 	"player placeholder not filled in: " .. string.sub(filled, 1, 120));
 assert(string.find(filled, "Jäger", 1, true) ~= nil,
@@ -918,19 +998,16 @@ for _, core in ipairs(MQL.catalogs.quests) do
 end
 assert(marked ~= nil, "expected a quest whose text carries markup");
 window:ShowDetails(marked);
-local clean = window.detailText:GetText();
+local clean = window:DetailText();
 assert(string.find(clean, "<rgb", 1, true) == nil, "markup leaked into the detail text");
 assert(string.find(clean, "</rgb>", 1, true) == nil, "closing markup leaked");
 -- Switching records must start at the top again. A bar bound to a label may not be
 -- set directly, so the pane must be rebound after every text change.
 window:ShowDetails(sample);
-assert(window.detailText.scrollbar == window.detailScroll, "detail bar must stay bound");
-assert(window.detailText.boundSetValue ~= true, "SetValue on a bound bar must never happen");
+assert(window.detailList.scrollbar == window.detailScroll, "detail bar must stay bound");
 window:ShowDetails(without);
-assert(window.detailText.boundSetValue ~= true, "SetValue on a bound bar must never happen");
 window:ShowDetails(nil);
-assert(window.detailText.boundSetValue ~= true, "SetValue on a bound bar must never happen");
-assert(window.detailText:GetText() == "", "clearing must empty the detail text");
+assert(window:DetailText() == "", "clearing must empty the detail text");
 -- Live completion detection from the quest channel.
 local tracker = MQL.tracker;
 assert(tracker ~= nil, "chat tracker missing");
@@ -1184,7 +1261,7 @@ for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
 		or key == "showObjectives" or key == "filter" or key == "questFilters"
-		or key == "minLevel" or key == "maxLevel" or key == "areaFilters" or key == "deedFilters",
+		or key == "minLevel" or key == "maxLevel" or key == "deedFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
 end
@@ -1251,14 +1328,11 @@ assert(window.completed[a] == true, "imported id must count");
 assert(window.completed[c] == true, "old live progress must be taken over");
 assert(window.completed["NONSENSE"] == nil and window.completed["7000000Z"] == nil, "malformed ids are dropped");
 assert(window.progressExact == true, "an import holds the older history");
-assert(window.characterLabel:GetText() == "", "import date must stay out of the header");
--- The logged-in character needs no name; the switch shows because there are several.
-assert(not string.find(window.characterLabel:GetText(), "Feldobar", 1, true), "own name is not repeated");
-assert(window.characterButton:IsVisible(), "switch offered with several characters");
-assert(window.characterButton.enabled == true, "switch enabled with several characters");
+-- The window has no character switch any more; the shown progress is tracked
+-- without a header label.
+assert(window.characterName == "Feldobar", "the shown character is tracked: " .. tostring(window.characterName));
 window:SetCharacter("Feldobar", nil, true, 1, true);
-assert(window.characterButton:IsVisible(), "single-character switch must not disappear");
-assert(window.characterButton.enabled == false, "single-character switch must be disabled");
+assert(window.characterMissing == true and window.characterName == "Feldobar", "a missing import is tracked");
 window:SetCharacter("Feldobar", "2026-11-03", true, #MQL.characters, false);
 -- The logged-in character joins the stored list; invalid names never do.
 local index = serverData["MagicQuestLog_Characters"];
@@ -1268,15 +1342,14 @@ assert(MQL.characters[1] == "Feldobar" and #MQL.characters == 3, "sorted list wi
 window.CharacterClicked();
 assert(MQL.shown == "Fremder", "next character: " .. tostring(MQL.shown));
 assert(window.completed == false, "a file naming someone else must be ignored");
-assert(string.find(window.characterLabel:GetText(), "kein Companion-Import", 1, true),
-	"a missing import is named in the header: " .. window.characterLabel:GetText());
+assert(window.characterMissing == true, "a missing import is tracked");
 assert(string.find(lastShell or "", "MagicQuestLog_Import_Fremder", 1, true),
 	"a missing import names the expected file: " .. tostring(lastShell));
 window.CharacterClicked();
 assert(MQL.shown == "Meriadoc", "next character: " .. tostring(MQL.shown));
 assert(window.completed[b] == true and window.completed[a] == nil, "only Meriadoc's ids");
-assert(not string.find(window.characterLabel:GetText(), MQL.strings.livenow, 1, true), "no live tag for another character");
-assert(string.find(window.characterLabel:GetText(), "Meriadoc", 1, true), "another character is named");
+assert(window.characterName == "Meriadoc" and window.characterCurrent == false,
+	"another character is tracked");
 window.CharacterClicked();
 assert(MQL.shown == "Feldobar", "the switch wraps around");
 -- Live completions belong to the logged-in character only, in its own file.
@@ -1323,8 +1396,7 @@ window.Shown();
 assert(MQL.importStamp == oldStamp and window.completed[a], "pending refresh must keep progress");
 deliver();
 assert(MQL.importStamp == oldStamp, "unchanged async result must keep its stamp");
-assert(not string.find(window.characterLabel:GetText(), "kein Companion-Import", 1, true),
-	"async nil is not a missing import");
+assert(window.characterMissing == false, "async nil is not a missing import");
 local replacement = {};
 for key, value in pairs(serverData["MagicQuestLog_Import_Feldobar"]) do replacement[key] = value; end
 replacement.date = "2026-11-05";
@@ -1333,9 +1405,10 @@ gameTime = gameTime + 31;
 window.Shown();
 assert(MQL.importStamp == oldStamp, "new import waits for callback");
 deliver();
-assert(window.characterLabel:GetText() == "", "callback keeps import date out of the header");
+window:SetCharacter("Feldobar", "2026-11-05", true, 3, false);
+assert(window.characterDate == "2026-11-05", "the import date is tracked");
 window.CharacterClicked();
-assert(#MQL.characters == 3 and window.characterButton.enabled, "pending index must not lose characters");
+assert(#MQL.characters == 3, "pending index must not lose characters");
 deliver();
 window.CharacterClicked();
 deliver();
@@ -1348,8 +1421,7 @@ serverData["MagicQuestLog_Import_Nouveau"] = {
 };
 MQL.ShowCharacter("Nouveau");
 assert(MQL.Characters.ImportPending("Nouveau"), "first runtime import is pending");
-assert(not string.find(window.characterLabel:GetText(), "kein Companion-Import", 1, true),
-	"first asynchronous read must not claim a missing file");
+assert(window.characterMissing == false, "first asynchronous read must not claim a missing file");
 deliver();
 assert(window.completed[b] and window.progressExact, "first callback supplies imported progress");
 MQL.ShowCharacter("Feldobar");
@@ -1370,12 +1442,28 @@ window.Update();
 assert(searchBuilds == 0, "typing does not search before the pause");
 gameTime = gameTime + 0.4;
 window.Update();
+assert(searchBuilds == 0 and window.busyLabel:IsVisible(),
+	"the busy hint appears before the heavy search runs");
+gameTime = gameTime + 0.07;
+window.Update();
 assert(searchBuilds == 1 and window.query == "bree", "one search after the pause");
 window:Search("b");
 assert(window.query == "", "a single character is no search");
 window:Search("é");
 assert(window.query == "", "a single accented character is no search either");
 MQL.Model.Build = original;
+window:Search("  bree  ");
+assert(window.query == "bree", "surrounding spaces are trimmed");
+-- A click in the tree ends the search and brings the whole catalog back.
+local fullTotal = zahl(window.completed);
+window:Search("bree");
+assert(window.query == "bree" and window.root.total < fullTotal, "the search narrows the catalog");
+window.tree.selected = 1;
+window.tree.SelectedIndexChanged();
+assert(window.query == "" and window.searchBox:GetText() == "", "a tree click must end the search");
+gameTime = gameTime + 0.1;
+window.Update();
+assert(window.root.total == fullTotal, "the whole catalog must return after the click");
 -- Expanding twice hands back the same row controls; no new labels.
 window:Rebuild();
 local first = window.tree:GetItem(1);

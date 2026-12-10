@@ -14,32 +14,45 @@ Its **Progress** page also brings your older progress into the plugin (see below
 
 ## What the plugin does
 
-- Tree on the left: **Epic story** by volume/book, everything else as
-  **region → zone → area → group**, plus separate branches for missions,
-  instances, crafting, festivals and entries without a geographic assignment.
-  Every node starts collapsed. Long names wrap and the row grows with them
-  instead of running into the row below.
-- **Search** by name or part of a name, ignoring case and accents. An area's
-  name finds the area with all its entries ("Breeland").
-- **Filter** row above the list: all, *requirements met*, *not started*, *in
-  progress* and *completed*, the states the companion site uses. "Requirements
-  met" means open quests whose level, earlier quests and one-of-several choice
-  the character satisfies. The dialog adds a level band (from/to), group size and
+- **Quests and deeds as docks.** The active tab is a frameless strip on the left
+  edge of the window; it moves with the window and stays on screen.
+- Three panes: **areas** with progress bars on the left, the area's entries or
+  the search hits in the middle, the selected entry on the right. Without a
+  selection and without a search the middle pane only explains what to do.
+  Epic story appears by volume/book inside the same tree as
+  **region → zone → area → group**, plus branches for missions, instances,
+  crafting, festivals and entries without a geographic assignment. Areas start
+  collapsed. Long names wrap and the row grows instead of running into the row
+  below.
+- **Search** over name, area path and quest giver, ignoring case and accents,
+  from two characters and after a short typing pause. The middle pane becomes a
+  flat hit list and every hit names its area; clicking an area in the tree ends
+  the search.
+- **Quick filters** with a hit count each: *not started*, *in progress*,
+  *completed* and *all*. The numbers follow search, level and dialog filters, not
+  the selected status. A level band (from/to) applies on Enter or after a typing
+  pause, and **Filters …** opens the dialog. *Requirements met* lives only there:
+  open quests whose level, earlier quests and one-of-several choice the character
+  satisfies. Group boxes are restrictive (none ticked means no narrowing), and
   the properties the client records (daily, repeatable, instance, scaling, task
-  board). Bounds are stored as whole numbers in text, so a German client's
-  decimal comma cannot break the settings file.
+  board) narrow the same way. Active filters appear as removable chips. Bounds
+  are stored as whole numbers in text, so a German client's decimal comma cannot
+  break the settings file.
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.
-- On the right, the **description**, the **quest giver** and the
-  **requirements**, each marked done or open. **No spoilers by default:** the
-  objectives and steps stay hidden until "Show objectives" is pressed (the choice
-  is kept), and MoorMap then points at the quest giver instead of the objective.
-  Known objective counts read "required: 10"; running counters ("44/75") come
-  from the LOTRO Companion import, matched by objective and condition number, and
-  say so. A button finds the first open requirement.
-- Clicking an area shows its level range and counts: total, finished, open, in
-  progress, available.
+- On the right, a scrollable list of blocks: **description**, **who and where**
+  (area, quest giver, a MoorMap button with the verified coordinate, or an honest
+  note when there is none), **objectives**, **rewards**, **requirements**,
+  **chain** and the catalogue address. **No spoilers by default:** the objectives
+  and steps stay hidden until "Show objectives" is pressed for that entry, and
+  MoorMap points at the quest giver instead of the objective. Known objective
+  counts read "required: 10"; running counters ("44/75") come from the LOTRO
+  Companion import, matched by objective and condition number, and say so.
+  Requirements are marked done or open.
+- Clicking an area shows its level range and its finished/total count. The footer
+  names all three numbers separately: area progress, catalogue finished/total and
+  the matches in the middle pane.
 - The counters show what a character can still do, not what merely exists: a
   **session play** is never written to the journal, and of two quests that rule
   each other out only one can be taken. Both are marked in the tree ("session
@@ -51,9 +64,10 @@ Its **Progress** page also brings your older progress into the plugin (see below
   details a green check. Without an import the totals are labelled as partial
   ("finished (known)"), because a live session cannot know older history — never
   an invented full count.
-- **Several characters:** a button at the top right switches between every
-  character of this server that has progress; the label says how old its import
-  is and whether its completions come in live (only the logged-in one does).
+- **Several characters:** the plugin reads one import per character of this
+  server, and the window shows the logged-in character's progress. The toolbar
+  carries no character switch; live completions only ever come in for the
+  logged-in character.
 - **Show in MoorMap** through a quickslot with an alias shortcut, whenever a
    position has been verified.
 - The detail pane names the catalogue address of the shown entry
@@ -409,7 +423,7 @@ What gets written, per account and server, below `PluginData/<account>/<server>/
 | File | Written by | Holds |
 |---|---|---|
 | `MagicQuestLog_Import_<name>.plugindata` | the map site | character, server, date, finished ids |
-| `MagicQuestLog_Characters.plugindata` | site and plugin | names for the character switch |
+| `MagicQuestLog_Characters.plugindata` | site and plugin | names of the characters with progress |
 | `MagicQuestLog_Live_<name>.plugindata` | the plugin | ids seen in the quest and advancement channels |
 
 The plugin never writes an import file, and an import naming another character is
@@ -469,8 +483,9 @@ over as an opaque blob.
 - **Progress** is only as complete as its sources. A Companion import is a
   snapshot from one point in time; live tracking only knows what happened since
   the plugin was loaded with that character. Neither replaces the other.
-- **The character switch** shows characters of the account and server you are
-  playing on — the client gives a plugin no other folders.
+- **Progress is read per character** of the account and server you are playing
+  on — the client gives a plugin no other folders — and the window shows the
+  logged-in character.
 - **The same name can appear more than once** — hundreds of quests sit twice in
   the same group (for example "Das letzte Wort" or "Einleitung überspringen").
   These are not duplicates from our build: every entry has its own id. They are
