@@ -278,10 +278,13 @@ Weitere Inhalte
 Landscapes come first because that is what a player looks for; "Weitere Inhalte"
 is last. Inside a region the areas are alphabetical, and a third level carries
 the groups and sub-areas (e.g. "Nachbar" or "Auftrag") with their own counters.
-Inside the epic story the second level is the volume and the list below it reads
-"Buch 9: …", ordered by book or chapter — roman and arabic numerals alike, Prolog
-first, Zwischenspiel after the books, Epilog last. Chapters sort numerically
-("Kapitel 2.2" before "Kapitel 10").
+Inside the epic story the volumes, the separate starting epic "Vor dem Schatten"
+and the flat story arcs form the second level, the book the third. The order is
+the one LOTRO Log Book lists (`tools/build_epik.py`, `web/epik-kapitel.js`):
+Prolog before chapter 1, books and chapters numerically ("Kapitel 2.2" before
+"Kapitel 10"), Zwischenspiel after the books, Epilog last. Inside a book the
+chapters come first; chronicle, expedition and instance rows stay behind them,
+never between the chapters, as on the website.
 
 The examples assume `PLUGIN_DIR` is the game's `Plugins` folder.
 

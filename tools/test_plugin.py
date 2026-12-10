@@ -2218,6 +2218,58 @@ window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
 print('PASS: groups are third-level tree nodes (Nachbar 17, Umherziehende Bedrohungen 5, Auftrag 46), list without a duplicate header, search finds them');
+
+-- 10. The epic story's book follows the website's reading order in the middle
+-- list too: chapters first, side content (chronicle, expedition, instance)
+-- behind them, and a prologue before chapter 1.
+window:ClearFilters();
+window.expanded = {};
+window.searchExpanded = {};
+window.areaPath = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+local epicRoot = window.root.children["theme:epic"];
+assert(epicRoot ~= nil and #epicRoot.order == 10, "the epic story keeps its ten groups");
+local bandTwo = epicRoot.children["volume:II"];
+assert(bandTwo ~= nil and bandTwo.name == "Band II", "the second volume is its own level");
+local moria = bandTwo.children["category:72"];
+assert(moria ~= nil and moria.name == "Buch 1: Die Mauern von Moria",
+	"the book is the third tree level: " .. tostring(moria and moria.name));
+window.expanded["|0/theme:epic"] = true;
+window.expanded["|0/theme:epic1/volume:II"] = true;
+window:Rebuild();
+local bookIndex = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	if row.label ~= nil and row.label:GetText() == "Buch 1: Die Mauern von Moria" then bookIndex = index; end
+end
+assert(bookIndex ~= nil, "the epic book must appear in the tree");
+gameTime = gameTime + 0.2;
+window.tree.selected = bookIndex;
+window.tree.SelectedIndexChanged();
+assert(window.shownResults == 39, "the book lists its 39 entries: " .. tostring(window.shownResults));
+local ordered = {};
+for index = 1, window.results:GetItemCount() do
+	local item = window.results:GetItem(index);
+	local textLabel = rawget(item, "text");
+	if textLabel ~= nil then ordered[#ordered + 1] = textLabel:GetText(); end
+end
+assert(#ordered == 39, "every entry gets its row: " .. tostring(#ordered));
+assert(ordered[1] == "Buch 1 - Kapitel 1: Fremde in Hulsten", ordered[1]);
+assert(ordered[28] == "Kapitel 13: Endlich in Khazad-dûm!", ordered[28]);
+assert(ordered[29] == "Chronik: Der Untergang Morias",
+	"side content starts behind the chapters: " .. ordered[29]);
+assert(ordered[#ordered] == "Instanz: Vor den Türen von Durin", ordered[#ordered]);
+for index = 29, #ordered do
+	assert(string.find(ordered[index], "Kapitel", 1, true) == nil,
+		"no chapter after the side content: " .. ordered[index]);
+end
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+print('PASS: the epic book lists its chapters in reading order and the chronicle, expedition and instance rows behind them');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

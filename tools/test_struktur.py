@@ -5,7 +5,9 @@ Checks what the split catalog and the new tree order must guarantee:
 - the core carries no description or steps, every entry names its detail block,
 - a detail block is imported exactly once, a missing block is reported,
 - the first level is the game's region order with "Weitere Inhalte" last,
-- books sort numerically (roman and arabic), Prolog first, Epilog last.
+- books sort numerically (roman and arabic), Prolog first, Epilog last,
+- the epic story is ordered like the website: volumes, the separate starting
+  epic, the story arcs; inside a book chapters first, side content behind them.
 """
 from pathlib import Path
 import sys
@@ -149,6 +151,33 @@ end
 local thematic = MagicQuestLog.Model.Build(quests, "", MagicQuestLog.Strings.de, nil, {});
 themeOrder = {};
 for _, node in ipairs(thematic.order) do themeOrder[#themeOrder + 1] = node.name; end
+-- The epic story follows the website (lotro-log-book, tools/build_epik.py and
+-- web/epik-kapitel.js): the volumes, then the separate starting epic, then the
+-- flat story arcs; inside a volume the prologue, the books numerically, an
+-- interlude after them; inside a book the chapters first, side content behind
+-- them and a prologue before chapter 1.
+local epic = nil;
+for _, node in ipairs(thematic.order) do
+	if node.key == "theme:epic" then epic = node; end
+end
+assert(epic ~= nil, "the epic story must be a root node");
+epicGroups, epicBooks = {}, {};
+for _, group in ipairs(epic.order) do
+	epicGroups[#epicGroups + 1] = group.name;
+	local names = {};
+	for _, book in ipairs(group.order) do names[#names + 1] = book.name; end
+	epicBooks[#epicBooks + 1] = table.concat(names, " | ");
+end
+local function rowNames(node)
+	local names = {};
+	for _, record in ipairs(node.items) do names[#names + 1] = record.displayName; end
+	return table.concat(names, " | ");
+end
+epicRows = {
+	moria = rowNames(epic.children["volume:II"].children["category:72"]),
+	vorwort = rowNames(epic.children["volume:II"].children["category:73"]),
+	arc = rowNames(epic.children["category:270"]),
+};
 ''')
     print('PASS: %s core entries carry no description or steps, all name their detail block '
            '(%s with steps)' % (lua.eval('checked'), lua.eval('withDetail')))
@@ -159,6 +188,36 @@ for _, node in ipairs(thematic.order) do themeOrder[#themeOrder + 1] = node.name
                       'Feste und Ereignisse', 'Missionen', 'Instanzen und Schlachten',
                       'Handwerk', 'Weitere Aufgaben'], themes
     print('PASS: one task tree combines landscapes and thematic roots')
+
+    groups = [str(value) for value in lua.eval('epicGroups').values()]
+    books = [str(value).split(' | ') for value in lua.eval('epicBooks').values()]
+    rows = {key: [name for name in str(value).split(' | ')]
+            for key, value in lua.eval('epicRows').items()}
+    assert groups == ['Band I', 'Band II', 'Band III', 'Band IV', 'Band V',
+                      'Vor dem Schatten', 'Das Schwarze Buch von Mordor',
+                      'Das Vermächtnis von Durins Volk & Die Prüfung der Zwerge',
+                      'Das Lied von Wellen und Wind', '... und die Verse des Sieges'], groups
+    assert books[0][0] == 'Prolog' and books[0][-1].startswith('Buch 15'), books[0]
+    assert books[2][0] == 'Prolog: Botschaften aus Lórien', books[2]
+    assert books[2][11] == 'Buch 11: Die Goldene Halle', books[2]
+    assert books[2][-1] == 'Zwischenspiel: Die Graue Schar', books[2]
+    assert books[5] == ['Prolog', 'Buch 1', 'Buch 2', 'Buch 3', 'Nachwort'], books[5]
+    moria = rows['moria']
+    assert len(moria) == 39, len(moria)
+    assert moria[0] == 'Buch 1 - Kapitel 1: Fremde in Hulsten', moria[0]
+    assert moria[27] == 'Kapitel 13: Endlich in Khazad-dûm!', moria[27]
+    assert moria[28] == 'Chronik: Der Untergang Morias', moria[28]
+    assert moria[-1] == 'Instanz: Vor den Türen von Durin', moria[-1]
+    assert not any(name.startswith('Kapitel') for name in moria[28:]), moria[28:]
+    assert rows['vorwort'][0].startswith('Vorwort - Buch 2'), rows['vorwort'][0]
+    assert rows['arc'][0].startswith('Kapitel 1.1'), rows['arc'][0]
+    chapter = [i for i, name in enumerate(rows['arc']) if name.startswith('Kapitel')]
+    side = [i for i, name in enumerate(rows['arc'])
+            if name.startswith(('Instanz:', 'Chronik:', 'Expedition:'))]
+    assert chapter and side and max(chapter) < min(side), 'side content stays behind the chapters'
+    print('PASS: the epic story is grouped and ordered like the website: volumes, the '
+          'starting epic and the story arcs; Prolog first, books numeric, interlude and '
+          'epilogue at the end; chapters before chronicle, expedition and instance')
     return 0
 
 
