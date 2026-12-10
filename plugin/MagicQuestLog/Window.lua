@@ -258,6 +258,21 @@ function Window:Constructor(strings, catalogs)
 
 	self.countLabel = makeLabel(self, self.body, self.trim);
 
+	-- Active filters as removable chips, in one row under the header. The bar keeps
+	-- its space even when empty, so the body never jumps.
+	self.chipBar = Turbine.UI.Control();
+	self.chipBar:SetParent(self);
+	self.chipBar:SetMouseVisible(false);
+	self.chipButtons = {};
+	for index = 1, 8 do
+		local chip = FlatButton("");
+		chip:SetParent(self);
+		chip:SetSize(120, 18);
+		chip:SetFont(self.small);
+		chip:SetVisible(false);
+		self.chipButtons[index] = chip;
+	end
+
 	-- Character switch: any character of this server that has progress. A click
 	-- moves to the next one; the label says whose numbers are shown and how old the
 	-- import is.
@@ -610,7 +625,9 @@ function Window:Layout()
 	self.characterLabel:SetPosition(characterLeft, ROW + 27);
 	self.characterLabel:SetSize(math.max(60, width - MARGIN - 150 - 8 - characterLeft), 20);
 
-	local bodyTop = HEADER + 22;
+	self.chipBar:SetPosition(MARGIN, HEADER + 14);
+	self.chipBar:SetSize(width - MARGIN * 2, 20);
+	local bodyTop = HEADER + 42;
 	local bodyHeight = math.max(120, height - bodyTop - MARGIN - FOOTER);
 	local treeWidth = math.max(260, math.floor((width - MARGIN * 3) * 0.44));
 	self.tree:SetPosition(MARGIN, bodyTop);
@@ -853,6 +870,7 @@ function Window:Rebuild(force)
 		self.rowCache = {};
 	end
 	local fillStarted = perf.Now();
+	self:RenderChips();
 	self.tree:SetSelectedIndex(0);
 	self.tree:ClearItems();
 	self.rows = {};
@@ -874,6 +892,65 @@ end
 --- Headline count. With progress it reports finished of total, and says so. A set
 --- that only holds live completions cannot know older history, so it is labelled
 --- as partial instead of claiming a full count.
+--- What narrows the list right now, as removable chips. The filter row shows the
+--- state buttons; this row says which of them and which dialog settings are on.
+function Window:RenderChips()
+	local chips = {};
+	if self.filter ~= "all" then
+		local caption = self.strings["filter" .. tostring(self.filter)] or tostring(self.filter);
+		chips[#chips + 1] = { label = caption, clear = function() self:SetFilter("all"); end };
+	end
+	if self.minLevel or self.maxLevel then
+		local low = self.minLevel and tostring(self.minLevel) or "…";
+		local high = self.maxLevel and tostring(self.maxLevel) or "…";
+		chips[#chips + 1] = { label = (self.strings.filterlevel or "Stufe") .. " " .. low .. "–" .. high,
+			clear = function()
+				self.minLevel, self.maxLevel = false, false;
+				local settingsNow = MagicQuestLog.Settings.Get();
+				settingsNow.minLevel, settingsNow.maxLevel = nil, nil;
+				MagicQuestLog.Settings.Save();
+				self.treeCacheKey = nil;
+				self:Rebuild();
+			end };
+	end
+	local merits = {
+		{ key = "mDaily", label = self.strings.daily },
+		{ key = "mRepeatable", label = self.strings.repeatable },
+		{ key = "mInstance", label = self.strings.instance },
+		{ key = "mScaling", label = self.strings.scaled },
+		{ key = "mTaskboard", label = self.strings.filtertask },
+	};
+	for _, merit in ipairs(merits) do
+		if self.questFilters[merit.key] == true then
+			local key = merit.key;
+			chips[#chips + 1] = { label = tostring(merit.label), clear = function()
+				self.questFilters[key] = false;
+				local settingsNow = MagicQuestLog.Settings.Get();
+				settingsNow.questFilters[key] = false;
+				MagicQuestLog.Settings.Save();
+				self.treeCacheKey = nil;
+				self:Rebuild();
+			end };
+		end
+	end
+	local left = MARGIN;
+	for index, chip in ipairs(chips) do
+		local button = self.chipButtons[index];
+		if button == nil then break; end;
+		button:SetText("× " .. chip.label);
+		local width = 26 + #tostring(chip.label) * 6;
+		button:SetSize(math.min(240, width), 18);
+		button:SetPosition(left, HEADER + 15);
+		button:SetVisible(true);
+		button.Click = chip.clear;
+		left = left + math.min(240, width) + 4;
+	end
+	for index = #chips + 1, #self.chipButtons do
+		self.chipButtons[index]:SetVisible(false);
+		self.chipButtons[index].Click = nil;
+	end
+end
+
 function Window:CountText()
 	local finished = self.completed and self.root.done or nil;
 	if finished == nil then

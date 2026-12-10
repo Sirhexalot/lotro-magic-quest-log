@@ -382,6 +382,26 @@ MQL.itemIndex = nil;
 MQL.itemIndex = MagicQuestLog.Data.itemIndex;
 assert(MQL.itemIndex ~= nil and next(MQL.itemIndex) ~= nil, "item index missing or empty");
 assert(MQL.landmarks ~= nil and next(MQL.landmarks) ~= nil, "landmarks missing or empty");
+-- Real data: a quest with an item reward must produce icon slots from the
+-- generated index. This is the path the game takes.
+local realRecord, realId = nil, nil;
+for _, quest in ipairs(MQL.catalogs.quests) do
+	for _, entry in ipairs(quest.rw or {}) do
+		local kind = entry[1];
+		local id = entry[#entry];
+		if (kind == "i" or kind == "c") and type(id) == "string" and MQL.itemIndex[id] ~= nil then
+			realRecord, realId = quest, id;
+			break;
+		end
+	end
+	if realRecord ~= nil then break; end
+end
+assert(realRecord ~= nil, "a quest whose item reward is in the index");
+window:ShowDetails(realRecord);
+assert(window.rewardStrip:IsVisible(), "real item reward must show the icon strip");
+assert(window.rewardSlots[1] ~= nil and window.rewardSlots[1].meta ~= nil,
+	"the first slot must carry item metadata");
+assert(window.rewardSlots[1].meta.ic ~= nil, "the slot must have an icon resource");
 if sample.gt ~= nil then
 	assert(string.find(window.command, string.format("%d:", sample.gt.map), 1, true), "MoorMap must point at the giver by default");
 end
@@ -790,6 +810,18 @@ assert(barRow.control.barFill:GetWidth() == 0, "an empty branch must not fill it
 window:SetProgress(nil);
 assert(not string.find(window.countLabel:GetText(), "1 / " .. tostring(zahl(window.completed)), 1, true),
 	"without progress the finished count must disappear again");
+-- Active filters are chips: visible, removable, and gone after the rebuild.
+window:SetFilter("running");
+window.minLevel, window.maxLevel = 20, 30;
+window.treeCacheKey = nil;
+window:Rebuild();
+assert(window.chipButtons[1]:IsVisible() and window.chipButtons[2]:IsVisible(),
+	"status and level must show as chips");
+window.chipButtons[1].Click();
+assert(window.filter == "all", "the status chip clears the status");
+window.chipButtons[1].Click();
+assert(window.minLevel == false and window.maxLevel == false, "the level chip clears the band");
+window:SetFilter("all");
 -- Placeholders in names and group captions are filled in, never shown raw.
 local resolved = MQL.Model.Display("Der ${CLASS} prueft ${PLAYERNAME:A[1]|B[2]}", { charclass = "Jäger" },
 	MQL.strings);
