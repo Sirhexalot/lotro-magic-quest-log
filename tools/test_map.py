@@ -105,6 +105,17 @@ for key, entry in pairs(index) do
 end
 assert(count == 232, "all 232 maps in the index: " .. count);
 assert(usable == 226, "226 maps place points: " .. usable);
+-- The rooms, caves and dungeons sit in the same generated file, name and frame.
+local rooms = MagicQuestLog.Data.mapInteriors;
+local roomCount = 0;
+for id, room in pairs(rooms) do
+	roomCount = roomCount + 1;
+	assert(type(room.nm) == "table" and #room.nm == 3, "three room names: " .. tostring(id));
+	assert(room.e > room.w and room.n > room.s, "a room frame has a positive size: " .. tostring(id));
+	assert(room.e - room.w <= 25 and room.n - room.s <= 25, "a room stays room-sized: " .. tostring(id));
+end
+assert(roomCount == 1324, "all 1324 rooms in the index: " .. tostring(roomCount));
+assert(M.InteriorAt(0, 0) == nil, "open sea is no room");
 assert(index[268437557].f == 1, "Eriador gets its fitted overview frame");
 assert(index[268437554].f == 0, "Middle-earth has no frame that places points");
 assert(M.Entry(268437554) == nil, "Middle-earth must not place a marker");
@@ -215,19 +226,21 @@ assert(toggles[#toggles] == false, "switch turns objectives off");
 assert(M.Stats().markers == 1, "rings disappear with the switch: " .. tostring(M.Stats().markers));
 M.Close();
 
--- ---- A deed has no giver; its objectives still place the map -------------
+-- ---- A deed has no giver; objectives alone carry the map -----------------
 local deed = { id = "d1", name = "Deed", t = {
 	{ gm = SHIRE, map = 26, lat = -34.2, lon = -75.1, step = "1" },
 	{ gm = SHIRE, map = 26, lat = -34.3, lon = -75.2, step = "2" } } };
 assert(M.Available(deed), "objectives alone make the map available");
-assert(M.Show(deed, nil, nil, { showObjectives = false }), "deed map opens");
+-- Nothing to draw without the objectives: no window rather than an empty map.
+assert(not M.Show(deed, nil, nil, { showObjectives = false }), "no giver and hidden objectives open nothing");
+assert(not M.IsOpen() and M.Reason() == "nomarker", "the reason is that nothing could be shown");
+assert(M.Show(deed, nil, nil, { showObjectives = true }), "the shown objectives open the map");
 assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Das Auenland", "the objective map becomes the background");
-stats = M.Stats();
-assert(stats.markers == 0 and not stats.giver, "no giver, no marker while objectives are hidden");
-assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Kein Questgeber", 1, true) ~= nil,
-	"the footer says that no giver is recorded");
-MagicQuestLog.MapWindow.toggle.Click(MagicQuestLog.MapWindow.toggle, nil);
 assert(M.Stats().markers == 2, "both objective rings appear");
+-- Hiding them leaves nothing: the window closes instead of showing an empty map.
+MagicQuestLog.MapWindow.toggle.Click(MagicQuestLog.MapWindow.toggle, nil);
+assert(not M.IsOpen(), "a map with no giver closes when the objectives hide");
+assert(M.Reason() == "nomarker", "the closed map says why");
 M.Close();
 
 -- ---- Objectives on another map are named, never drawn on this one --------
@@ -238,6 +251,50 @@ assert(M.Show(mixed, nil, nil, { showObjectives = true }));
 assert(M.Stats().markers == 1 and M.Stats().other == 1, "the other-map objective is not drawn here");
 assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "1 Ziele auf anderen Karten", 1, true) ~= nil,
 	"the footer names the other map");
+M.Close();
+
+-- ---- A room's door: landscape map, entrance marker, honest note ---------
+local inn = nil;
+for id, room in pairs(rooms) do
+	if room.nm[2] == "The Bird and Baby Inn" then inn = room; end
+end
+assert(inn ~= nil, "the inn is part of the generated rooms");
+local inside = { lat = (inn.s + inn.n) / 2, lon = (inn.w + inn.e) / 2 };
+assert(M.InteriorAt(inside.lat, inside.lon) ~= nil, "a point inside the inn box resolves to its room");
+-- The box is wider than the room: a landscape point at its edge is no entrance.
+local edge = { lat = inside.lat, lon = inn.w + 0.08 * (inn.e - inn.w) };
+assert(M.InteriorAt(edge.lat, edge.lon) ~= nil, "the edge point is still in the box");
+assert(M.RoomAt(edge.lat, edge.lon, M.Entry(SHIRE)) == nil,
+	"but a point beside the room is no entrance");
+assert(M.RoomAt(inside.lat, inside.lon, M.Entry(SHIRE)) ~= nil, "the room's centre is the entrance");
+-- Without a landscape frame there is nothing to show: no map, no button.
+local frameless = { t = { { gm = 268437554, lat = inside.lat, lon = inside.lon, step = "1" } } };
+assert(not M.Available(frameless), "a room on a frame-less map is no position");
+assert(not M.Show(frameless, nil, nil, { showObjectives = true }), "and opens no window");
+local innRecord = { id = "q-room", name = "Im Gasthaus", t = {
+	{ gm = SHIRE, lat = inside.lat, lon = inside.lon, step = "1" } } };
+assert(M.Available(innRecord), "an interior objective is still a placeable point");
+assert(M.IsEntrance(innRecord.t[1]), "the point is marked as an entrance");
+assert(M.Show(innRecord, nil, nil, { showObjectives = true,
+	onStep = function(n) steps[#steps + 1] = n end }), "the entrance map opens");
+stats = M.Stats();
+assert(stats.entrances == 1 and stats.markers == 1 and stats.objectives == 1,
+	"one entrance marker, counted apart: " .. tostring(stats.entrances));
+local door = MagicQuestLog.MapWindow.markerList[1];
+assert(door.kind == "entrance" and door.entrance == true, "the marker is an entrance");
+assert(door.label == nil, "an entrance carries no step number: " .. tostring(door.label));
+assert(door.square ~= nil and door.square:GetWidth() == 8, "the entrance mark is its own square");
+-- The marker carries the room's own spot on the landscape, not a door in
+-- another coordinate space.
+local frame = M.Entry(SHIRE);
+local insideX, insideY = M.Project(frame, inside.lat, inside.lon);
+local drawScale = MagicQuestLog.MapWindow.canvas:GetWidth() / frame.w;
+assert(door.x == math.floor(insideX * drawScale + 0.5)
+	and door.y == math.floor(insideY * drawScale + 0.5),
+	"the entrance marker sits on the room: " .. tostring(door.x) .. "/" .. tostring(door.y));
+assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Das Auenland", "the landscape map stays the background");
+door.control.MouseClick(door.control, nil);
+assert(steps[#steps] == 1, "the entrance marker jumps to its step");
 M.Close();
 
 -- ---- Marker colour follows the record state ------------------------------
@@ -371,6 +428,7 @@ def run():
     print('PASS: points at the same spot stack; the stack unfolds and each row jumps to its step')
     print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
     print('PASS: empty records, unknown maps and a missing index open no window at all')
+    print('PASS: a room point opens the landscape map with an entrance square, no step number, and the honest note')
     print('PASS: at most 250 marker groups are drawn, the rest is named in the footer')
     print('PASS: the marker texture is a 32-bit Targa with alpha, transparent outside its 24 px ring')
     return 0

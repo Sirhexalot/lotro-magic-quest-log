@@ -93,6 +93,41 @@ def entries(map_file=None):
     return rows
 
 
+INTERIOR_LIMIT = 25.0
+
+
+def interiors(map_file=None):
+    """The rooms and caves: name and frame, no texture.
+
+    A point on one of these boxes is no landscape place: the room's own
+    coordinate is all the game gives, so the marker stands for the entrance and
+    the window says that the target lies inside. Interiors larger than a room or
+    cave are left out (``game_maps.interior_at`` uses the same limit), so an
+    oversized frame cannot swallow a landscape point. The client's dungeon-door
+    links are not read: they name entrances in another coordinate space and do
+    not sit near the room's own frame.
+    """
+    path = pathlib.Path(map_file or game_maps.DEFAULT_MAPS)
+    raw = json.loads(path.read_text(encoding='utf-8'))['interiors']
+    rows = []
+    for item in sorted(raw, key=lambda entry: entry['id']):
+        west, south, east, north = item['west'], item['south'], item['east'], item['north']
+        if east <= west or north <= south:
+            continue
+        if east - west > INTERIOR_LIMIT or north - south > INTERIOR_LIMIT:
+            continue
+        names = item.get('name') or {}
+        translated = [display_name(names.get('de')), display_name(names.get('en')),
+                      display_name(names.get('fr'))]
+        existing = next((name for name in translated if name), '')
+        rows.append({
+            'key': item['id'],
+            'names': [name or existing for name in translated],
+            'west': west, 'south': south, 'east': east, 'north': north,
+        })
+    return rows
+
+
 def source_hash(map_file=None) -> str:
     path = pathlib.Path(map_file or game_maps.DEFAULT_MAPS)
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -100,6 +135,7 @@ def source_hash(map_file=None) -> str:
 
 def build(map_file=None) -> str:
     rows = entries(map_file)
+    rooms = interiors(map_file)
     usable = sum(1 for row in rows if row['frame'])
     lines = [
         '-- Map index for the map window: texture and frame of every game map.',
@@ -109,6 +145,8 @@ def build(map_file=None) -> str:
         '-- X = lon * hf + ho, Y = lat * vf + vo; X rightwards, Y downwards, image pixels.',
         '-- The Eriador overview frame is fitted from its child links by tools/game_maps.py;',
         '-- the other overviews carry only image and name (f=0), like Middle-earth itself.',
+        '-- %d interiors (inns, caves, dungeons, rooms) follow as name and frame only:' % len(rooms),
+        '-- a point inside one is no landscape place, so the map marks its entrance.',
         'MagicQuestLog = MagicQuestLog or {};',
         'MagicQuestLog.Data = MagicQuestLog.Data or {};',
         'MagicQuestLog.Data.mapIndex = {',
@@ -133,6 +171,17 @@ def build(map_file=None) -> str:
             ])
         lines.append('\t[%d]={%s};' % (row['key'], ','.join(fields)))
     lines.append('};')
+    lines.append('MagicQuestLog.Data.mapInteriors = {')
+    for row in rooms:
+        fields = [
+            'nm={%s}' % ','.join(lua_string(name) for name in row['names']),
+            'w=%s' % number(row['west']),
+            's=%s' % number(row['south']),
+            'e=%s' % number(row['east']),
+            'n=%s' % number(row['north']),
+        ]
+        lines.append('\t[%d]={%s};' % (row['key'], ','.join(fields)))
+    lines.append('};')
     lines.append('')
     return '\n'.join(lines)
 
@@ -148,8 +197,11 @@ def main(argv=None):
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding='utf-8')
     usable = text.count(',f=1,')
-    rows = len([line for line in text.splitlines() if line.startswith('\t[')])
-    print('%s: %d maps, %d with a frame, %d bytes' % (args.out, rows, usable, len(text.encode('utf-8'))))
+    until = text.index('\nMagicQuestLog.Data.mapInteriors = {')
+    rows = len([line for line in text[:until].splitlines() if line.startswith('\t[')])
+    rooms = len([line for line in text[until:].splitlines() if line.startswith('\t[')])
+    print('%s: %d maps, %d with a frame, %d interiors, %d bytes'
+          % (args.out, rows, usable, rooms, len(text.encode('utf-8'))))
     return 0
 
 

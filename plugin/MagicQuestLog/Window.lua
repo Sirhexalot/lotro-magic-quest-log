@@ -2382,7 +2382,13 @@ function Window:ShowDetails(record, keepObjectives)
 			self.mapButton:SetText(self.strings.mapshow);
 			self.mapButton:SetVisible(true);
 			self.mapButton:SetSize(math.min(106, math.max(80, total - 40)), 24);
-			self.mapInfo:SetText(which .. ": " .. Model.Coordinate(target));
+			-- Inside a room the game gives no landscape target position, only the
+			-- entrance: the row says so and never prints a coordinate as the goal.
+			if MagicQuestLog.Map.IsEntrance(target) then
+				self.mapInfo:SetText(self.strings.entrancehint);
+			else
+				self.mapInfo:SetText(which .. ": " .. Model.Coordinate(target));
+			end
 			self.mapInfo:SetSize(math.max(40, total - 136), 20);
 			self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 			self.mapInfo:SetPosition(136, 4);

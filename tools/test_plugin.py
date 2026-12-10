@@ -565,6 +565,30 @@ assert(window.showObjectives == false, "a new entry starts with its objectives h
 assert(string.find(window:DetailText(), MQL.strings.nogiver, 1, true) ~= nil,
 	"without a position the pane keeps the honest hint");
 assert(not MQL.Map.IsOpen(), "no map window without a position");
+-- An entry given inside a room (inn, cave, instance) shows the landscape map at
+-- the entrance: the button exists, the row says so, and no coordinate pretends
+-- to be the goal inside.
+local indoors = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	if MQL.Map.IsEntrance(record.gt) then indoors = record; break; end
+end
+assert(indoors ~= nil, "an entry whose giver stands inside a room");
+window.showObjectives = false;
+window:ShowDetails(indoors, true);
+assert(window.mapButton:IsVisible(), "an entrance is a position: the button shows");
+assert(window.mapInfo:GetText() == MQL.strings.entrancehint,
+	"the row names the entrance: " .. tostring(window.mapInfo:GetText()));
+assert(string.find(window.mapInfo:GetText(), ", ", 1, true) == nil, "no coordinate as the goal inside");
+window.mapButton.Click();
+local insideStats = MQL.Map.Stats();
+assert(insideStats.entrances >= 1, "the map marks the entrance: " .. tostring(insideStats.entrances));
+assert(string.find(MQL.MapWindow.note:GetText(), MQL.strings.entrancehint, 1, true) ~= nil,
+	"the map footer says that the target lies inside");
+MQL.Map.Close();
+-- A window with nothing to draw never opens.
+assert(not MQL.Map.Show(without, window.strings, window.context, { showObjectives = false }),
+	"no giver and hidden objectives open no map");
+assert(not MQL.Map.IsOpen(), "nothing was left open");
 -- Deeds use the same machinery.
 window:SetKind("deeds");
 local deedsCounted = 0;

@@ -85,6 +85,13 @@ Its **Progress** page also brings your older progress into the plugin (see below
   click on a ring closes the map and marks that step in the detail blocks. The
   button appears only for a verified position — without one the pane keeps its
   honest note and opens nothing. No quickslot, no second plugin, no zoom or pan.
+- **Inside a room.** A point that lies in an inn, cave, instance or cellar is no
+  landscape place: the game gives the room's own coordinate, not one on the
+  landscape. Such a point becomes an **entrance** marker — the landscape map
+  with a square instead of a step number, and the row and footer say "Entrance —
+  the target lies inside". No coordinate is passed off as the goal inside. The
+  room frames come from the same generated index; a record with no placeable
+  point at all keeps its honest note and gets no button.
 - The detail pane names the catalogue address of the shown entry
   (`llb.sirhexalot.de/de/aufgabe/7000000C`) as selectable text, built from the
   client language, the kind and the id. The client opens no browser, so the line
@@ -363,7 +370,9 @@ reasons and acceptance checks are in
 The catalogue carries what the window needs from the map data: each entry's game
 map id and its coordinates. The map window turns a position into a pixel through
 the frame of that game map, which `tools/build_map_index.py` derives from the
-client's own map definitions (`lotro-data/map-definitions.json`). The plugin
+client's own map definitions (`lotro-data/map-definitions.json`). The same file
+names the 1324 rooms, caves and instances with their frames, so a point on one
+of them is known to be an entrance rather than a landscape place. The plugin
 draws the map texture the client already ships, so no second plugin is needed.
 
 ```sh

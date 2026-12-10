@@ -31,6 +31,7 @@ local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
 -- the transparent corners would paint the dark square the game showed.
 local MARKER = 24;
 local GIVER_DOT = 6;
+local ENTRANCE_SQUARE = 8;
 local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
 local DOT_COLOUR = {
 	open = Theme.Gold,
@@ -45,16 +46,19 @@ local TEXTS = {
 	de = { giver = "Questgeber", objectives = "Ziele anzeigen", target = "Ziel (Schrittnummer)",
 		giverLine = "%d Questgeber", targetLine = "%d Ziele",
 		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
+		entrance = "Eingang — das Ziel liegt innen", entranceword = "Eingang",
 		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
 		unnamed = "Unbenannte Karte" },
 	en = { giver = "Quest giver", objectives = "Show objectives", target = "Objective (step number)",
 		giverLine = "%d quest giver", targetLine = "%d objectives",
 		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
+		entrance = "Entrance — the target lies inside", entranceword = "Entrance",
 		nogiver = "No quest giver recorded", noposition = "No position recorded",
 		unnamed = "Unnamed map" },
 	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs", target = "Objectif (numéro d'étape)",
 		giverLine = "%d donneur de quête", targetLine = "%d objectifs",
 		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
+		entrance = "Entrée — l'objectif se trouve à l'intérieur", entranceword = "Entrée",
 		nogiver = "Aucun donneur de quête enregistré", noposition = "Aucune position enregistrée",
 		unnamed = "Carte sans nom" },
 };
@@ -135,6 +139,98 @@ function Map.Name(entry, language)
 	return names[index] or names[2] or names[1] or "";
 end
 
+--- The game's rooms, caves and dungeons (inns, instances, cellars): name and
+--- frame only, no texture. Built once into a grid by whole degrees, so a lookup
+--- reads a handful of boxes instead of all 1324.
+function Map.Interiors()
+	if Map.interiors == nil then
+		local data = MagicQuestLog.Data;
+		if type(data) ~= "table" or data.mapInteriors == nil then
+			pcall(function() import("MagicQuestLog.Data.MapIndex"); end);
+			data = MagicQuestLog.Data;
+		end
+		local rooms, grid = {}, {};
+		local list = type(data) == "table" and data.mapInteriors or nil;
+		if type(list) == "table" then
+			for key, row in pairs(list) do
+				if type(row) == "table" and type(row.w) == "number" and type(row.s) == "number"
+					and type(row.e) == "number" and type(row.n) == "number"
+					and row.e > row.w and row.n > row.s then
+					local room = { id = tonumber(key) or key, n = row.nm,
+						west = row.w, south = row.s, east = row.e, north = row.n,
+						cx = (row.w + row.e) / 2, cy = (row.s + row.n) / 2 };
+					rooms[#rooms + 1] = room;
+					for x = math.floor(room.west), math.floor(room.east) do
+						for y = math.floor(room.south), math.floor(room.north) do
+							local cell = grid[x .. ":" .. y];
+							if cell == nil then cell = {}; grid[x .. ":" .. y] = cell; end
+							cell[#cell + 1] = room;
+						end
+					end
+				end
+			end
+		end
+		Map.interiors = rooms;
+		Map.interiorGrid = grid;
+	end
+	return Map.interiors;
+end
+
+--- The room a position lies in, or nil on a landscape. Nested boxes resolve to
+--- the smallest one, so a cellar inside a house stays the cellar.
+function Map.InteriorAt(lat, lon)
+	lat, lon = tonumber(lat), tonumber(lon);
+	if lat == nil or lon == nil then return nil; end
+	Map.Interiors();
+	local grid = Map.interiorGrid or {};
+	local cell = grid[math.floor(lon) .. ":" .. math.floor(lat)];
+	if cell == nil then return nil; end
+	local best, bestArea = nil, nil;
+	for _, room in ipairs(cell) do
+		if lon >= room.west and lon <= room.east and lat >= room.south and lat <= room.north then
+			local area = (room.east - room.west) * (room.north - room.south);
+			if bestArea == nil or area < bestArea then best, bestArea = room, area; end
+		end
+	end
+	return best;
+end
+
+--- Name of a room in the client language.
+function Map.RoomName(room, language)
+	if type(room) ~= "table" then return ""; end
+	return Map.Name({ n = room.n }, language);
+end
+
+-- A room's frame reaches far wider than the room itself: the widest covers
+-- dozens of map pixels around it. A landscape point inside such a box is still
+-- outside, so only a point near the room's own centre counts as inside.
+local ENTRANCE_RADIUS = 2;
+
+--- The room a position belongs to, on this landscape map, or nil. Containment
+--- alone is not enough (see ENTRANCE_RADIUS); nested boxes resolve to the
+--- smallest one that passes.
+function Map.RoomAt(lat, lon, entry)
+	lat, lon = tonumber(lat), tonumber(lon);
+	if lat == nil or lon == nil or entry == nil then return nil; end
+	Map.Interiors();
+	local cell = (Map.interiorGrid or {})[math.floor(lon) .. ":" .. math.floor(lat)];
+	if cell == nil then return nil; end
+	local x, y = Map.Project(entry, lat, lon);
+	if x == nil then return nil; end
+	local best, bestArea = nil, nil;
+	for _, room in ipairs(cell) do
+		if lon >= room.west and lon <= room.east and lat >= room.south and lat <= room.north then
+			local cx, cy = Map.Project(entry, room.cy, room.cx);
+			if cx ~= nil and math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2) <= ENTRANCE_RADIUS then
+				local area = (room.east - room.west) * (room.north - room.south);
+				if bestArea == nil or area < bestArea then best, bestArea = room, area; end
+			end
+		end
+	end
+	return best;
+end
+
+
 --- A position the window can place: a game map with a frame, both coordinates,
 --- and inside the frame (with the site's 6 % edge tolerance). Nil when any of
 --- that is missing; nothing is invented to fill a gap.
@@ -148,7 +244,25 @@ local function place(point)
 	if x == nil or y == nil then return nil; end
 	local mx, my = entry.w * EDGE, entry.h * EDGE;
 	if x < -mx or x > entry.w + mx or y < -my or y > entry.h + my then return nil; end
-	return { x = x, y = y, entry = entry, gm = tonumber(point.gm), step = point.step };
+	local placed = { x = x, y = y, entry = entry, gm = tonumber(point.gm), step = point.step };
+	-- A point on a room is no landscape place: the game gives only the room's own
+	-- coordinate, which sits on the room. The marker then stands for the entrance,
+	-- and every caller must say so instead of claiming a target position.
+	local room = Map.RoomAt(lat, lon, entry);
+	if room ~= nil then
+		placed.entrance = true;
+		placed.room = room.id;
+		placed.roomName = room.n;
+	end
+	return placed;
+end
+
+--- Whether a placed point is an entrance marker (inside a room, cave, instance).
+function Map.IsEntrance(point)
+	if type(point) ~= "table" then return false; end
+	if point.entrance == true then return true; end
+	local placed = place(point);
+	return placed ~= nil and placed.entrance == true;
 end
 
 --- Whether a record has any proven position. The detail pane must not offer the
@@ -270,6 +384,13 @@ function Map.Show(record, strings, context, options)
 		end
 	end
 
+	-- A window with nothing on it is worse than no window. Without objectives the
+	-- giver is all there is; if that is missing too, nothing can be shown.
+	if giver == nil and (not showObjectives or #objectives == 0) then
+		Map.lastReason = "nomarker";
+		return false;
+	end
+
 	-- Fit the map on screen without zoom controls. The texture is drawn at this
 	-- one size; markers use the same scale, so a marker never drifts from its map.
 	local display = Turbine.UI.Display;
@@ -293,7 +414,8 @@ function Map.Show(record, strings, context, options)
 	window.layer = false;
 	window.markerList = {};
 	window.objectives = showObjectives;
-	window.stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0, giver = false };
+	window.stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0,
+		giver = false, entrances = 0 };
 	window:SetSize(width, height);
 	window:SetPosition(math.max(0, math.floor((display:GetWidth() - width) / 2)),
 		math.max(0, math.floor((display:GetHeight() - height) / 2)));
@@ -393,12 +515,13 @@ function Map.Show(record, strings, context, options)
 		for index, item in ipairs(group.items) do
 			local text = item.kind == "giver" and texts.giver
 				or string.format(texts.step, stepOf(item.point, index));
+			if item.entrance then text = text .. " · " .. texts.entranceword; end
 			local row = label(panel, Turbine.UI.Lotro.Font.Verdana12,
 				item.kind == "giver" and Theme.Gold or Theme.Text, text);
 			row:SetPosition(6, 4 + (index - 1) * 18);
 			row:SetSize(142, 18);
 			panel.rows[#panel.rows + 1] = row;
-			if item.kind == "objective" then
+			if item.kind == "objective" or item.entrance then
 				row:SetMouseVisible(true);
 				row.MouseEnter = function() row:SetForeColor(Theme.Accent); end;
 				row.MouseLeave = function() row:SetForeColor(Theme.Text); end;
@@ -427,7 +550,7 @@ function Map.Show(record, strings, context, options)
 		window.markerList = {};
 		Map.markerList = window.markerList;
 		local stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0,
-			other = other, giver = giver ~= nil };
+			other = other, giver = giver ~= nil, entrances = 0 };
 		window.stats = stats;
 
 		local groups, order = {}, {};
@@ -441,14 +564,20 @@ function Map.Show(record, strings, context, options)
 				groups[key] = group;
 				order[#order + 1] = group;
 			end
-			group.items[#group.items + 1] = { point = point, kind = kind, step = step };
+			group.items[#group.items + 1] = { point = point, kind = kind, step = step,
+				entrance = point.entrance == true };
 		end
 		if giver ~= nil then add(giver, "giver"); end
 		if showObjectives then
 			for index, point in ipairs(objectives) do
-				add(point, "objective", stepOf(point, index));
+				add(point, point.entrance and "entrance" or "objective", stepOf(point, index));
 			end
 			stats.objectives = #objectives;
+		end
+		for _, group in ipairs(order) do
+			for _, item in ipairs(group.items) do
+				if item.entrance then stats.entrances = stats.entrances + 1; end
+			end
 		end
 
 		for index, group in ipairs(order) do
@@ -482,6 +611,19 @@ function Map.Show(record, strings, context, options)
 						entry.kind = "giver";
 						entry.state = state;
 						entry.dot = dot;
+						if group.items[1].entrance then entry.entrance = true; end
+					elseif #group.items == 1 and group.items[1].kind == "entrance" then
+						-- A room's door: ring plus a square, no step number. The
+						-- marker names the entrance, never the target inside.
+						local square = solid(marker, DOT_COLOUR[state] or Theme.Gold);
+						square:SetPosition(math.floor((MARKER - ENTRANCE_SQUARE) / 2),
+							math.floor((MARKER - ENTRANCE_SQUARE) / 2));
+						square:SetSize(ENTRANCE_SQUARE, ENTRANCE_SQUARE);
+						entry.kind = "entrance";
+						entry.entrance = true;
+						entry.step = step;
+						entry.square = square;
+						marker.MouseClick = function() jump(step); end;
 					else
 						local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
 						local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
@@ -514,11 +656,12 @@ function Map.Show(record, strings, context, options)
 		end
 
 		local notes = {};
+		if stats.entrances > 0 then notes[#notes + 1] = texts.entrance; end
 		if stats.hidden > 0 then notes[#notes + 1] = string.format(texts.more, stats.hidden); end
 		if stats.other > 0 then notes[#notes + 1] = string.format(texts.other, stats.other); end
 		if giver == nil then notes[#notes + 1] = texts.nogiver; end
 		note:SetText(table.concat(notes, "  ·  "));
-		note:SetForeColor(stats.hidden > 0 and Theme.Gold or Theme.Weak);
+		note:SetForeColor((stats.hidden > 0 or stats.entrances > 0) and Theme.Gold or Theme.Weak);
 		-- The legend says what is actually on the map.
 		if window.giverLegend ~= nil then
 			window.giverLegend:SetText(string.format(texts.giverLine, stats.giver and 1 or 0));
@@ -536,6 +679,12 @@ function Map.Show(record, strings, context, options)
 		window.objectives = show;
 		showObjectives = show;
 		toggle:SetActive(show);
+		if not show and giver == nil then
+			-- Only objectives were on this map; hiding them leaves nothing to show.
+			Map.lastReason = "nomarker";
+			Map.Close();
+			return true;
+		end
 		drawMarkers();
 		return true;
 	end
