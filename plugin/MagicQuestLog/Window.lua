@@ -336,6 +336,20 @@ function Window:Constructor(strings, catalogs)
 	self.mapLabel = makeLabel(self, self.body, self.gold);
 	self.mapLabel:SetText(strings.showmap);
 	self.mapInfo = makeLabel(self, self.body, self.trim);
+	-- Chain jumps and the catalogue address sit under the map row.
+	self.chainPrev = FlatButton("");
+	self.chainNext = FlatButton("");
+	for _, button in ipairs({ self.chainPrev, self.chainNext }) do
+		button:SetParent(self);
+		button:SetSize(94, 18);
+		button:SetFont(self.small);
+		button:SetVisible(false);
+	end
+	self.chainPrev.Click = function() self:JumpTo(self.chainPrevTarget); end;
+	self.chainNext.Click = function() self:JumpTo(self.chainNextTarget); end;
+	self.sourceLabel = makeLabel(self, self.small, Theme.Weak);
+	self.sourceLabel:SetSelectable(true);
+	self.sourceLabel:SetVisible(false);
 
 	-- List filter: four buttons side by side, the active one marked.
 	self.filterButtons = {};
@@ -565,7 +579,7 @@ function Window:Layout()
 	self.detailTitle:SetPosition(detailLeft, bodyTop);
 	self.detailTitle:SetSize(detailWidth - 30, 46);
 	self.detailStatus:SetPosition(detailLeft + detailWidth - 24, bodyTop + 2);
-	self.detailButtonTop = bodyTop + bodyHeight - 30;
+	self.detailButtonTop = bodyTop + bodyHeight - 76;
 	self.detailLeft = detailLeft;
 	self.detailWidth = detailWidth;
 	self.detailBaseTop = bodyTop + 52;
@@ -578,6 +592,10 @@ function Window:Layout()
 	self.mapLabel:SetPosition(detailLeft + 30, self.detailButtonTop + 5);
 	self.mapLabel:SetSize(150, 20);
 	self.mapInfo:SetPosition(detailLeft + 186, self.detailButtonTop + 4);
+	self.chainPrev:SetPosition(detailLeft, self.detailButtonTop + 28);
+	self.chainNext:SetPosition(detailLeft + 100, self.detailButtonTop + 28);
+	self.sourceLabel:SetPosition(detailLeft, self.detailButtonTop + 50);
+	self.sourceLabel:SetSize(math.max(60, detailWidth - 14), 16);
 	self.mapInfo:SetSize(math.max(60, detailWidth - 186), 20);
 	for _, row in ipairs(self.rows) do self:Sizes(row.control, row.depth); end
 end
@@ -593,6 +611,54 @@ function Window:PlaceDetail(withIcons)
 	self.detailScroll:SetPosition(self.detailLeft + self.detailWidth - 14, top);
 	self.detailScroll:SetHeight(textHeight);
 	self.detailTop, self.detailMax = top, textHeight;
+end
+
+local SOURCE_SEGMENT = {
+	de = { quests = "aufgabe", deeds = "tat" },
+	en = { quests = "quest", deeds = "deed" },
+	fr = { quests = "quete", deeds = "prouesse" },
+};
+
+--- The catalogue address of the shown entry, as selectable text. The client opens no
+--- browser, so this is meant to be read off and typed; it uses the id, not a slug.
+function Window:ShowSource(record)
+	local language = MagicQuestLog.language or "de";
+	local segments = SOURCE_SEGMENT[language] or SOURCE_SEGMENT.de;
+	local entity = segments[self.kind];
+	local id = tostring((record and record.id) or "");
+	if entity == nil or string.find(id, "^%x%x%x%x%x%x%x%x$") == nil then
+		self.sourceLabel:SetVisible(false);
+		self.sourceLabel:SetText("");
+		return;
+	end
+	self.sourceLabel:SetText(string.format("llb.sirhexalot.de/%s/%s/%s", language, entity, string.upper(id)));
+	self.sourceLabel:SetVisible(true);
+end
+
+--- Previous and next entry of the quest chain as buttons. Deeds have no chain, and
+--- an unknown neighbour (not in this catalogue) gets no button.
+function Window:ShowChain(record)
+	local byId = (self.root and self.root.byId) or {};
+	local previous = nil;
+	for _, id in ipairs((record and record.pq) or {}) do
+		if byId[id] ~= nil then previous = byId[id]; break; end
+	end
+	local following = byId[(record and record.nq) or ""] or nil;
+	self.chainPrevTarget, self.chainNextTarget = previous and previous.id or false, following and following.id or false;
+	self.chainPrev:SetText("‹ " .. tostring(self.strings.before or "davor"));
+	self.chainNext:SetText(tostring(self.strings.after or "danach") .. " ›");
+	self.chainPrev:SetVisible(previous ~= nil);
+	self.chainNext:SetVisible(following ~= nil);
+end
+
+--- Jump to a chained entry. The tree keeps its selection; the details follow the id.
+function Window:JumpTo(id)
+	if not id then return; end;
+	local byId = (self.root and self.root.byId) or {};
+	local target = byId[id];
+	if target ~= nil then
+		self:ShowDetails(target);
+	end
 end
 
 --- Icons for the item rewards of the shown record. The client's item textures are
@@ -1110,12 +1176,17 @@ function Window:ShowDetails(record, keepObjectives)
 		self.mapInfo:SetText("");
 		self.command = false;
 		self.stepsButton:SetVisible(false);
+		self.chainPrev:SetVisible(false);
+		self.chainNext:SetVisible(false);
+		self.sourceLabel:SetVisible(false);
 		self:ShowRewardIcons(nil);
 		self:FitDetail(false);
 		return;
 	end
 	self.detailTitle:SetText(record.displayName or record.name);
 	self:ShowRewardIcons(record);
+	self:ShowSource(record);
+	self:ShowChain(record);
 	if self.completed then
 		self.detailStatus:SetVisible(true);
 		self.detailStatus:SetDone(self.completed[record.id] == true);

@@ -299,6 +299,23 @@ assert(window.stepsButton:GetText() == MQL.strings.showsteps and MQL.strings.sho
 assert(window.stepsButton:GetTop() > window.detailText:GetTop() and window.stepsButton:GetTop() <= window.detailText:GetTop() + window.detailText:GetHeight() + 6,
 	"the button sits right under the description");
 assert(window.findButton == nil or type(window.findButton) == "function", "no requirement search button any more");
+-- Catalogue address: selectable text from language, entity and id. The client opens
+-- no browser, so the line is meant to be read off and typed.
+assert(window.sourceLabel:IsVisible(), "source line must show for a catalogue quest");
+assert(string.find(window.sourceLabel:GetText(),
+	"llb.sirhexalot.de/de/aufgabe/" .. string.upper(sample.id), 1, true) ~= nil,
+	"source line wrong: " .. tostring(window.sourceLabel:GetText()));
+-- Chain: a neighbour that exists in the catalogue gets a button that jumps to it.
+local chained = nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	if record.nq ~= nil and window.root.byId[record.nq] ~= nil then chained = record; break; end
+end
+assert(chained ~= nil, "a chained quest is needed");
+window:ShowDetails(chained);
+assert(window.chainNext:IsVisible(), "next chain button must show");
+window.chainNext.Click();
+assert(window.record.id == chained.nq, "chain button must jump to the next entry");
+window:ShowDetails(sample);
 -- Reward icons: an item id from the generated index becomes a texture slot above
 -- the text. Without the lookup the same record shows text only.
 local rewardRecord, rewardId = nil, nil;
@@ -314,6 +331,7 @@ for _, quest in ipairs(MQL.catalogs.quests) do
 	if rewardRecord ~= nil then break; end
 end
 assert(rewardRecord ~= nil, "a quest with an item reward is needed");
+window:ShowDetails(nil);
 local plainTop = window.detailText:GetTop();
 MQL.itemIndex = nil;
 window:ShowDetails(rewardRecord);
