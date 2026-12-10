@@ -189,26 +189,29 @@ What that means in practice:
 
 The plugin and its tools are MIT licensed; see `LICENSE`. The icons are a
 separate case: they come from Lucide under the ISC licence (see
-`icon-sources/NOTICE`). The quest and deed texts in the release archive are game
-content and are not covered by either licence.
+`icon-sources/NOTICE`); the two plugin marks are the project's own wordmark. The
+quest and deed texts in the release archive are game content and are not covered
+by either licence.
 
 ## Icons
 
-All icons come from [Lucide](https://lucide.dev) (ISC licence, see
-`icon-sources/NOTICE`). The client paints no SVG, so they ship as 32-bit Targa
-textures in `Resources/`. The SVGs sit unchanged in `icon-sources/`;
-`tools/build_icons.py` only recolours and sizes them.
+The small control icons come from [Lucide](https://lucide.dev) (ISC licence, see
+`icon-sources/NOTICE`); the plugin manager and start icons carry the project's
+own mark, the open journal and quill of the website's wordmark. The client
+paints no SVG, so they ship as 32-bit Targa textures in `Resources/`. The SVGs
+sit unchanged in `icon-sources/`; `tools/build_icons.py` only recolours and
+sizes them.
 
 | Icon | Used for |
 |---|---|
-| `start.tga` (`mop-sparkles`) | start icon at the screen edge |
+| `pluginicon.tga` (`llb-mark`, 64 px, gold #d6b35a) | icon in the client's plugin manager |
+| `start.tga` (`llb-mark`, 24 px, gold #d6b35a) | start icon at the screen edge |
 | `quests.tga` (`scroll-text`), `deeds.tga` (`trophy`) | quests / deeds tab |
 | `search.tga`, `clear.tga` (`x`) | search field and clearing it |
 | `closed.tga`, `open.tga` (`chevron-*`) | collapsed / expanded nodes |
 | `todo.tga` (`circle`), `done.tga` (`circle-check`) | open / finished in the list |
 | `todobig.tga`, `donebig.tga` | the same marks in the detail pane |
 | `marker.tga` (`circle`, 24 px) | ring of every map marker: giver with a status dot, steps and stacks with a number |
-| `pluginicon.tga` (`scroll-text`, 64 px) | icon in the client's plugin manager |
 
 **Every icon is rendered at exactly the pixel size it is drawn at.** The client
 samples plugin textures poorly, so a downscaled 32 px icon looks jagged. The size
@@ -295,16 +298,20 @@ MagicQuestLog/tools/rebuild-from-catalogue.command "<BUILD>" "<PLUGIN_DIR>"
 # map textures and frames for the map window (writes Data/MapIndex.lua)
 .venv/bin/python MagicQuestLog/tools/build_map_index.py
 
-# re-render the icons from the Lucide SVGs (read-only)
+# re-render the icons from the SVGs in icon-sources (read-only)
 python3 MagicQuestLog/tools/build_icons.py
+
+# check the shipped textures: 32-bit Targa, alpha corners, mark size and colour
+.venv/bin/python MagicQuestLog/tools/test_icons.py
 
 # build the release archive with the catalog (writes only to dist/)
 python3 MagicQuestLog/tools/make_release.py
 ```
 
 Without a build name the newest published build is taken; a build directory
-path is accepted as well. The two checks need a Python environment with `lupa`
-(Lua 5.1); the rebuild script creates it under `.venv/` on first use:
+path is accepted as well. `verify_catalog.py` and `test_plugin.py` need a Python
+environment with `lupa` (Lua 5.1); the rebuild script creates it under `.venv/`
+on first use:
 
 ```sh
 .venv/bin/python MagicQuestLog/tools/verify_catalog.py   # data: ids, structure, counts
@@ -544,6 +551,7 @@ in [`packaging/lotrointerface.md`](packaging/lotrointerface.md).
 ```sh
 .venv/bin/python tools/verify_catalog.py   # ids, tree and flags identical in en/de/fr
 .venv/bin/python tools/test_plugin.py      # plugin logic in Lua 5.1 on the real catalog
+.venv/bin/python tools/test_icons.py       # shipped textures: 32-bit Targa, alpha, mark
 ```
 
 The plugin test drives the real window code against stubbed client classes:

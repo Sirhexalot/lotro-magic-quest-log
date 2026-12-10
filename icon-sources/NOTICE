@@ -1,4 +1,5 @@
-Icons in this folder come from Lucide (https://lucide.dev).
+Icons in this folder come from Lucide (https://lucide.dev). The project's own
+wordmark, llb-mark.svg, is not a Lucide icon; see below.
 
 Licence: ISC License
 Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of
@@ -21,5 +22,10 @@ Files here are the unmodified upstream SVGs. tools/build_icons.py only replaces
 stroke="currentColor" with a concrete colour and scales the shape; the rendered
 .tga textures are derived from them. Icons used:
 
-  mop-sparkles, scroll-text, trophy, search, x, map-pin, circle, circle-check,
-  chevron-right, chevron-down
+  scroll-text, trophy, search, x, map-pin, circle, circle-check, chevron-right,
+  chevron-down
+
+llb-mark.svg is the project's own artwork: the open journal and quill of the
+website's wordmark (lotro-log-book/web/lotro-log-book-mark.svg#marke), with the
+stroke weight the site's favicon uses at small sizes. It is MIT licensed with
+the rest of this repository and is used for pluginicon.tga and start.tga.

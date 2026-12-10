@@ -1,8 +1,10 @@
-"""Render the vendored Lucide icons into LOTRO plugin textures (.tga).
+"""Render the vendored icons into LOTRO plugin textures (.tga).
 
-Lucide icons are ISC licensed (see icon-sources/NOTICE). They keep their shape and
-are only recoloured and sized, because the client paints no SVG: it loads 32-bit
-Targa textures by plugin-relative path.
+Most icons come from Lucide, ISC licensed (see icon-sources/NOTICE). The plugin's
+two marks (plugin manager and start icon) are the project's own book-and-quill
+logo, vendored from the website as icon-sources/llb-mark.svg. Either way the shape
+is kept and only recoloured and sized, because the client paints no SVG: it loads
+32-bit Targa textures by plugin-relative path.
 
 Two rules matter for how they look in the game:
 
@@ -32,7 +34,6 @@ TARGET = ROOT / 'plugin/MagicQuestLog/Resources'
 
 # file name -> (lucide slug, pixel size, stroke colour in the game)
 ICONS = {
-    'start': ('mop-sparkles', 24, '#f0d18c'),
     'quests': ('scroll-text', 18, '#e8e0c8'),
     'deeds': ('trophy', 18, '#e8e0c8'),
     'search': ('search', 16, '#c8c8c8'),
@@ -40,8 +41,6 @@ ICONS = {
     'mappin': ('map-pin', 18, '#f0d18c'),
     # 24 px, drawn at exactly the size the client shows: it resamples poorly.
     'marker': ('circle', 24, '#d6b35a'),
-    # Plugin manager icon (64 px, the size the manager draws).
-    'pluginicon': ('scroll-text', 64, '#f0d18c'),
     'closed': ('chevron-right', 11, '#c8c8c8'),
     'open': ('chevron-down', 11, '#c8c8c8'),
     'todo': ('circle', 12, '#9a9a9a'),
@@ -50,7 +49,28 @@ ICONS = {
     'donebig': ('circle-check', 18, '#5af05a'),
 }
 
+# The project's own mark, not a Lucide icon: the open journal and quill of the
+# website's wordmark (web/lotro-log-book-mark.svg#marke), drawn with the stroke
+# weight of the site's favicon (web/favicon.svg). Gold #d6b35a is the colour the
+# wordmark is drawn in. One drawing for both sizes: at 64 px it stays clear, and
+# at the start icon's 24 px the same weight reads better than a lighter one.
+MARKS = {
+    'start': ('llb-mark', 24, '#d6b35a'),
+    'pluginicon': ('llb-mark', 64, '#d6b35a'),
+}
+
 INK = 8  # alpha above this counts as drawn, for cropping
+
+
+def declare_size(text, attribute, size):
+    """Set width/height on the root element, adding it where the SVG has none.
+
+    Only the plain attribute counts: stroke-width="5.5" must not be taken for it.
+    """
+    pattern = r'(?<![-\w])%s="[\d.]+"' % attribute
+    if re.search(pattern, text):
+        return re.sub(pattern, '%s="%d"' % (attribute, size), text, count=1)
+    return text.replace('<svg ', '<svg %s="%d" ' % (attribute, size), 1)
 
 
 def sized_copy(name, slug, size, stroke='#000000'):
@@ -60,8 +80,8 @@ def sized_copy(name, slug, size, stroke='#000000'):
     text = source.read_text(encoding='utf-8')
     assert 'currentColor' in text, 'unexpected icon: no currentColor stroke'
     text = text.replace('currentColor', stroke)
-    text = re.sub(r'width="[\d.]+"', 'width="%d"' % size, text, count=1)
-    text = re.sub(r'height="[\d.]+"', 'height="%d"' % size, text, count=1)
+    text = declare_size(text, 'width', size)
+    text = declare_size(text, 'height', size)
     copy = SOURCES / (name + '.plain.svg')
     copy.write_text(text, encoding='utf-8')
     return copy
@@ -161,7 +181,10 @@ def main():
     TARGET.mkdir(parents=True, exist_ok=True)
     for name, (slug, size, colour) in sorted(ICONS.items()):
         target = render(name, slug, size, colour)
-        print('%-8s %-14s %2dpx  %s' % (name, slug, size, target.name))
+        print('%-10s %-12s %2dpx  %s' % (name, slug, size, target.name))
+    for name, (slug, size, colour) in sorted(MARKS.items()):
+        target = render(name, slug, size, colour)
+        print('%-10s %-12s %2dpx  %s' % (name, slug, size, target.name))
     return 0
 
 

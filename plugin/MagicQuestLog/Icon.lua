@@ -4,13 +4,14 @@ import "MagicQuestLog.Class";
 
 MagicQuestLog = MagicQuestLog or {};
 
--- Small always-available starter icon. Uses the mop-sparkles icon from Lucide
--- (see icon-sources/NOTICE), rendered to Resources/start.tga.
+-- Small always-available starter icon: the project's own mark (the open journal
+-- and quill of the website's wordmark, see icon-sources/NOTICE), rendered to
+-- Resources/start.tga.
 MagicQuestLog.Icon = class(Turbine.UI.Window);
 local Icon = MagicQuestLog.Icon;
 
 local SIZE = 36;
-local SPARKLES = "MagicQuestLog/Resources/start.tga";
+local MARK = "MagicQuestLog/Resources/start.tga";
 
 function Icon:Constructor(onClick)
 	Turbine.UI.Window.Constructor(self);
@@ -33,7 +34,7 @@ function Icon:Constructor(onClick)
 	glyph:SetPosition(6, 6);
 	glyph:SetSize(24, 24);
 	glyph:SetMouseVisible(false);
-	glyph:SetBackground(SPARKLES);
+	glyph:SetBackground(MARK);
 
 	self.frame.MouseEnter = function() self:SetFrameColour(true); end;
 	self.frame.MouseLeave = function() self:SetFrameColour(false); end;
