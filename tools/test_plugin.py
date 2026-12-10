@@ -60,6 +60,7 @@ local function controlFactory()
 		if key == "GetValue" then return function(s) return s.value or 0 end end
 		if key == "SetVisible" then return function(s, v) s.visible = v end end
 		if key == "SetEnabled" then return function(s, v) s.enabled = v end end
+		if key == "SetWantsUpdates" then return function(s, v) s.wantsUpdates = v end end
 		if key == "IsVisible" then return function(s) return s.visible ~= false end end
 		return function() end
 	end });
@@ -76,7 +77,8 @@ Turbine.Shell = {};
 languageCommand = "hilfe";
 Turbine.Shell.IsCommand = function(name) return name == languageCommand end;
 Turbine.Shell.WriteLine = function(text) lastShell = text end;
-Turbine.Shell.AddCommand = function(name, command) shellCommand = command end;
+Turbine.Shell.AddCommand = function(name, command) shellCommand = command; shellCommandName = name end;
+Turbine.Shell.RemoveCommand = function(command) removedCommand = command end;
 Turbine.ShellCommand = function() return {} end;
 Turbine.Gameplay = {};
 Turbine.Gameplay.LocalPlayer = { GetInstance = function()
@@ -149,12 +151,19 @@ Turbine.PluginData = {
 		return true;
 	end,
 };
--- The chat hook: a test sets message and calls Turbine.Chat.Received.
+-- The chat hook: a test sets a message and calls Turbine.Chat.Received. The client
+-- calls every function the field holds: one function, or a table of them.
 Turbine.Chat = { Received = nil };
 Turbine.ChatType = { Quest = 11, Advancement = 12, Standard = 0 };
 function receiveChat(message, chatType)
-	if Turbine.Chat.Received == nil then return false end;
-	Turbine.Chat.Received(nil, { Message = message, ChatType = chatType or Turbine.ChatType.Quest });
+	local handler = Turbine.Chat.Received;
+	if handler == nil then return false end;
+	local args = { Message = message, ChatType = chatType or Turbine.ChatType.Quest };
+	if type(handler) == "table" then
+		for _, callback in ipairs(handler) do callback(nil, args); end;
+		return true;
+	end
+	handler(nil, args);
 	return true;
 end
 Turbine.Shell.WriteLine = function(text) lastShell = text end;
@@ -1268,6 +1277,118 @@ local marks = 0;
 for _, line in ipairs({}) do marks = marks + 1; end
 assert(tracker.completed ~= newTracker.completed or savedData["MagicQuestLog_Live_Feldobar"] ~= nil,
 	"reload must not keep two trackers writing");
+
+-- The chat event is shared: a handler another plugin put there must survive both
+-- our registration and our removal, and must still be called. Registration appends
+-- (the field becomes a table), it never assigns.
+local foreignCalls = 0;
+local foreign = function(_, args) foreignCalls = foreignCalls + 1; end;
+Turbine.Chat.Received = foreign;                 -- as if another plugin loaded first
+MagicQuestLog.Load(nil);
+assert(type(Turbine.Chat.Received) == "table", "registration must append, not assign");
+assert(#Turbine.Chat.Received == 2, "foreign and own handler expected, got " .. #Turbine.Chat.Received);
+assert(Turbine.Chat.Received[1] == foreign, "the other plugin's handler keeps its place");
+foreignCalls = 0;
+assert(receiveChat("Abgeschlossen: " .. MagicQuestLog.catalogs.quests[1].name),
+	"the hook must still deliver with a shared field");
+assert(foreignCalls == 1, "the other plugin's handler must still run, ran " .. foreignCalls);
+-- Removal takes back one handler and leaves the other one where it was.
+local ownHandler = Turbine.Chat.Received[2];
+MagicQuestLog.Live.Detach();
+assert(type(Turbine.Chat.Received) == "table" and #Turbine.Chat.Received == 1,
+	"detach must remove exactly one handler");
+assert(Turbine.Chat.Received[1] == foreign, "detach must leave the other plugin's handler");
+for _, callback in ipairs(Turbine.Chat.Received) do
+	assert(callback ~= ownHandler, "detach must remove our own handler");
+end
+foreignCalls = 0;
+receiveChat("Abgeschlossen: " .. MagicQuestLog.catalogs.quests[1].name);
+assert(foreignCalls == 1, "the other plugin's handler runs after our detach");
+-- Reattaching adds ours again, once.
+MagicQuestLog.Live.Attach(MagicQuestLog.tracker);
+assert(#Turbine.Chat.Received == 2, "reattach must add one handler");
+MagicQuestLog.Live.Attach(MagicQuestLog.tracker);
+assert(#Turbine.Chat.Received == 2, "a second attach must replace our handler, not stack it");
+MagicQuestLog.Live.Detach();
+MagicQuestLog.Live.Detach();
+assert(#Turbine.Chat.Received == 1, "a second detach must not touch the other handler");
+
+-- A client that offers AddCallback/RemoveCallback on the event object itself is
+-- used through those: the field is not written at all.
+local plainChat = Turbine.Chat;
+local added, removed = {}, {};
+Turbine.Chat = { Received = {
+	AddCallback = function(_, callback) table.insert(added, callback) end,
+	RemoveCallback = function(_, callback) table.insert(removed, callback) end,
+} };
+MagicQuestLog.Live.Attach(MagicQuestLog.tracker);
+assert(#added == 1 and type(added[1]) == "function", "the event object must get our callback");
+assert(type(Turbine.Chat.Received) == "table" and Turbine.Chat.Received.AddCallback ~= nil,
+	"the event object must not be replaced by a handler table");
+MagicQuestLog.Live.Detach();
+assert(#removed == 1 and removed[1] == added[1], "detach must remove exactly the callback it added");
+Turbine.Chat = plainChat;
+-- Back on the shared field, starting from a clean one.
+plainChat.Received = foreign;
+MagicQuestLog.Live.Attach(MagicQuestLog.tracker);
+assert(#Turbine.Chat.Received == 2, "back on the shared field with one handler of ours");
+
+-- A client whose field takes no table still works: the old single assignment, and
+-- detach clears only a field that still holds our handler.
+local handed = nil;
+local single = setmetatable({}, {
+	__index = function(_, key)
+		if key == "Received" then return handed; end
+		return nil;
+	end,
+	__newindex = function(_, key, value)
+		if key == "Received" and type(value) == "table" then
+			error("this client takes one chat handler only");
+		end
+		handed = value;
+	end,
+});
+local savedChat = Turbine.Chat;
+handed = function() end;                         -- another plugin is already there
+Turbine.Chat = single;
+assert(MagicQuestLog.Live.Attach(MagicQuestLog.tracker), "the fallback must still register");
+assert(type(single.Received) == "function", "the fallback assigns a single handler");
+single.Received(nil, { Message = "Abgeschlossen: " .. MagicQuestLog.catalogs.quests[1].name,
+	ChatType = Turbine.ChatType.Quest });
+MagicQuestLog.Live.Detach();
+assert(single.Received == nil, "the fallback detach clears the field it set");
+Turbine.Chat = savedChat;
+savedChat.Received = foreign;                    -- one clean shared field again
+MagicQuestLog.Live.Attach(MagicQuestLog.tracker);
+assert(#Turbine.Chat.Received == 2, "one handler of ours on the shared field");
+
+-- Unload lets everything go, and twice in a row changes nothing.
+local liveWindow = MagicQuestLog.window;
+assert(liveWindow ~= nil, "precondition: a window is open");
+savedSettings = nil;
+removedCommand = nil;
+foreignCalls = 0;
+MagicQuestLog.Unload();
+assert(savedSettings ~= nil, "unload must save the settings");
+assert(type(Turbine.Chat.Received) == "table" and #Turbine.Chat.Received == 1
+	and Turbine.Chat.Received[1] == foreign,
+	"unload must remove only our chat handler");
+assert(liveWindow.wantsUpdates == false, "unload must stop the window's frame handler");
+assert(liveWindow.visible == false, "unload must close the window");
+assert(removedCommand ~= nil, "unload must release the shell command");
+assert(MagicQuestLog.command == nil, "the command is let go");
+assert(MagicQuestLog.window == nil and MagicQuestLog.tracker == nil, "unload must drop its objects");
+receiveChat("Abgeschlossen: " .. MagicQuestLog.catalogs.quests[1].name);
+assert(foreignCalls == 1, "another plugin's handler still runs while we are unloaded");
+MagicQuestLog.Unload();                          -- second call: no error, no change
+assert(#Turbine.Chat.Received == 1 and Turbine.Chat.Received[1] == foreign,
+	"a second unload must leave the other plugin's handler");
+-- Loading again after an unload works like a fresh start.
+MagicQuestLog.Load(nil);
+assert(MagicQuestLog.window ~= nil and MagicQuestLog.tracker ~= nil, "a reload must build fresh objects");
+assert(type(Turbine.Chat.Received) == "table" and #Turbine.Chat.Received == 2,
+	"a reload after unload must attach one handler again");
+
 -- Client language without a local catalog falls back to English explicitly.
 MQL.language = "fr";
 MQL.Data["quests_fr"] = nil;
@@ -2114,6 +2235,8 @@ print('PASS: groups are third-level tree nodes (Nachbar 17, Umherziehende Bedroh
     print('PASS: a name shared by several entries is never guessed, always recorded')
     print('PASS: live progress is stored per character; unrelated channels and quest starts are ignored')
     print('PASS: live-only totals are labelled as partial, an export allows a full count')
+    print('PASS: the chat hook is appended to the shared field, detach removes exactly ours and foreign handlers stay')
+    print('PASS: unload detaches, saves, stops the frame handler, closes the window and frees /mql; a second call is harmless')
     print('PASS: a client language without its catalog falls back to English (chosen: %s) with English strings'
           % lua.globals().fallbackLanguage)
     return 0

@@ -170,7 +170,89 @@ function MagicQuestLog.Toggle()
 	window:SetVisible(not window:IsVisible());
 end
 
+--- Everything the plugin holds is let go: the chat callback, the saved settings,
+--- the frame handlers, the shell command and the open windows. The client calls
+--- this when the plugin's apartment is unloaded (unload or reload); calling it a
+--- second time changes nothing.
+function MagicQuestLog.Unload()
+	if MagicQuestLog.unloaded then return; end;
+	MagicQuestLog.unloaded = true;
+	local function quiet(action)
+		local ok, message = pcall(action);
+		if not ok and Turbine.Shell ~= nil then
+			Turbine.Shell.WriteLine("<rgb=#FF8080>Magic Quest Log: " .. tostring(message) .. "</rgb>");
+		end
+	end
+	quiet(function()
+		if MagicQuestLog.Live ~= nil then MagicQuestLog.Live.Detach(); end
+		if MagicQuestLog.Settings ~= nil then MagicQuestLog.Settings.Save(); end
+	end);
+	-- Frame handlers first: a pending search or level pass would otherwise run
+	-- once more after the windows are gone.
+	quiet(function()
+		local window = MagicQuestLog.window;
+		if window == nil then return; end
+		window.pendingWork, window.pendingQuery, window.pendingLevel = false, false, false;
+		window:SetWantsUpdates(false);
+		if window.questFilterWindow ~= nil then window.questFilterWindow:SetVisible(false); end
+		window:SetVisible(false);
+	end);
+	quiet(function()
+		local perf = MagicQuestLog.Perf;
+		if perf == nil then return; end
+		perf.pending = nil;
+		if perf.watcher ~= nil then perf.watcher:SetWantsUpdates(false); end
+	end);
+	quiet(function()
+		if MagicQuestLog.Map ~= nil then MagicQuestLog.Map.Close(); end
+	end);
+	quiet(function()
+		local icon = MagicQuestLog.icon;
+		if icon ~= nil then icon:SetVisible(false); end
+	end);
+	quiet(function()
+		if Turbine.Shell == nil or Turbine.Shell.RemoveCommand == nil then return; end
+		local command = MagicQuestLog.command;
+		MagicQuestLog.command = nil;
+		if command == nil then return; end
+		local removed = pcall(Turbine.Shell.RemoveCommand, command);
+		if not removed then
+			pcall(Turbine.Shell.RemoveCommand, "mql");
+			pcall(Turbine.Shell.RemoveCommand, "magicquestlog");
+		end
+	end);
+	MagicQuestLog.window, MagicQuestLog.icon, MagicQuestLog.tracker = nil, nil, nil;
+end
+
+--- The client fires Unload when the plugin's apartment is unloaded. While this file
+--- is still being read, the temporary `plugin` names our plugin: that is the place
+--- for the handler. A client without it gets the same handler one frame later
+--- through Plugins[...], the form MoorMap and SQDT use.
+local function installUnload()
+	local handler = function() MagicQuestLog.Unload(); end;
+	local done = false;
+	pcall(function()
+		if plugin == nil then return; end
+		plugin.Unload = handler;
+		done = plugin.Unload == handler;
+	end);
+	if done then return; end
+	local waiter = nil;
+	pcall(function() waiter = Turbine.UI.Control(); end);
+	if waiter == nil then return; end
+	waiter.Update = function(control)
+		control:SetWantsUpdates(false);
+		pcall(function()
+			if Plugins ~= nil and Plugins["Magic Quest Log"] ~= nil then
+				Plugins["Magic Quest Log"].Unload = handler;
+			end
+		end);
+	end;
+	waiter:SetWantsUpdates(true);
+end
+
 function MagicQuestLog.Load(plugin)
+	MagicQuestLog.unloaded = nil;
 	Characters.BeginLoad();
 	local started = MagicQuestLog.Perf.Now();
 	MagicQuestLog.plugin = plugin;
@@ -260,4 +342,5 @@ if Turbine.Shell ~= nil and Turbine.Shell.AddCommand ~= nil then
 	Turbine.Shell.AddCommand("mql;magicquestlog", command);
 end
 
+installUnload();
 MagicQuestLog.Load(nil);

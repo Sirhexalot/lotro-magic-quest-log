@@ -251,22 +251,97 @@ local function channelOf(chatType)
 	return nil;
 end
 
---- Hook the chat. Idempotent: reloading the plugin replaces the handler instead of
---- stacking another one, which would mark every completion several times.
-function L.Attach(self)
-	if Turbine == nil or Turbine.Chat == nil then return false; end
-	L.detached = self;
-	Turbine.Chat.Received = function(_, args)
-		if L.detached ~= self then return; end     -- a newer instance owns the hook
+-- The chat event is a shared object: other plugins may already listen to it, and
+-- the client calls every function the field holds. Assigning the field would throw
+-- their handler away, so registration appends ours and removal takes back exactly
+-- one entry (the community's AddCallback/RemoveCallback convention, "Writing LoTRO
+-- Lua Plugins for Noobs"; the same shape ships in LotroCompanion, SequenceBars and
+-- Item Links Decoding). A client that offers AddCallback/RemoveCallback on the
+-- event object itself is used through those, and one whose field takes a single
+-- function still gets the old assignment.
+
+--- The handler of one tracker. It only runs while that tracker still owns the hook:
+--- a reload builds a new tracker, and the old handler may live on if removal failed.
+local function handlerFor(self)
+	return function(_, args)
+		if L.owner ~= self then return; end
 		if args == nil then return; end
 		local channel = channelOf(args.ChatType);
 		if channel == nil then return; end
 		L.Message(self, args.Message, channel);
 	end;
+end
+
+--- Is there a callable AddCallback on the event object itself?
+local function eventAPI(chat)
+	local event = chat.Received;
+	if event == nil then return nil; end
+	local ok, add = pcall(function() return event.AddCallback; end);
+	if ok and type(add) == "function" then return event; end
+	return nil;
+end
+
+--- Hook the chat. Idempotent: reloading the plugin replaces the handler instead of
+--- stacking another one, which would mark every completion several times.
+function L.Attach(self)
+	if Turbine == nil or Turbine.Chat == nil then return false; end
+	L.Detach();                                  -- only ever one handler of ours
+	local chat = Turbine.Chat;
+	local handler = handlerFor(self);
+	local event = eventAPI(chat);
+	if event ~= nil then
+		local ok = pcall(function() event:AddCallback(handler); end);
+		if ok then
+			L.owner, L.hook = self, { chat = chat, handler = handler, event = event, mode = "object" };
+			return true;
+		end
+	end
+	local shared = pcall(function()
+		if chat.Received == nil then
+			chat.Received = handler;
+		elseif type(chat.Received) == "table" then
+			table.insert(chat.Received, handler);
+		else
+			chat.Received = { chat.Received, handler };
+		end
+	end);
+	if shared then
+		L.owner, L.hook = self, { chat = chat, handler = handler, mode = "shared" };
+		return true;
+	end
+	-- No shared field in this client: one handler, as before this change.
+	pcall(function() chat.Received = handler; end);
+	L.owner, L.hook = self, { chat = chat, handler = handler, mode = "single" };
 	return true;
 end
 
+--- Take our handler back and leave every other plugin's in place. Called on reload
+--- and on unload; a second call is harmless.
 function L.Detach()
-	L.detached = nil;
-	if Turbine ~= nil and Turbine.Chat ~= nil then Turbine.Chat.Received = nil; end
+	local hook = L.hook;
+	L.hook, L.owner = nil, nil;
+	if hook == nil then return; end
+	if hook.mode == "object" then
+		pcall(function()
+			if hook.event.RemoveCallback ~= nil then hook.event:RemoveCallback(hook.handler); end
+		end);
+		return;
+	end
+	local chat, handler = hook.chat, hook.handler;
+	if chat == nil then return; end
+	pcall(function()
+		local current = chat.Received;
+		if type(current) == "table" then
+			for index = 1, #current do
+				if current[index] == handler then
+					table.remove(current, index);
+					break;
+				end
+			end
+			-- Nothing of ours and nothing of anyone else's left: back to empty.
+			if #current == 0 and chat.Received == current then chat.Received = nil; end
+		elseif current == handler then
+			chat.Received = nil;                     -- the field held only our handler
+		end
+	end);
 end
