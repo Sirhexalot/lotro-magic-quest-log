@@ -174,7 +174,7 @@ def run():
 
     lua.globals().ladeModul = lade_modul
     lua.execute(STUBS)
-    for name in ('Perf.lua', 'Class.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Window.lua'):
+    for name in ('Perf.lua', 'Class.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Theme.lua', 'Frame.lua', 'Window.lua'):
         lua.execute((PLUGIN / name).read_text(encoding='utf-8'))
     lua.execute((DATA / 'Quests_de.lua').read_text(encoding='utf-8'))
     lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))
@@ -614,9 +614,24 @@ assert(type(savedSettings.iconLeft) == "string" and type(savedSettings.iconTop) 
 	"positions must never be stored as numbers");
 assert(MagicQuestLog.Settings.Placement(239.4) == "239", "placement must round to whole pixels");
 assert(MagicQuestLog.Settings.Placement(nil) == nil, "missing placement stays missing");
--- Header row: the standard window paints a title bar, so nothing may sit above y=30.
+-- Header row: the plugin draws its own title bar in the top 30 pixels, so the
+-- content must start below it.
 assert(window.kindQuest.top >= 30 and window.searchBox.top >= 30,
 	"header must stay below the title bar: " .. tostring(window.kindQuest.top));
+-- Slate chrome comes from Frame.lua, not from the client's silver window. Three
+-- colour arguments keep the palette independent of the client's alpha order.
+assert(MQL.Theme ~= nil and MQL.Theme.Background ~= nil and MQL.Theme.Accent ~= nil,
+	"theme palette missing");
+assert(window.frame ~= nil and window.titleBar ~= nil and window.closeButton ~= nil,
+	"frame must draw its own title bar and close button");
+assert(window.titleBar.top >= 0 and window.titleBar.top < 30,
+	"title bar must sit in the top strip, got " .. tostring(window.titleBar.top));
+assert(window.kindQuest.active == true and window.kindDeed.active == false,
+	"the active kind tab must be marked");
+window:SetKind("deeds");
+assert(window.kindDeed.active == true and window.kindQuest.active == false,
+	"switching kind must move the active tab");
+window:SetKind("quests");
 assert(window.searchLabel:GetText() == MQL.strings.search, "search label text");
 assert(window.searchLabel:GetText() ~= "", "search label must be visible text");
 assert(window.searchIcon.background == MQL.Icons.search, "search icon texture missing");
@@ -659,6 +674,23 @@ for _, row in ipairs(window.rows) do
 	if string.find(text, "/", 1, true) ~= nil then counterSeen = true; end
 end
 assert(counterSeen, "node counters must show n/total with progress");
+-- A branch with progress carries a bar along its bottom edge; a full branch
+-- fills the whole bar. Leaves and finished entries never get one.
+local barRow = nil;
+for _, row in ipairs(window.rows) do
+	if type(rawget(row.control, "bar")) == "table" then barRow = row; break; end
+end
+assert(barRow ~= nil, "a branch row must carry a progress bar");
+local barNode = rawget(barRow.control, "node");
+assert(barNode ~= nil and barNode.total > 0, "the bar needs a known total");
+barNode.done = barNode.total;
+window:Sizes(barRow.control, 0);
+assert(barRow.control.bar:GetWidth() > 10, "progress bar too narrow: " .. tostring(barRow.control.bar:GetWidth()));
+assert(barRow.control.barFill:GetWidth() == barRow.control.bar:GetWidth(),
+	"a full branch must fill its bar");
+barNode.done = 0;
+window:Sizes(barRow.control, 0);
+assert(barRow.control.barFill:GetWidth() == 0, "an empty branch must not fill its bar");
 window:SetProgress(nil);
 assert(not string.find(window.countLabel:GetText(), "1 / " .. tostring(zahl(window.completed)), 1, true),
 	"without progress the finished count must disappear again");

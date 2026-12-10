@@ -5,6 +5,8 @@ import "MagicQuestLog.Class";
 import "MagicQuestLog.Model";
 import "MagicQuestLog.Strings";
 import "MagicQuestLog.Settings";
+import "MagicQuestLog.Theme";
+import "MagicQuestLog.Frame";
 
 MagicQuestLog = MagicQuestLog or {};
 
@@ -70,10 +72,12 @@ local function makeLabel(parent, font, colour)
 	return label;
 end
 
--- The main window. Uses the standard silver window so frame, title, close button
--- and dragging behave like the rest of the client's UI.
-MagicQuestLog.Window = class(Turbine.UI.Lotro.Window);
+-- The main window. Frame.lua draws the slate chrome; the standard client window
+-- would paint its own silver frame and ignore the palette.
+MagicQuestLog.Window = class(MagicQuestLog.Frame);
 local Window = MagicQuestLog.Window;
+local Theme = MagicQuestLog.Theme;
+local FlatButton = MagicQuestLog.FlatButton;
 
 local MARGIN = 14;
 -- The standard window paints a title bar above its client area; anything at y<30
@@ -90,7 +94,7 @@ local FOOTER = 16;
 local LINE = 20;
 
 function Window:Constructor(strings, catalogs)
-	Turbine.UI.Lotro.Window.Constructor(self);
+	MagicQuestLog.Frame.Constructor(self, strings.title);
 	self.strings = strings;
 	self.catalogs = catalogs;
 	self.kind = "quests";
@@ -139,12 +143,14 @@ function Window:Constructor(strings, catalogs)
 	self.font = Turbine.UI.Lotro.Font.Verdana16;
 	self.body = Turbine.UI.Lotro.Font.Verdana14;
 	self.small = Turbine.UI.Lotro.Font.Verdana12;
-	self.back = Turbine.UI.Color(0.05, 0.05, 0.05);
-	self.trim = Turbine.UI.Color(0.78, 0.78, 0.78);
-	self.dim = Turbine.UI.Color(0.45, 0.45, 0.45);
-	self.gold = Turbine.UI.Color(1, 0.9, 0.5);
-	self.selectedBack = Turbine.UI.Color(0.16, 0.15, 0.10);
-	self.headerBack = Turbine.UI.Color(0.11, 0.10, 0.08);
+	self.back = Theme.Background;
+	self.panel = Theme.Surface;
+	self.trim = Theme.Text;
+	self.dim = Theme.Weak;
+	self.gold = Theme.Gold;
+	self.accent = Theme.Accent;
+	self.selectedBack = Theme.Selection;
+	self.headerBack = Theme.Surface;
 	-- Folded list sections, by node path and section name.
 	self.folded = {};
 
@@ -180,14 +186,13 @@ function Window:Constructor(strings, catalogs)
 	local top = settings.windowTop or math.floor((display:GetHeight() - height) / 2);
 	self:SetSize(width, height);
 	self:SetPosition(left, top);
-	self:SetText(strings.title .. "            ");
-	self:SetResizable(false);
 	self:SetOpacity(1);
 	self:SetMouseVisible(true);
 	self:SetVisible(settings.windowVisible);
+	MagicQuestLog.Frame.Layout(self);
 
-	self.kindQuest = Turbine.UI.Lotro.Button();
-	self.kindDeed = Turbine.UI.Lotro.Button();
+	self.kindQuest = FlatButton(strings.quests, true);
+	self.kindDeed = FlatButton(strings.deeds, false);
 	for _, button in ipairs({ self.kindQuest, self.kindDeed }) do
 		button:SetParent(self);
 		button:SetSize(120, 22);
@@ -232,11 +237,10 @@ function Window:Constructor(strings, catalogs)
 		self:Search(self.pendingQuery);
 	end
 
-	self.clearButton = Turbine.UI.Lotro.Button();
+	self.clearButton = FlatButton(strings.clear);
 	self.clearButton:SetParent(self);
 	self.clearButton:SetSize(80, 22);
 	self.clearButton:SetFont(self.small);
-	self.clearButton:SetText(strings.clear);
 	self.clearButton.Click = function()
 		self.pendingQuery = false;
 		self.searchBox:SetText("");
@@ -249,11 +253,10 @@ function Window:Constructor(strings, catalogs)
 	-- Character switch: any character of this server that has progress. A click
 	-- moves to the next one; the label says whose numbers are shown and how old the
 	-- import is.
-	self.characterButton = Turbine.UI.Lotro.Button();
+	self.characterButton = FlatButton(strings.character);
 	self.characterButton:SetParent(self);
 	self.characterButton:SetSize(150, 20);
 	self.characterButton:SetFont(self.small);
-	self.characterButton:SetText(strings.character);
 	self.characterButton.Click = function()
 		if self.CharacterClicked then self.CharacterClicked(); end
 	end
@@ -324,23 +327,22 @@ function Window:Constructor(strings, catalogs)
 	-- List filter: four buttons side by side, the active one marked.
 	self.filterButtons = {};
 	for _, name in ipairs({ "all", "open", "done", "available" }) do
-		local button = Turbine.UI.Lotro.Button();
+		local button = FlatButton(strings["filter" .. name]);
 		button:SetParent(self);
 		button:SetSize(86, 20);
 		button:SetFont(self.small);
 		button.Click = function() self:SetFilter(name); end
 		self.filterButtons[name] = button;
 	end
-	self.questFilterButton = Turbine.UI.Lotro.Button();
+	self.questFilterButton = FlatButton(strings.questfilter);
 	self.questFilterButton:SetParent(self);
 	self.questFilterButton:SetSize(112, 20);
 	self.questFilterButton:SetFont(self.small);
-	self.questFilterButton:SetText(strings.questfilter);
 	self.questFilterButton.Click = function() self:OpenQuestFilter(); end;
 
 	-- Objectives and steps stay hidden until asked for, so the solution is not in
 	-- view right away. The choice is kept.
-	self.stepsButton = Turbine.UI.Lotro.Button();
+	self.stepsButton = FlatButton("");
 	self.stepsButton:SetParent(self);
 	self.stepsButton:SetSize(160, 20);
 	self.stepsButton:SetFont(self.small);
@@ -351,7 +353,10 @@ function Window:Constructor(strings, catalogs)
 	end
 
 	self:Layout();
-	self.SizeChanged = function() self:Layout(); end;
+	self.SizeChanged = function()
+		MagicQuestLog.Frame.Layout(self);
+		self:Layout();
+	end;
 	self.PositionChanged = function()
 		local settingsNow = MagicQuestLog.Settings.Get();
 		settingsNow.windowLeft = self:GetLeft();
@@ -382,20 +387,15 @@ function Window:Constructor(strings, catalogs)
 end
 
 function Window:BuildQuestFilterWindow()
-	-- The live client supplies the LOTRO-framed window. The headless test harness
-	-- only exposes the generic window, so keep the small dialog testable there too.
-	local ok, dialog = pcall(function() return Turbine.UI.Lotro.Window(); end);
-	if not ok then
-		local genericOk, generic = pcall(function() return Turbine.UI.Window(); end);
-		dialog = genericOk and generic or Turbine.UI.Control();
-	end
-	dialog:SetSize(430, 370);
-	dialog:SetText(self.strings.questfiltertitle);
-	dialog:SetResizable(false);
+	-- Same slate frame as the main window, so the dialog does not fall back to the
+	-- client's silver skin. Its content starts below the drawn title bar.
+	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
+	dialog:SetSize(430, 380);
 	dialog:SetOpacity(1);
 	dialog:SetMouseVisible(true);
 	dialog:SetZOrder(300);
 	dialog:SetVisible(false);
+	local TOP = 14;
 	self.questFilterWindow = dialog;
 	self.questFilterChecks = {};
 
@@ -408,7 +408,7 @@ function Window:BuildQuestFilterWindow()
 			control.IsChecked = function(self) return self.checked == true; end;
 		end
 		control:SetParent(dialog);
-		control:SetPosition(left, top);
+		control:SetPosition(left, top + TOP);
 		control:SetSize(width, 22);
 		control:SetFont(self.small);
 		control:SetText(text);
@@ -418,7 +418,7 @@ function Window:BuildQuestFilterWindow()
 	end
 	local function label(text, top)
 		local control = makeLabel(dialog, self.small, self.gold);
-		control:SetPosition(18, top);
+		control:SetPosition(18, top + TOP);
 		control:SetSize(390, 20);
 		control:SetText(text);
 	end
@@ -448,23 +448,21 @@ function Window:BuildQuestFilterWindow()
 		checkbox(entry[1], entry[2], 18 + column * 200, 116 + row * 24, 198);
 	end
 
-	local reset = Turbine.UI.Lotro.Button();
+	local reset = FlatButton(self.strings.filterreset);
 	reset:SetParent(dialog);
 	reset:SetSize(110, 22);
-	reset:SetPosition(18, 324);
+	reset:SetPosition(18, 334);
 	reset:SetFont(self.small);
-	reset:SetText(self.strings.filterreset);
 	reset.Click = function()
 		for key, control in pairs(self.questFilterChecks) do
 			control:SetChecked(true);
 		end
 	end;
-	local apply = Turbine.UI.Lotro.Button();
+	local apply = FlatButton(self.strings.filterapply);
 	apply:SetParent(dialog);
 	apply:SetSize(110, 22);
-	apply:SetPosition(300, 324);
+	apply:SetPosition(300, 334);
 	apply:SetFont(self.small);
-	apply:SetText(self.strings.filterapply);
 	apply.Click = function()
 		local settingsNow = MagicQuestLog.Settings.Get();
 		for key, control in pairs(self.questFilterChecks) do
@@ -581,6 +579,8 @@ end
 function Window:SetKind(kind)
 	if self.kind == kind then return; end
 	self.kind = kind;
+	self.kindQuest:SetActive(kind == "quests");
+	self.kindDeed:SetActive(kind == "deeds");
 	if self.filter == "available" and kind ~= "quests" then self.filter = "all"; end
 	self.expanded = {};
 	-- The right pane belonged to the other kind: a quest left open next to a deed
@@ -629,8 +629,7 @@ function Window:Rebuild(force)
 	self.countLabel:SetText(self:CountText());
 	-- The active filter reads in brackets; "available" only for quests with progress.
 	for name, button in pairs(self.filterButtons) do
-		local caption = self.strings["filter" .. name];
-		button:SetText(name == self.filter and ("[ " .. caption .. " ]") or caption);
+		button:SetActive(name == self.filter);
 		button:SetVisible(name ~= "available" or (self.kind == "quests" and self.completed ~= false));
 		if name ~= "all" then button:SetEnabled(self.completed ~= false); end
 	end
@@ -778,9 +777,26 @@ function Window:Sizes(control, depth)
 	if control.marker then
 		control.marker:SetPosition(markerLeft, 5);
 	end
+	-- rawget: on this class an unset field reads back as a method, so a plain
+	-- lookup would treat every row as if it had a bar.
+	local bar = rawget(control, "bar");
+	local barNode = rawget(control, "node");
+	local hasBar = type(bar) == "table";
+	if hasBar then
+		local barWidth = math.max(10, width - 12);
+		bar:SetPosition(6, height - 3);
+		bar:SetSize(barWidth, 2);
+		local ratio = 0;
+		if barNode ~= nil and (barNode.total or 0) > 0 then
+			ratio = (barNode.done or 0) / barNode.total;
+		end
+		ratio = math.max(0, math.min(1, ratio));
+		control.barFill:SetSize(math.max(0, math.floor(barWidth * ratio)), 2);
+		control.barFill:SetBackColor(ratio >= 1 and Theme.Done or Theme.Accent);
+	end
 	if control.label then
 		control.label:SetPosition(labelLeft, 0);
-		control.label:SetSize(math.max(20, width - labelLeft - 6), height);
+		control.label:SetSize(math.max(20, width - labelLeft - 6), height - (hasBar and 4 or 0));
 	end
 	if control.status then
 		control.status:SetPosition(markerLeft, 3);
@@ -834,6 +850,20 @@ function Window:AddNode(node, depth, parentPath)
 	label:SetSize(1, LINE);
 	row.label = label;
 	row.status, row.text = false, false;
+	-- A branch carries its share as a two-pixel bar along the row's bottom edge.
+	-- Filled entries and leaves never get one: a bar would suggest progress there.
+	if #node.order > 0 and node.done ~= nil and (node.total or 0) > 0 then
+		row.node = node;
+		row.bar = Turbine.UI.Control();
+		row.bar:SetParent(row);
+		row.bar:SetBackColor(Theme.Border);
+		row.bar:SetMouseVisible(false);
+		row.barFill = Turbine.UI.Control();
+		row.barFill:SetParent(row.bar);
+		row.barFill:SetPosition(0, 0);
+		row.barFill:SetBackColor(Theme.Accent);
+		row.barFill:SetMouseVisible(false);
+	end
 	self.rowCache[path] = row;
 	end
 	if row.marker then row.marker:SetBackground(ICONS[open and "open" or "closed"]); end
