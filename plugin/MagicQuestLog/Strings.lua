@@ -65,6 +65,8 @@ MagicQuestLog.Strings = {
 		sessionnote = "Session play: you play someone else for a while. The game does not record it as finished, so it is not counted.",
 		monsternote = "Monster play: this deed is fought as a monster and never appears in a normal character's journal, so it is not counted.",
 		alternativenote = "Not possible: \"%s\" is already finished.",
+		chronicle = "Chronicle",
+		chroniclenote = "Chronicle: a reading page of the epic story, not a task. It stays visible but is counted neither as finished nor as open.",
 	},
 	de = {
 		viewing = "Ansicht: %s",
@@ -129,6 +131,8 @@ MagicQuestLog.Strings = {
 		sessionnote = "Sitzungsspiel: Hier spielt Ihr kurz jemand anderen. Das Spiel trägt es nicht als erledigt ein, deshalb zählt es nicht mit.",
 		monsternote = "Monsterplay: Diese Tat wird als Monster gespielt und erscheint nie im Journal eines normalen Charakters. Deshalb zählt sie nicht mit.",
 		alternativenote = "Nicht möglich: \"%s\" ist bereits erledigt.",
+		chronicle = "Chronik",
+		chroniclenote = "Chronik: eine Leseseite der epischen Geschichte, keine Aufgabe. Sie bleibt sichtbar, wird aber weder als erledigt noch als offen gezählt.",
 	},
 	fr = {
 		viewing = "affichage : %s",
@@ -193,5 +197,7 @@ MagicQuestLog.Strings = {
 		sessionnote = "Jeu de session : vous jouez brièvement un autre personnage. Le jeu ne l'enregistre pas comme terminé, il n'est donc pas compté.",
 		monsternote = "Jeu de monstre : cette prouesse se joue du côté des monstres et n'apparaît jamais dans le journal d'un personnage normal. Elle n'est donc pas comptée.",
 		alternativenote = "Impossible : \"%s\" est déjà terminé.",
+		chronicle = "Chronique",
+		chroniclenote = "Chronique : une page de lecture de l'histoire épique, pas une quête. Elle reste visible mais n'est comptée ni comme terminée ni comme ouverte.",
 	},
 };

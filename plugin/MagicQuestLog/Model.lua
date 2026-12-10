@@ -427,6 +427,30 @@ function M.EpicOrderKey(name)
 	return "3";
 end
 
+-- A chronicle is a reading page of the epic story, not a task: the game marks
+-- it complete as soon as it is read, and it can be read again. LOTRO Log Book
+-- treats it as side content (epik-kapitel.js: istNebeninhalt, zaehle): it stays
+-- visible, but it is no chapter and does not count towards a book's progress.
+-- The same rule applies here, so a chronicle never looks like an open task and
+-- never pushes a counter.
+local CHRONICLE_WORDS = { "chronik", "chronicle", "chronique" };
+
+--- Does this entry's name mark it as a chronicle? "Chronik: …", "Chronicle: …",
+--- "Chronique : …", with the numbered prefix the site also allows ("1. Chronik").
+function M.IsChronicle(record)
+	local text = M.Normalize(plain((record or {}).name or ""));
+	text = string.gsub(text, "^%d+%.%s*", "");
+	for _, word in ipairs(CHRONICLE_WORDS) do
+		if string.sub(text, 1, #word) == word then
+			-- The colon is part of the label ("Chronik: Das Haus von Isildur").
+			-- A quest title such as "Chronik der Seuche: Flora" keeps the word in
+			-- its name and stays an ordinary task.
+			if string.find(string.sub(text, #word + 1), "^%s*:") then return true; end
+		end
+	end
+	return false;
+end
+
 function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
@@ -489,6 +513,9 @@ function M.Build(records, query, strings, completed, context, options)
 		record.monsterPlay = record.mp == 1;
 		record.excluded = false;
 		record.excludedBy = false;
+		-- A chronicle is informational: finished or not, it is no task and
+		-- belongs in no counter, not even as a finished entry.
+		if record.chronicle then return false; end
 		if finished then return true; end
 		if record.sessionPlay then return false; end
 		if record.monsterPlay then return false; end
@@ -507,6 +534,7 @@ function M.Build(records, query, strings, completed, context, options)
 		-- One recorded flag, so the filters never have to inspect a translated label.
 		record.tb = M.IsTaskBoard(record) or nil;
 		record.epic = pathHas(record, "theme:epic") or nil;
+		record.chronicle = M.IsChronicle(record) or nil;
 		byId[record.id] = record;
 	end
 	-- A removed duplicate points at its replacement. A character's progress
@@ -580,31 +608,37 @@ function M.Build(records, query, strings, completed, context, options)
 		local flags = nil;
 		if capture and eligible then
 			flags = { all = true };
-			if finished then
-				flags.done = true;
-			elseif underway then
-				flags.running = true;
-			else
-				flags.open = true;
-				-- "Requirements met" is the expensive predicate over prerequisite
-				-- lists. It is only needed when that filter is on; every other
-				-- pass skips it instead of computing it for all 15k entries.
-				if counts and options.available == true
-					and M.Available(record, completed, options.level) then
-					flags.available = true;
+			-- Side content: findable under "all", never under a status.
+			if not record.chronicle then
+				if finished then
+					flags.done = true;
+				elseif underway then
+					flags.running = true;
+				else
+					flags.open = true;
+					-- "Requirements met" is the expensive predicate over prerequisite
+					-- lists. It is only needed when that filter is on; every other
+					-- pass skips it instead of computing it for all 15k entries.
+					if counts and options.available == true
+						and M.Available(record, completed, options.level) then
+						flags.available = true;
+					end
 				end
 			end
 			addHit(root, flags, record);
 		elseif navigation and eligible then
 			root.hits.all = root.hits.all + 1;
-			if finished then root.hits.done = root.hits.done + 1;
+			if record.chronicle then
+				-- found under "all" only
+			elseif finished then root.hits.done = root.hits.done + 1;
 			elseif underway then root.hits.running = root.hits.running + 1;
 			elseif counts then root.hits.open = root.hits.open + 1; end
 		end
 		-- With capture the status is applied by the window from the stored lists,
 		-- so one pass serves every status button.
 		if not capture and shown and filter ~= "all" then
-			if filter == "done" then shown = finished;
+			if record.chronicle then shown = false;
+			elseif filter == "done" then shown = finished;
 			elseif filter == "open" then shown = counts and not finished and not underway;
 			elseif filter == "running" then shown = underway;
 			elseif filter == "available" and completed ~= nil then
@@ -653,7 +687,9 @@ function M.Build(records, query, strings, completed, context, options)
 				elseif navigation then
 					if eligible then
 						child.hits.all = child.hits.all + 1;
-						if finished then child.hits.done = child.hits.done + 1;
+						if record.chronicle then
+							-- found under "all" only
+						elseif finished then child.hits.done = child.hits.done + 1;
 						elseif underway then child.hits.running = child.hits.running + 1;
 						elseif counts then child.hits.open = child.hits.open + 1; end
 					end
@@ -874,6 +910,7 @@ function M.Parts(record, strings, context, opts)
 	end
 	local notes = {};
 	if record.sessionPlay then notes[#notes + 1] = strings.sessionnote; end
+	if record.chronicle or M.IsChronicle(record) then notes[#notes + 1] = strings.chroniclenote; end
 	if record.monsterPlay then notes[#notes + 1] = strings.monsternote; end
 	if record.excluded then
 		-- Resolve returns two values; the second would become the next table slot.

@@ -274,7 +274,9 @@ function erwartet(completed)
 	local known = completed ~= nil and completed ~= false;
 	for _, record in ipairs(MQL.catalogs.quests) do
 		local finished = known and completed[record.id] == true;
-		if finished then
+		if MQL.Model.IsChronicle(record) then
+			-- A chronicle is side content: it is counted neither as done nor as open.
+		elseif finished then
 			total, done = total + 1, done + 1;
 		elseif record.x ~= 1 and record.mp ~= 1 then
 			local blocked = false;
@@ -876,6 +878,92 @@ assert(string.find(MQL.Model.Normalize(window:DetailText()),
 	"the details must say the entry is not possible");
 assert(string.find(window:DetailText(), ersatz.excludedByName, 1, true),
 	"the details must name the finished alternative");
+-- The epic chronicle is a reading page, no task. LOTRO Log Book keeps it as side
+-- content: visible, but no chapter and never counted (epik-kapitel.js). The plugin
+-- follows that, so a chronicle is neither done nor open.
+local isildur, chapterIsildur, chronicles = nil, nil, 0;
+for _, record in ipairs(MQL.catalogs.quests) do
+	if record.name == "Chronik: Das Haus von Isildur" then isildur = record; end
+	if record.name == "Kapitel 3: Das Haus von Isildur" then chapterIsildur = record; end
+	if MQL.Model.IsChronicle(record) then chronicles = chronicles + 1; end
+end
+assert(isildur ~= nil and chapterIsildur ~= nil, "expected the chronicle and its chapter");
+assert(chronicles == 12, "expected 12 chronicle entries, got " .. tostring(chronicles));
+assert(isildur.chronicle == true, "the chronicle must carry its flag");
+for _, record in ipairs(MQL.catalogs.quests) do
+	assert((record.chronicle == true) == MQL.Model.IsChronicle(record),
+		"only a chronicle name carries the flag: " .. tostring(record.name));
+end
+assert(chapterIsildur.chronicle ~= true, "a chapter of the same name stays a task");
+-- A finished chronicle changes no counter; the chapter still counts as finished.
+local withChronicle = {};
+for id in pairs(window.completed) do withChronicle[id] = true; end
+withChronicle[isildur.id] = true;
+local plainRoot = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, window.completed, {}, { navigation = true, capture = true });
+local chronicleRoot = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, withChronicle, {}, { navigation = true, capture = true });
+assert(chronicleRoot.catalogTotal == plainRoot.catalogTotal, "the chronicle adds no catalog total");
+assert(chronicleRoot.catalogDone == plainRoot.catalogDone, "a finished chronicle adds no done count");
+local function bookOf(root, record)
+	local node = root;
+	for index, part in ipairs(record.p) do
+		if index > 3 then break; end
+		node = node.children[part.k];
+	end
+	return node;
+end
+local bookPlain, bookChronicle = bookOf(plainRoot, isildur), bookOf(chronicleRoot, isildur);
+assert(bookPlain.progress.total == bookChronicle.progress.total,
+	"the chronicle adds no book total: " .. tostring(bookChronicle.progress.total));
+assert(bookPlain.progress.done == bookChronicle.progress.done,
+	"a finished chronicle adds no book done count");
+local counted = 0;
+for _, record in ipairs(bookChronicle.items) do if not record.chronicle then counted = counted + 1; end end
+assert(bookChronicle.progress.total == counted, "the book counts only its tasks: "
+	.. tostring(bookChronicle.progress.total) .. " of " .. tostring(#bookChronicle.items));
+-- No status list holds it; "all" keeps it findable.
+for _, status in ipairs({ "open", "done", "running", "available" }) do
+	for _, record in ipairs(chronicleRoot.lists[status] or {}) do
+		assert(record.chronicle ~= true, "a chronicle must not appear under " .. status);
+	end
+end
+local listed = false;
+for _, record in ipairs(chronicleRoot.lists.all) do if record.id == isildur.id then listed = true; end end
+assert(listed, "the chronicle must stay in the list");
+-- The window follows the same rule: no mark, no done filter entry, and the
+-- detail pane names it instead of claiming a status.
+local beforeChronicle = window.completed;
+window:SetProgress(withChronicle, true, nil, window.level);
+window.expanded = {};
+window.searchBox:SetText(isildur.displayName);
+window.query = isildur.displayName;
+local chroniclePath = "|";
+for depth, part in ipairs(isildur.p) do
+	chroniclePath = chroniclePath .. (depth - 1) .. "/" .. part.k;
+	window.expanded[chroniclePath] = true;
+end
+window.filter = "all";
+window:Rebuild();
+assert(window.shownResults == 1, "the chronicle must be listed: " .. tostring(window.shownResults));
+local chronicleRow = window.results:GetItem(1);
+assert(chronicleRow.status == false and chronicleRow.state == "chronicle",
+	"the chronicle row must carry no status mark");
+assert(string.find(chronicleRow.text:GetText(), isildur.displayName, 1, true) == 1,
+	"the name already names the chronicle: " .. chronicleRow.text:GetText());
+window:ShowDetails(isildur);
+assert(window.detailStatusText:GetText() == MQL.strings.chronicle,
+	"the detail pane must name the entry a chronicle: " .. window.detailStatusText:GetText());
+assert(not window.detailStatus:IsVisible(), "no done/open mark for a chronicle");
+assert(string.find(window:DetailText(), MQL.strings.chroniclenote, 1, true),
+	"the details must explain why it is not counted");
+window.filter = "done";
+window:RenderResults();
+assert(window.shownResults == 0, "the done filter must not list a chronicle");
+window.filter = "all";
+window.searchBox:SetText("");
+window.query = "";
+window.expanded = {};
+window:Rebuild();
+window:SetProgress(beforeChronicle, window.progressExact, nil, window.level);
 window.expanded = {};
 window.searchBox:SetText("");
 window.query = "";

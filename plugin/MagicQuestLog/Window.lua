@@ -1272,7 +1272,12 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	row.baseBack = (stripe == nil or stripe % 2 == 1) and Theme.Inset or Theme.RowAlt;
 	row:SetBackColor(row.baseBack);
 	row:SetMouseVisible(true);
-	if self.completed and not record.sessionPlay and not record.excluded and not record.monsterPlay then
+	if record.chronicle then
+		-- A chronicle is a reading page, not a task: no status mark, so it can
+		-- never look done or open. The name already says "Chronik".
+		row.status = false;
+		row.state = "chronicle";
+	elseif self.completed and not record.sessionPlay and not record.excluded and not record.monsterPlay then
 		local state = "open";
 		if self.completed[record.id] == true then state = "done";
 		elseif self.running and self.running[record.id] ~= nil then state = "running"; end
@@ -1300,7 +1305,8 @@ function Window:AddEntry(record, records, limit, index, stripe)
 		-- the ring and its dot already carry the state.
 		name = name .. "   (" .. self.strings.inprogress .. ")";
 	end
-	if record.sessionPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.sessionplay .. ")";
+	if record.chronicle then label:SetForeColor(self.dim)
+	elseif record.sessionPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.sessionplay .. ")";
 	elseif record.monsterPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.monsterplay .. ")";
 	elseif record.excluded then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.alternative .. ")"; end
 	label:SetText(name);
@@ -2424,14 +2430,19 @@ function Window:ShowDetails(record, keepObjectives)
 	self.detailTitle:SetText(self.detailTitleFull);
 	-- Status is only claimed when progress is known. The word is short so the
 	-- fixed right-hand column never wraps: Offen / Begonnen / Erledigt.
+	local chronicle = record.chronicle == true or Model.IsChronicle(record);
 	local done = self.completed and self.completed[record.id] == true;
 	local running = self.running and self.running[record.id] ~= nil and not done;
-	self.detailStatus:SetVisible(self.completed ~= false);
+	-- A chronicle carries no status: neither "Erledigt" nor "Offen" would be true
+	-- for a reading page. The word names what the entry is.
+	self.detailStatus:SetVisible(self.completed ~= false and not chronicle);
 	self.detailStatus:SetDone(done);
 	self.detailStatusText:SetVisible(self.completed ~= false);
-	self.detailStatusText:SetText(done and self.strings.statusdone
-		or (running and self.strings.statusrunning or self.strings.statusopen));
-	self.detailStatusText:SetForeColor(done and Theme.Done or (running and Theme.Running or Theme.Weak));
+	self.detailStatusText:SetText(chronicle and self.strings.chronicle
+		or (done and self.strings.statusdone
+			or (running and self.strings.statusrunning or self.strings.statusopen)));
+	self.detailStatusText:SetForeColor(chronicle and self.dim
+		or (done and Theme.Done or (running and Theme.Running or Theme.Weak)));
 
 	Model.Details(record);
 	local parts = Model.Parts(record, self.strings, self.context, {
@@ -2598,7 +2609,10 @@ function Window:ShowMap()
 	local record = self.record;
 	if record == nil or record == false then return false; end
 	local state = "open";
-	if self.completed and self.completed[record.id] == true then
+	if record.chronicle then
+		-- Side content: the map shows no done ring for a reading page.
+		state = "gray";
+	elseif self.completed and self.completed[record.id] == true then
 		state = "done";
 	elseif record.sessionPlay or record.excluded or record.monsterPlay then
 		state = "gray";
