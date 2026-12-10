@@ -340,7 +340,9 @@ assert(window.detailText:GetTop() == plainTop, "text stays up without icons");
 MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
 window:ShowDetails(rewardRecord);
 assert(window.rewardStrip:IsVisible(), "the reward strip must show");
-assert(window.detailText:GetTop() > plainTop, "icons must move the text down");
+assert(window.rewardStrip:GetTop() > window.detailText:GetTop(), "named reward rows belong below the detail text");
+assert(window.rewardSlots[1].label:GetText():find(window.rewardSlots[1].rewardName, 1, true),
+	"the item name belongs beside its icon");
 -- Hover shows the item tooltip, a click pins it, a second click releases it.
 local slot = window.rewardSlots[1];
 assert(slot ~= nil and slot.holder ~= nil, "a reward slot is needed");
@@ -358,8 +360,8 @@ slot.holder.MouseClick(nil, {});
 assert(not MQL.Tooltip:IsVisible(), "a second click releases the pin");
 window:ShowDetails(nil);
 assert(not MQL.Tooltip:IsVisible(), "changing the record drops the tooltip");
--- Native path: with the client answering GetShortcut the plugin hides its own
--- texture and leaves icon and tooltip to the quickslot. The data string addresses
+-- Native path: the plugin keeps the resource visible and leaves the tooltip to
+-- the quickslot. The data string addresses
 -- the item template: zero stack reference, then the hex id.
 MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
 local nativeSlot = window.rewardSlots[1];
@@ -367,7 +369,7 @@ assert(nativeSlot ~= nil, "slot exists before the native check");
 nativeSlot.quick.GetShortcut = function(self) return self.shortcut end;
 window:ShowDetails(rewardRecord);
 assert(window.rewardSlots[1].native == true, "native item shortcut must be used");
-assert(not window.rewardSlots[1].icon:IsVisible(), "native icon replaces our texture");
+assert(window.rewardSlots[1].icon:IsVisible(), "an accepted shortcut still needs a visible item texture");
 local data = window.rewardSlots[1].quick.shortcut and window.rewardSlots[1].quick.shortcut.data or "";
 assert(string.find(data, "0x0000000000000000,0x" .. rewardId, 1, true) ~= nil,
 	"shortcut data must address the item template: " .. tostring(data));
@@ -446,7 +448,8 @@ assert(window:RowHeight(string.rep("Rueckeroberung des Agarnaith ", 6), 300) == 
 	"row heights must be cached per text and width");
 local ladder = { [20] = true, [40] = true, [60] = true, [80] = true };
 for _, row in ipairs(window.rows) do
-	assert(ladder[row.control:GetHeight()], "row height must be a whole number of lines: "
+	local rowHeight = row.control:GetHeight() - (rawget(row.control, "bar") and 5 or 0);
+	assert(ladder[rowHeight], "row height must be a whole number of lines: "
 		.. tostring(row.control:GetHeight()));
 end
 -- A record without a verified position must not pretend to have one.
@@ -505,16 +508,16 @@ for depth, part in ipairs(target.p) do
 end
 window:Rebuild();
 local leaf = nil;
-for index, row in ipairs(window.rows) do
-	-- The row reads "name   · level": the name comes first.
-	if row.control.text and string.find(row.control.text:GetText(), target.displayName, 1, true) == 1 then leaf = index; break; end
+for index = 1, window.results:GetItemCount() do
+	local row = window.results:GetItem(index);
+	if row.text and string.find(row.text:GetText(), target.displayName, 1, true) == 1 then leaf = index; break; end
 end
 assert(leaf ~= nil, "expected the matching quest as a visible row");
-window.tree.selected = leaf;
-window.tree.SelectedIndexChanged();
+window.results.selected = leaf;
+window.results.SelectedIndexChanged();
 assert(window.highlighted ~= nil, "clicking a leaf must select it");
 assert(window.record == target, "clicking a leaf must show that record");
-assert(window.tree.selected == 0, "selection must reset so the same row is clickable again");
+assert(window.results.selected == 0, "selection must reset so the same row is clickable again");
 assert(window.detailTitle:GetText() == window.record.name, "detail title follows the selection");
 window.searchBox:SetText("");
 window.query = "";
@@ -719,8 +722,21 @@ assert(MagicQuestLog.Settings.Placement(239.4) == "239", "placement must round t
 assert(MagicQuestLog.Settings.Placement(nil) == nil, "missing placement stays missing");
 -- Header row: the plugin draws its own title bar in the top 30 pixels, so the
 -- content must start below it.
-assert(window.kindQuest.top >= 30 and window.searchBox.top >= 30,
-	"header must stay below the title bar: " .. tostring(window.kindQuest.top));
+assert(window.tabs:GetTop() - window:GetTop() >= 30 and window.searchBox.top >= 30,
+	"header and docked tabs must stay below the title bar");
+assert(window.tabs:GetLeft() + window.tabs:GetWidth() - 1 == window:GetLeft(),
+	"the tabs must sit against the left edge");
+assert(window.tree:GetLeft() < window.results:GetLeft() and window.results:GetLeft() < window.detailTitle:GetLeft(),
+	"the area tree, results and details must occupy three separate panes");
+assert(window.filterButtons.open:GetLeft() < window.filterButtons.all:GetLeft()
+	and window.filterButtons.all:GetLeft() < window.quickLevelFrom:GetLeft()
+	and window.quickLevelTo:GetLeft() < window.questFilterButton:GetLeft(),
+	"quick statuses, level range and advanced filter must be in that order");
+assert(window.filterButtons.available == nil, "requirements belong in the advanced filter only");
+window:OpenQuestFilter();
+window.questFilterWindow.VisibleChanged();
+assert(window.questFilterWindow:IsVisible(), "the filter dialog must also open from the new toolbar");
+window.questFilterWindow:SetVisible(false);
 -- Slate chrome comes from Frame.lua, not from the client's silver window. Three
 -- colour arguments keep the palette independent of the client's alpha order.
 assert(MQL.Theme ~= nil and MQL.Theme.Background ~= nil and MQL.Theme.Accent ~= nil,
@@ -811,16 +827,34 @@ window:SetProgress(nil);
 assert(not string.find(window.countLabel:GetText(), "1 / " .. tostring(zahl(window.completed)), 1, true),
 	"without progress the finished count must disappear again");
 -- Active filters are chips: visible, removable, and gone after the rebuild.
-window:SetFilter("running");
+window:SetFilter("available");
 window.minLevel, window.maxLevel = 20, 30;
 window.treeCacheKey = nil;
 window:Rebuild();
 assert(window.chipButtons[1]:IsVisible() and window.chipButtons[2]:IsVisible(),
 	"status and level must show as chips");
 window.chipButtons[1].Click();
-assert(window.filter == "all", "the status chip clears the status");
+assert(window.filter == "all", "the advanced status chip clears the status");
 window.chipButtons[1].Click();
 assert(window.minLevel == false and window.maxLevel == false, "the level chip clears the band");
+window:SetFilter("all");
+window:Search("Zügellosen");
+local matchingAll = window.root.hits.all;
+local matchingOpen = window.root.hits.open;
+local areaProgress = window.root.children["region:Eriador"].progress.total;
+window:SetFilter("done");
+assert(window.root.hits.all == matchingAll and window.root.hits.open == matchingOpen,
+	"quick-filter counts must ignore the selected status");
+assert(window.root.children["region:Eriador"].progress.total == areaProgress,
+	"area progress must ignore search and status");
+window.quickLevelFrom:SetText("20");
+window.quickLevelTo:SetText("10");
+window.quickLevelApply.Click();
+assert(window.minLevel == 10 and window.maxLevel == 20
+	and window.quickLevelFrom:GetText() == "10" and window.quickLevelTo:GetText() == "20",
+	"quick level bounds must apply and show the normalized range");
+window.quickLevelClear.Click();
+window:Search("");
 window:SetFilter("all");
 -- Placeholders in names and group captions are filled in, never shown raw.
 local resolved = MQL.Model.Display("Der ${CLASS} prueft ${PLAYERNAME:A[1]|B[2]}", { charclass = "Jäger" },
@@ -1150,7 +1184,7 @@ for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
 		or key == "showObjectives" or key == "filter" or key == "questFilters"
-		or key == "minLevel" or key == "maxLevel",
+		or key == "minLevel" or key == "maxLevel" or key == "areaFilters" or key == "deedFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
 end

@@ -24,11 +24,22 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- Placement, the switches, the list filter and whether objectives are shown (off by
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
-	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel" };
+	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel", "areaFilters", "deedFilters" };
 -- Level bounds are numbers in memory and whole numbers as text on disk, so the
 -- German client's decimal comma cannot break the file.
 local LEVELS = { "minLevel", "maxLevel" };
 local FILTERS = { all = true, open = true, running = true, done = true, available = true };
+
+local function flagSet(value, key)
+	local result = {};
+	local source = type(value) == "table" and value[key] or nil;
+	if type(source) == "table" then
+		for name, enabled in pairs(source) do
+			if type(name) == "string" and (enabled == true or enabled == "true") then result[name] = true; end
+		end
+	end
+	return result;
+end
 
 function S.Load()
 	local stored = nil;
@@ -72,6 +83,8 @@ function S.Load()
 	settings.useIcon = settings.useIcon ~= false;
 	settings.showObjectives = settings.showObjectives == true or settings.showObjectives == "true";
 	if not FILTERS[tostring(settings.filter)] then settings.filter = "all"; end
+	settings.areaFilters = { quests = flagSet(settings.areaFilters, "quests"), deeds = flagSet(settings.areaFilters, "deeds") };
+	settings.deedFilters = { kinds = flagSet(settings.deedFilters, "kinds"), rewards = flagSet(settings.deedFilters, "rewards") };
 	S.current = settings;
 	return settings;
 end

@@ -90,7 +90,13 @@ function Frame:Constructor(title)
 		if not self.dragging then return; end;
 		local display = Turbine.UI.Display;
 		local x, y = display.GetMousePosition();
-		self:SetPosition(self.originX + x - self.dragX, self.originY + y - self.dragY);
+		local left, top = self.originX + x - self.dragX, self.originY + y - self.dragY;
+		local minimum = rawget(self, "dragLimitLeft");
+		if minimum then
+			left = math.max(minimum, math.min(left, display:GetWidth() - self:GetWidth()));
+			top = math.max(0, math.min(top, display:GetHeight() - Theme.TitleBar));
+		end
+		self:SetPosition(left, top);
 	end;
 	self.titleBar.MouseUp = function() self.dragging = false; end;
 

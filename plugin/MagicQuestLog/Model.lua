@@ -300,12 +300,23 @@ function M.Build(records, query, strings, completed, context, options)
 	local questFilters = options.questFilters;
 	local running = options.running or {};
 	local root = { key = "root", name = "root", children = {}, order = {}, items = {}, total = 0 };
+	local navigation = options.navigation;
+	local low, high = tonumber(options.minLevel), tonumber(options.maxLevel);
+	local function countHit(node, finished, underway, counts)
+		local hits = node.hits;
+		hits.all = hits.all + 1;
+		if finished then hits.done = hits.done + 1;
+		elseif underway then hits.running = hits.running + 1;
+		elseif counts then hits.open = hits.open + 1; end
+	end
+	if navigation then root.hits = { all = 0, open = 0, running = 0, done = 0 }; end
 	if completed ~= nil then root.done = 0; end
 	local key = M.ContextKey(context);
 	local function display(record)
 		if record.displayKey ~= key then
 			record.displayName = M.Display(record.name, context, strings);
 			record.searchText = M.Normalize(record.displayName);
+			record.giverSearch = record.g and M.Normalize(record.g) or nil;
 			local captions = {};
 			for _, part in ipairs(record.p or {}) do captions[#captions + 1] = M.Display(part.n, context, strings); end
 			record.pathText = M.Normalize(table.concat(captions, "\1"));
@@ -367,7 +378,8 @@ function M.Build(records, query, strings, completed, context, options)
 		local finished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
 		local counts = attainable(record, finished);
 		local shown = needle == "" or string.find(record.searchText, needle, 1, true) ~= nil
-			or string.find(record.pathText, needle, 1, true) ~= nil;
+			or string.find(record.pathText, needle, 1, true) ~= nil
+			or (record.giverSearch and string.find(record.giverSearch, needle, 1, true) ~= nil);
 		-- The old half of a duplicate stays in the catalog for progress and
 		-- lookup, but never appears a second time in the tree.
 		if record.replaced_by ~= nil then shown = false; end
@@ -381,9 +393,28 @@ function M.Build(records, query, strings, completed, context, options)
 			if shown and questFilters.mScaling then shown = record.ls == 1; end
 			if shown and questFilters.mTaskboard then shown = record.tb == true; end
 		end
+		local parts = record.p or {};
+		if shown and options.areas and next(options.areas) then
+			local area = parts[2] or parts[1];
+			shown = area ~= nil and options.areas[area.k] == true;
+		end
+		if shown and options.deedFilters ~= nil then
+			local kinds, rewards = options.deedFilters.kinds, options.deedFilters.rewards;
+			if next(kinds) then
+				shown = false;
+				for _, part in ipairs(parts) do
+					if kinds[part.k] then shown = true; break; end
+				end
+			end
+			if shown and next(rewards) then
+				shown = (rewards.lp == true and (tonumber(record.lp) or 0) > 0) or false;
+				for _, reward in ipairs(record.rw or {}) do
+					if rewards[reward[1]] or (reward[1] == "c" and rewards.i) then shown = true; break; end
+				end
+			end
+		end
 		-- A level band needs a known level; an unknown one cannot satisfy it.
 		if shown then
-			local low, high = tonumber(options.minLevel), tonumber(options.maxLevel);
 			if low ~= nil or high ~= nil then
 				local level = tonumber(record.l);
 				if level == nil then shown = false;
@@ -391,8 +422,10 @@ function M.Build(records, query, strings, completed, context, options)
 				elseif high ~= nil and level > high then shown = false; end
 			end
 		end
+		local eligible = shown;
+		local underway = running[record.id] ~= nil and not finished;
+		if navigation and eligible then countHit(root, finished, underway, counts); end
 		if shown and filter ~= "all" then
-			local underway = running[record.id] ~= nil and not finished;
 			if filter == "done" then shown = finished;
 			elseif filter == "open" then shown = counts and not finished and not underway;
 			elseif filter == "running" then shown = underway;
@@ -400,15 +433,17 @@ function M.Build(records, query, strings, completed, context, options)
 				shown = M.Available(record, completed, options.level);
 			elseif filter == "available" then shown = false; end
 		end
-		if shown then
-			if counts then
+		if options.countOnly then
+			if shown then root.total = root.total + 1; end
+		elseif shown or (navigation and record.replaced_by == nil) then
+			if shown and counts then
 				root.total = root.total + 1;
 				if finished then root.done = root.done + 1; end
 			end
 			-- Two tree levels only (region or section, then area or book); what lies
 			-- deeper becomes the entry's list section within its area.
 			local node = root;
-			local parts, depth = record.p or {}, 0;
+			local depth = 0;
 			for _, part in ipairs(parts) do
 				depth = depth + 1;
 				if depth > 2 then break; end
@@ -418,10 +453,21 @@ function M.Build(records, query, strings, completed, context, options)
 					child = { key = part.k, name = caption, sortKey = M.SortKey(caption),
 						children = {}, order = {}, items = {}, total = 0, levels = {}, scaling = 0 };
 					if completed ~= nil then child.done = 0; end
+					if navigation then
+						child.hits = { all = 0, open = 0, running = 0, done = 0 };
+						child.progress = { total = 0, done = completed and 0 or nil };
+					end
 					node.children[part.k] = child;
 					table.insert(node.order, child);
 				end
-				if counts then
+				if navigation then
+					if eligible then countHit(child, finished, underway, counts); end
+					if counts then
+						child.progress.total = child.progress.total + 1;
+						if finished then child.progress.done = child.progress.done + 1; end
+					end
+				end
+				if shown and counts then
 					child.total = child.total + 1;
 					if finished then child.done = child.done + 1; end
 				end
@@ -431,9 +477,10 @@ function M.Build(records, query, strings, completed, context, options)
 				end
 				node = child;
 			end
-			table.insert(node.items, record);
+			if shown then table.insert(node.items, record); end
 		end
 	end
+	if options.countOnly then return root.total; end
 	-- Name the alternative that blocks an entry. It may itself be filtered out by
 	-- the search, so the record is looked up in the whole catalog.
 	for _, record in ipairs(records or {}) do
@@ -634,7 +681,9 @@ function M.Detail(record, strings, context, opts)
 	if level ~= nil then
 		head[#head + 1] = strings.level .. " " .. level .. (record.ls == 1 and (" (" .. strings.scaling .. ")") or "");
 	end
-	if record.g ~= nil and record.g ~= "" then head[#head + 1] = string.format(strings.from, record.g); end
+	if not opts.organized and record.g ~= nil and record.g ~= "" then
+		head[#head + 1] = string.format(strings.from, record.g);
+	end
 	if #head > 0 then table.insert(parts, table.concat(head, "  ·  ")); end
 	-- Facts from the game data in one line.
 	local facts = {};
@@ -707,7 +756,19 @@ function M.Detail(record, strings, context, opts)
 	end
 	local description = M.Resolve(record.d, context, strings);
 	if (string.gsub(description, "%s", "")) ~= "" then
-		table.insert(parts, strings.description .. "\n\n" .. description);
+		local block = strings.description .. "\n\n" .. description;
+		if opts.organized then table.insert(parts, 1, block);
+		else table.insert(parts, block); end
+	end
+	if opts.organized then
+		local where = {};
+		if record.g ~= nil and record.g ~= "" then where[#where + 1] = record.g; end
+		local path = record.p or {};
+		local area = path[2] or path[1];
+		if area then where[#where + 1] = M.Display(area.n, context, strings); end
+		if #where > 0 then
+			table.insert(parts, #parts > 0 and 2 or 1, strings.wherewho .. "\n\n" .. table.concat(where, "  ·  "));
+		end
 	end
 	-- Rewards are part of what the quest journal shows before you accept, so they
 	-- stay visible; only the objectives themselves are hidden.
@@ -715,10 +776,11 @@ function M.Detail(record, strings, context, opts)
 		local fixed, choice, extras = {}, {}, {};
 		for _, entry in ipairs(record.rw) do
 			local kind, name = entry[1], M.Resolve(entry[2], context, strings);
-			if kind == "i" then
+			local separate = opts.rewardItems and opts.rewardItems[entry];
+			if kind == "i" and not separate then
 				local count = tonumber(entry[5]) or 1;
 				fixed[#fixed + 1] = (count > 1 and (tostring(count) .. " × ") or "") .. name;
-			elseif kind == "c" then
+			elseif kind == "c" and not separate then
 				choice[#choice + 1] = name;
 			elseif kind == "t" then
 				extras[#extras + 1] = strings.rewardtitle .. ": " .. name;
@@ -777,7 +839,11 @@ function M.Detail(record, strings, context, opts)
 		end
 	end
 	flush();
-	for _, block in ipairs(blocks) do table.insert(parts, block); end
+	if opts.organized and #blocks > 0 then
+		table.insert(parts, 1, strings.whattodo .. "\n\n" .. table.concat(blocks, "\n\n"));
+	else
+		for _, block in ipairs(blocks) do table.insert(parts, block); end
+	end
 	if record.h ~= nil and #record.h > 0 then
 		table.insert(parts, strings.hunting .. " (" .. tostring(#record.h) .. ")\n\n" .. strings.huntinghint);
 	end

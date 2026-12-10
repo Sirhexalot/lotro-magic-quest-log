@@ -3,10 +3,8 @@ import "Turbine.UI";
 import "Turbine.UI.Lotro";
 import "MagicQuestLog.Theme";
 
--- One reusable item tooltip. The client hands plugins no native item tooltip, so
--- this draws the same information in the game's order: name in its quality
--- colour, item level, minimum level. Values are the base record; a scaled item
--- says nothing about higher levels.
+-- One reusable fallback for an item shortcut the client does not accept.
+-- The values belong to the base record, not to a scaled item at another level.
 MagicQuestLog = MagicQuestLog or {};
 
 local Theme = MagicQuestLog.Theme;
@@ -50,6 +48,8 @@ function Tooltip:Build()
 	window:SetVisible(false);
 	self.window = window;
 
+	local background = Solid(window, Theme.Background);
+	background:SetSize(258, 96);
 	self.border = {};
 	for index = 1, 4 do self.border[index] = Solid(window, Theme.Border); end
 
@@ -96,7 +96,8 @@ function Tooltip:Show(owner, model, strings)
 	self.title:SetForeColor(Theme.Quality[meta.q or ""] or Theme.Text);
 
 	local level = meta.il;
-	self.levelLabel:SetText(level ~= nil and (strings.itemlevel or "Item level") .. ": " .. tostring(level) or "");
+	self.levelLabel:SetText(level ~= nil and (strings.itemlevel or "Item level") .. ": " .. tostring(level)
+		.. " (" .. (strings.basevalue or "base record") .. ")" or "");
 	self.levelLabel:SetVisible(level ~= nil);
 	local minimum = meta.ml;
 	self.minLabel:SetText(minimum ~= nil and (strings.minlevel or "Minimum level") .. ": " .. tostring(minimum) or "");

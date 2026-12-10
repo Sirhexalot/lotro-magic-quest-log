@@ -531,6 +531,10 @@ how the list stacks rows — is checked in the game.
 
 ## Changes
 
+**0.7.0** — docked Quests and Deeds tabs, separate panes for areas, results and
+details, status counts and level bounds in the quick-filter bar, and the game's
+item icons next to reward names. Area progress stays independent of filters.
+
 **0.6.0** — deeds come in live, and the catalog has one source.
 - A finished deed is recognised from the client's own line (`You have completed
   the deed …`, `Ihr habt die Tat … vollbracht.`, `Vous avez accompli la
