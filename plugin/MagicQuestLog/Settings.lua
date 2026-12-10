@@ -8,7 +8,7 @@ MagicQuestLog.Settings = S;
 
 local KEY = "MagicQuestLogSettings";
 local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false, filter = "all",
-	minLevel = "", maxLevel = "",
+	onlyHits = true, minLevel = "", maxLevel = "",
 	questFilters = {
 		groupNone = false, groupSmall = false, groupFellowship = false,
 		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
@@ -24,7 +24,7 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- Placement, the switches, the list filter and whether objectives are shown (off by
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
-	"showObjectives", "filter", "questFilters", "minLevel", "maxLevel", "deedFilters" };
+	"showObjectives", "filter", "onlyHits", "questFilters", "minLevel", "maxLevel", "deedFilters" };
 -- Level bounds are numbers in memory and whole numbers as text on disk, so the
 -- German client's decimal comma cannot break the file.
 local LEVELS = { "minLevel", "maxLevel" };
@@ -82,6 +82,9 @@ function S.Load()
 	settings.windowVisible = settings.windowVisible ~= false;
 	settings.useIcon = settings.useIcon ~= false;
 	settings.showObjectives = settings.showObjectives == true or settings.showObjectives == "true";
+	-- On by default: a filter that leaves nothing should not hide that fact behind
+	-- a tree full of dimmed branches.
+	settings.onlyHits = settings.onlyHits ~= false and settings.onlyHits ~= "false";
 	if not FILTERS[tostring(settings.filter)] then settings.filter = "all"; end
 	settings.deedFilters = { kinds = flagSet(settings.deedFilters, "kinds"), rewards = flagSet(settings.deedFilters, "rewards") };
 	S.current = settings;

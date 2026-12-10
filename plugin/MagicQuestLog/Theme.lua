@@ -23,8 +23,9 @@ local Theme = {
 	-- Depth for a game panel: a near-black edge outside, a light edge inside,
 	-- and an inset surface for lists.
 	Inset       = Turbine.UI.Color(0.063, 0.067, 0.075); -- #101113
-	-- Alternating row surface: one step above Inset, so long rows stay apart.
-	RowAlt      = Turbine.UI.Color(0.102, 0.110, 0.125); -- #1a1c20
+	-- Alternating row surface: one clear step above Inset, so long rows stay
+	-- apart; the two tones are close, the section header starts over.
+	RowAlt      = Turbine.UI.Color(0.125, 0.133, 0.149); -- #202226
 	EdgeDark    = Turbine.UI.Color(0.043, 0.047, 0.051); -- #0b0c0d
 	EdgeLight   = Turbine.UI.Color(0.290, 0.298, 0.318); -- #4a4c51
 };

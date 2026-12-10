@@ -317,7 +317,10 @@ assert(window.stepsButton:IsVisible(), "the show-objectives button must be offer
 assert(window.stepsButton:GetText() == MQL.strings.showsteps and MQL.strings.showsteps == "Ziele einblenden", "button says Ziele einblenden");
 local function detailPosition(control)
 	for index = 1, window.detailList:GetItemCount() do
-		if window.detailList:GetItem(index) == control then return index; end
+		local item = window.detailList:GetItem(index);
+		if item == control then return index; end
+		-- A button is a wrapper; its list row carries it in `button`.
+		if rawget(item, "button") == control then return index; end
 	end
 	return 0;
 end
@@ -651,6 +654,8 @@ for _, record in ipairs(MQL.catalogs.quests) do
 end
 assert(tallest ~= nil, "expected a quest record");
 window.expanded = {};
+-- A search keeps the chosen area; this check wants the whole catalog's hits.
+window.areaPath = false;
 window.searchBox:SetText(tallest.displayName);
 window.query = tallest.displayName;
 local tallPath = "|";
@@ -1448,7 +1453,7 @@ local known = 0;
 for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
-		or key == "showObjectives" or key == "filter" or key == "questFilters"
+		or key == "showObjectives" or key == "filter" or key == "onlyHits" or key == "questFilters"
 		or key == "minLevel" or key == "maxLevel" or key == "deedFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
@@ -1801,31 +1806,69 @@ assert(window.emptyLabel:IsVisible(), "without an area and a status the start hi
 print('PASS: a status without an area shows "'
 	.. MQL.strings.allareas .. "  ·  " .. MQL.strings.filterdone .. '" with ' .. tostring(globalHits) .. ' entries');
 
--- 3. While anything narrows, each branch names its hits and empty branches dim.
+-- 3. Structure and filter stay apart: a filter only changes hit numbers and
+-- which branches show. Hit-only is the default; off keeps empty branches dimmed.
+window:ClearFilters();
+local allRows = #window.rows;
+local catalogText = window.countLabel:GetText();
 window:ApplyLevel("121", "121");
-local dimmed, bright = 0, 0;
+local keptLevel121 = #window.rows;
+local bright, dimmed = 0, 0;
 for _, row in ipairs(window.rows) do
 	local text = row.control.count:GetText();
-	assert(string.find(text, "  ·  ", 1, true) ~= nil, "each branch adds its hit count: " .. tostring(text));
+	assert(tonumber(text) ~= nil, "while narrowing the counter is the hit count only: " .. tostring(text));
 	if row.control.dimmed then
 		dimmed = dimmed + 1;
 		assert(row.control.label.foreColor == window.dim, "a branch without hits is dimmed");
 	else
 		bright = bright + 1;
+		assert(tonumber(text) > 0, "a drawn branch has hits");
+	end
+	local bar = rawget(row.control, "bar");
+	assert(bar == nil or not bar:IsVisible(), "progress bars hide while a filter narrows");
+end
+assert(bright > 0 and #window.rows < allRows, "level 121 keeps the hit branches and hides the rest");
+assert(dimmed == 0, "with Nur Treffer on no empty branch is drawn");
+assert(window.countLabel:GetText() == catalogText, "the footer catalog ignores the level band: "
+	.. tostring(window.countLabel:GetText()));
+-- Off keeps the empty branches, dimmed and collapsed.
+window:SetOnlyHits(false);
+local emptySeen, nested = 0, false;
+for _, row in ipairs(window.rows) do
+	if row.control.dimmed then
+		emptySeen = emptySeen + 1;
+		for _, other in ipairs(window.rows) do
+			if other.control.depth > row.control.depth
+				and string.sub(other.control.path, 1, #row.control.path) == row.control.path then
+				nested = true;
+			end
+		end
 	end
 end
-assert(dimmed > 0 and bright > 0, "level 121 leaves empty and hit branches: " .. tostring(dimmed) .. "/" .. tostring(bright));
+assert(emptySeen > 0, "Nur Treffer off shows the empty branches again");
+assert(not nested, "an empty branch stays collapsed");
+assert(window.onlyHits == false, "the switch is off");
+window:SetOnlyHits(true);
+assert(window.onlyHits == true and #window.rows < allRows, "Nur Treffer on hides them again");
+-- A level band with no entry at all names the filter over the middle list.
+window:ApplyLevel("9999", "9999");
+assert(window.shownResults == 0, "level 9999 has no entries");
+assert(string.find(window.emptyLabel:GetText(), window.strings.filterlevel, 1, true) ~= nil
+	and string.find(window.emptyLabel:GetText(), "9999", 1, true) ~= nil,
+	"the empty line names the filter: " .. tostring(window.emptyLabel:GetText()));
+assert(window.emptyReset:IsVisible(), "the reset action is offered");
 window:ClearFilters();
-local rows = 0;
-for _, row in ipairs(window.rows) do
-	assert(string.find(row.control.count:GetText(), "  ·  ", 1, true) == nil,
-		"no hit count without narrowing: " .. tostring(row.control.count:GetText()));
-	assert(not row.control.dimmed, "nothing is dimmed without narrowing");
-	rows = rows + 1;
-end
-assert(rows > 0, "the tree has rows after the reset");
-print('PASS: level 121 dims ' .. tostring(dimmed) .. ' branches without hits, ' .. tostring(bright)
-	.. ' keep theirs; the reset shows progress only again');
+assert(window.root.total > 0 and window.countLabel:GetText() == catalogText,
+	"the reset brings the whole catalog back");
+-- A status switch reuses the prepared catalog: no second Model.Build.
+local builds, originalBuild = 0, MQL.Model.Build;
+MQL.Model.Build = function(...) builds = builds + 1; return originalBuild(...); end;
+window:SetFilter("open");
+window:SetFilter("all");
+assert(builds == 0, "a status switch must not build the catalog again: " .. tostring(builds));
+MQL.Model.Build = originalBuild;
+print('PASS: level 121 hides ' .. tostring(allRows - keptLevel121) .. ' branches without hits and keeps the catalog total; '
+	.. 'Nur Treffer off shows them dimmed and collapsed, on hides them again; a status switch builds nothing');
 
 -- 4. Fixed detail header: 88 px for one- and two-line titles, title 44 px with
 -- at most two lines, meta line with the status, blocks starting 12 px below.
@@ -1994,6 +2037,11 @@ local first, second, third = window.results:GetItem(2), window.results:GetItem(3
 assert(first.baseBack == MQL.Theme.Inset and first.backColor == MQL.Theme.Inset, "the first row starts on Inset");
 assert(second.baseBack == MQL.Theme.RowAlt and second.backColor == MQL.Theme.RowAlt, "the next row alternates");
 assert(third.backColor == MQL.Theme.Inset, "a section header starts the stripe count again");
+-- Two near but visible tones: the stripes must be told apart on a dark panel.
+local altTone, insetTone = MQL.Theme.RowAlt, MQL.Theme.Inset;
+local toneDelta = math.abs(altTone[1] - insetTone[1]) + math.abs(altTone[2] - insetTone[2])
+	+ math.abs(altTone[3] - insetTone[3]);
+assert(toneDelta >= 0.10, "the stripe tones are too close to see: " .. tostring(toneDelta));
 assert(first.separator ~= nil and first.separator.backColor == MQL.Theme.EdgeDark, "each entry has a dark edge");
 -- Selection overrides the stripe and restores it when another row is chosen.
 second.MouseClick(second, {});
@@ -2058,11 +2106,14 @@ window:ShowDetails({ id = "70000EEE", name = "Ohne Inhalt", p = {}, s = {}, t = 
 assert(window:DetailText() == "", "no block without content, no placeholder line");
 assert(window.detailList:GetItemCount() == 0, "no empty block is laid out");
 assert(not string.find(window.detailMeta:GetText(), "–", 1, true), "no placeholder dash in the meta line");
--- A title reward alone leaves no empty "Rewards" heading.
+-- A title reward is content: the heading stays and names it as a text row.
 window:ShowDetails({ id = "70000EE2", name = "Nur Titel", p = {}, s = {}, t = {},
 	rw = { { "t", "Ein Titel" } } });
-assert(not string.find(window:DetailText(), MQL.strings.rewards, 1, true),
-	"no rewards heading without item rows");
+assert(string.find(window:DetailText(), MQL.strings.rewards, 1, true) ~= nil,
+	"a title reward keeps its section heading");
+assert(string.find(window:DetailText(), MQL.strings.rewardtitle .. ": Ein Titel", 1, true) ~= nil,
+	"the title reward is a named row, not an empty section");
+assert(window.rewardStrip:IsVisible(), "the reward block exists");
 -- No spoilers: while objectives are hidden the map needs the giver position.
 -- A placed objective alone must not produce a button or a coordinate.
 local hiddenMap = { id = "70000F01", name = "Versteckte Karte",
@@ -2218,6 +2269,317 @@ window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
 print('PASS: groups are third-level tree nodes (Nachbar 17, Umherziehende Bedrohungen 5, Auftrag 46), list without a duplicate header, search finds them');
+
+-- 10. Detail rows are list rows: nothing floats over the sections, no row
+-- overlaps the next, the status is one short word right and the meta is cut.
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+local keptCompleted, keptRunning, keptLevel = window.completed, window.running, window.level;
+window.completed = { ["70000F21"] = true };
+window.running = { ["70000F22"] = 1 };
+window.level = 150;
+local longName = "Die sehr lange Aufgabe mit einem Titel, der über zwei Zeilen laufen muss und noch deutlich weiter geht";
+local prerequisites = { MQL.catalogs.quests[2].id, MQL.catalogs.quests[3].id };
+local overlap = {
+	id = "70000F20", name = longName, displayName = longName,
+	d = "Eine lange Beschreibung, die den Abschnitt tragen muss und über mehrere Zeilen läuft.",
+	p = { { k = "region:Eriador", n = "Eriador" }, { k = "zone:Bree-land", n = "Bree-land" } },
+	vl = 150, lp = 5, dy = 1, rp = -1, gr = 2, ix = 1, tl = 120, sc = 1,
+	v = prerequisites, vb = 1, s = {}, t = {}, rw = {},
+};
+window:ShowDetails(overlap);
+local list = window.detailList;
+local function listIndex(control)
+	for index = 1, list:GetItemCount() do
+		local item = list:GetItem(index);
+		if item == control or rawget(item, "button") == control then return index; end
+	end
+	return 0;
+end
+local function headingIndex(text)
+	for index = 1, list:GetItemCount() do
+		if rawget(list:GetItem(index), "heading") == text then return index; end
+	end
+	return 0;
+end
+local function textIndex(text)
+	for index = 1, list:GetItemCount() do
+		if rawget(list:GetItem(index), "text") == text then return index; end
+	end
+	return 0;
+end
+-- Lay the rows out the way the client's list box does: stacked by height.
+local stacked = 0;
+for index = 1, list:GetItemCount() do
+	local item = list:GetItem(index);
+	item:SetPosition(0, stacked);
+	stacked = stacked + item:GetHeight();
+end
+assert(list:GetItemCount() >= 10, "the record lays out its blocks: " .. tostring(list:GetItemCount()));
+for index = 1, list:GetItemCount() do
+	local item = list:GetItem(index);
+	assert(rawget(item, "control") == nil, "every detail item is a real control, not a button wrapper");
+	assert(item:GetWidth() <= list:GetWidth() - 12, "a detail row keeps clear of the scroll bar");
+	if index > 1 then
+		local before = list:GetItem(index - 1);
+		assert(before:GetTop() + before:GetHeight() <= item:GetTop(), "detail rows must not overlap");
+	end
+end
+local whereHeading = headingIndex(window.strings.wherewho2);
+local objectivesHeading = headingIndex(window.strings.objectives);
+local descriptionHeading = headingIndex(window.strings.description);
+local requirementHeading = headingIndex(window.strings.requirements);
+assert(descriptionHeading > 0 and whereHeading > descriptionHeading
+	and objectivesHeading > whereHeading and requirementHeading > objectivesHeading,
+	"blocks run description, who and where, objectives, requirements");
+local hintRow = textIndex(window.strings.nogiver);
+local stepsRow = listIndex(window.stepsButton);
+assert(hintRow > whereHeading and stepsRow > hintRow, "the switch sits below the hint, inside the objectives block");
+assert(list:GetItem(stepsRow):GetTop() - (list:GetItem(hintRow):GetTop() + list:GetItem(hintRow):GetHeight()) >= 6,
+	"the switch keeps 6 px below the hint");
+-- Fonts: section titles are Verdana14 capitals in Weak, body 14, meta 12.
+local descriptionRow = list:GetItem(descriptionHeading);
+assert(descriptionRow.label.font == window.sectionFont and window.sectionFont == Turbine.UI.Lotro.Font.Verdana14,
+	"section titles use Verdana14");
+assert(descriptionRow.label:GetText() == string.upper(window.strings.description), "section titles are capitals");
+assert(descriptionRow.label.foreColor == window.dim, "section titles are Weak");
+assert(window.body == Turbine.UI.Lotro.Font.Verdana14 and window.small == Turbine.UI.Lotro.Font.Verdana12,
+	"body is 14, small is 12");
+-- The status is one short word in a 96 px right column; the meta is cut.
+assert(window.detailStatusText:GetText() == window.strings.statusopen, "the status reads Offen: "
+	.. tostring(window.detailStatusText:GetText()));
+assert(window.detailStatusText.multiline == false, "the status stays on one line");
+assert(window.detailStatusText:GetWidth() == 96, "96 px are reserved for the status");
+assert(window.detailMeta.multiline == false, "the meta line never wraps");
+assert(window.detailMeta:GetLeft() + window.detailMeta:GetWidth() <= window.detailStatusText:GetLeft(),
+	"meta and status never share a line");
+assert(string.find(window.detailMeta:GetText(), "…", 1, true) ~= nil, "a long meta line is cut: "
+	.. tostring(window.detailMeta:GetText()));
+-- A long requirement wraps at the pane width and gets a measured height.
+local longRequirement = false;
+for index = requirementHeading + 1, list:GetItemCount() do
+	local item = list:GetItem(index);
+	if rawget(item, "heading") ~= nil then break; end
+	if item:GetHeight() > window:LineHeight() then longRequirement = true; end
+	assert(item:GetWidth() <= list:GetWidth() - 12, "a requirement line stays off the scroll bar");
+end
+assert(longRequirement, "a long requirement wraps to a measured height");
+window.completed, window.running, window.level = keptCompleted, keptRunning, keptLevel;
+window:ShowDetails(nil);
+print('PASS: detail rows stay in the list without overlap (title ' .. tostring(#longName) .. ' chars), the switch sits 6 px below its hint, the status is one word in 96 px and the meta is cut');
+
+-- 11. Three row states without a new texture: ring, ring plus Running dot, tick.
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+local statusRecords = {
+	{ id = "70000F31", name = "Offen", p = {}, s = {}, t = {} },
+	{ id = "70000F32", name = "Begonnen", p = {}, s = {}, t = {} },
+	{ id = "70000F33", name = "Erledigt", p = {}, s = {}, t = {} },
+	{ id = "70000F34", name = "Erledigt und laufend", p = {}, s = {}, t = {} },
+};
+local keptCompleted2, keptRunning2 = window.completed, window.running;
+window.completed = { ["70000F33"] = true, ["70000F34"] = true };
+window.running = { ["70000F32"] = 1, ["70000F34"] = 1 };
+window.query = "";
+window.results:ClearItems();
+window.resultActions = {};
+for index = 1, #statusRecords do
+	window:AddEntry(statusRecords[index], statusRecords, #statusRecords, index, index);
+end
+local openRow, runningRow, doneRow, bothRow = window.results:GetItem(1), window.results:GetItem(2),
+	window.results:GetItem(3), window.results:GetItem(4);
+assert(openRow.state == "open" and openRow.status.background == MQL.Icons.todo and not openRow.status.dot:IsVisible(),
+	"an open row carries the empty ring");
+assert(runningRow.state == "running" and runningRow.status.background == MQL.Icons.todo
+	and runningRow.status.dot:IsVisible() and runningRow.status.dot.backColor == MQL.Theme.Running,
+	"a started row adds the Running dot to the ring");
+assert(string.find(runningRow.text:GetText(), MQL.strings.inprogress, 1, true) ~= nil,
+	"the started row keeps the words in Arbeit behind the name");
+assert(string.find(runningRow.text:GetText(), "#7FA6C9", 1, true) ~= nil,
+	"the words in Arbeit take the Running hue");
+assert(doneRow.state == "done" and doneRow.status.background == MQL.Icons.done and not doneRow.status.dot:IsVisible(),
+	"a done row shows the green tick");
+assert(bothRow.state == "done" and bothRow.status.background == MQL.Icons.done
+	and not bothRow.status.dot:IsVisible()
+	and string.find(bothRow.text:GetText(), MQL.strings.inprogress, 1, true) == nil,
+	"done wins over running: no dot, no in Arbeit");
+assert(openRow.status:GetLeft() >= 4, "the mark keeps 4 px to the left edge");
+window.completed, window.running = keptCompleted2, keptRunning2;
+window.results:ClearItems();
+window.resultActions = {};
+print('PASS: row states are told apart by ring, ring with a Running dot and the green tick; done wins over running');
+
+-- 12. Tabs: no light frame, only near-black seams; the active tab keeps its fill
+-- and 3 px accent edge. The header is one row of 26 px controls.
+for _, tab in ipairs({ window.tabQuest, window.tabDeed }) do
+	for _, edge in ipairs(tab.edges or {}) do
+		assert(edge.backColor == MQL.Theme.EdgeDark, "a tab seam is near-black, never Border or EdgeLight");
+	end
+end
+assert(window.tabPlateEdge.backColor == MQL.Theme.EdgeDark, "the plate edge is near-black");
+window.tabQuest:SetActive(true);
+window.tabDeed:SetActive(false);
+assert(window.tabQuest.fill.backColor == MQL.Theme.Selection, "the active tab carries the selection surface");
+assert(window.tabQuest.bar:IsVisible() and window.tabQuest.bar:GetWidth() == 3,
+	"the active tab keeps its 3 px accent edge");
+assert(not window.tabDeed.bar:IsVisible(), "an inactive tab has no accent edge");
+window.tabQuest:SetActive(false);
+assert(window.searchBox:GetTop() == window.searchLabel:GetTop()
+	and window.searchBox:GetTop() == window.clearButton:GetTop(), "search, label and clear share one top edge");
+assert(window.searchBox:GetHeight() == 26 and window.searchLabel:GetHeight() == 26
+	and window.clearButton:GetHeight() == 26, "the search row is 26 px high");
+local centre = window.searchBox:GetTop() + 13;
+assert(window.searchIcon:GetTop() + window.searchIcon:GetHeight() / 2 == centre, "the magnifier is centred");
+assert(window.clearIcon:GetTop() + window.clearIcon:GetHeight() / 2 == centre, "the clear icon is centred");
+for _, name in ipairs({ "open", "running", "done", "all" }) do
+	local button = window.filterButtons[name];
+	assert(button:GetHeight() == 26 and button:GetTop() == window.filterButtons.all:GetTop(),
+		"status buttons share 26 px and one top edge");
+end
+assert(window.onlyHitsButton:GetText() == window.strings.onlyhits, "the hits-only switch is labelled");
+assert(window.filterHint:GetText() == window.strings.filterhint, "the filter dialog explains the chaining");
+print('PASS: tabs carry only near-black seams and one 3 px accent edge; search row and status buttons share 26 px tops');
+
+-- 13. A chosen area with no hits keeps the selection and offers two ways out.
+window:ClearFilters();
+window:SetOnlyHits(true);
+window:ApplyLevel("121", "121");
+local zeroZone, zeroRegion = nil, nil;
+local regionsWithHits = 0;
+for _, region in ipairs(window.root.order) do
+	if (region.hits.all or 0) > 0 then regionsWithHits = regionsWithHits + 1; end
+	for _, zone in ipairs(region.order) do
+		if zeroZone == nil and (zone.progress.total or 0) > 0 and (zone.hits.all or 0) == 0 then
+			zeroZone, zeroRegion = zone, region;
+		end
+	end
+end
+assert(zeroZone ~= nil and regionsWithHits > 0, "a zone without hits at level 121 is needed");
+window:ClearFilters();
+window:SetOnlyHits(true);
+local regionKey, zoneKey = zeroRegion.key, zeroZone.key;
+local regionPath = "|0/" .. tostring(regionKey);
+local zonePath = regionPath .. "1/" .. tostring(zoneKey);
+local zoneNode = window.root.children[regionKey].children[zoneKey];
+window.areaPath = zonePath;
+window.expanded[regionPath] = true;
+window:Rebuild();
+window:ShowArea(zoneNode);
+window:RenderResults();
+window:Layout();
+window:ApplyLevel("121", "121");
+assert(window.areaPath == zonePath, "the chosen area survives the filter");
+assert(window.shownResults == 0, "the chosen area has no hits at level 121");
+assert(string.find(window.emptyLabel:GetText(), zoneNode.name, 1, true) ~= nil,
+	"the empty line names the area: " .. tostring(window.emptyLabel:GetText()));
+assert(string.find(window.emptyLabel:GetText(), "0", 1, true) ~= nil, "and says 0 hits");
+assert(window.emptyReset:IsVisible() and window.emptyAllAreas:IsVisible(), "both ways out are offered");
+assert(window.emptyAllAreas:GetText() == window.strings.hitsallareas, "the second action is named");
+local keptRow = nil;
+for _, row in ipairs(window.rows) do
+	if row.control.path == zonePath then keptRow = row.control; end
+end
+assert(keptRow ~= nil and keptRow.dimmed, "the chosen area stays visible and dimmed under Nur Treffer");
+local otherName, otherHits = window:BestOtherArea(window:HitStatus());
+if otherHits > 0 then
+	assert(string.find(window.emptyLabel:GetText(), otherName, 1, true) ~= nil,
+		"the empty line names the next chance: " .. tostring(window.emptyLabel:GetText()));
+end
+-- A status switch keeps the area choice.
+window:SetFilter("open");
+assert(window.areaPath == zonePath, "a status switch must not change the area");
+window:SetFilter("all");
+-- The second action lifts the choice and lists the global hits.
+window.emptyAllAreas.Click();
+assert(window.areaPath == false, "the all-areas action lifts the choice");
+assert(window.shownResults > 0, "the global hits of the filter are listed");
+-- The first action keeps the choice and brings its hits back.
+window.areaPath = zonePath;
+window:ShowArea(zoneNode);
+window:RenderResults();
+window.emptyReset.Click();
+assert(window.areaPath == zonePath, "the reset keeps the chosen area");
+assert(window.shownResults > 0, "the reset brings the area's hits back");
+-- Clearing the search restores the choice too.
+window:Search("bilbo");
+window:Search("");
+assert(window.areaPath == zonePath, "clearing the search restores the chosen area");
+assert(window.shownResults > 0, "and its list");
+window:ClearFilters();
+window:SetOnlyHits(true);
+print('PASS: a filter-empty area keeps its dimmed selection, names the area and the next chance, and both actions work');
+
+-- 14. Free tree space means all areas; the tree foot expands and collapses.
+window:ClearFilters();
+window:SetOnlyHits(true);
+window.expanded = {};
+window.searchExpanded = {};
+window.areaPath = false;
+window.allAreas = false;
+window:Rebuild(true);
+window:Layout();
+assert(window.treeSpacer:IsVisible(), "the free space below the rows has a click area");
+assert(window.treeSpacer:GetTop() >= window.tree:GetTop(), "the spacer sits inside the tree");
+assert(window.tree:GetTop() + window.tree:GetHeight() == window.treeBar:GetTop(),
+	"the tree gives exactly 26 px to its foot bar");
+assert(window.treeBar:GetHeight() == 26, "the foot bar is 26 px high");
+assert(window.expandAll:GetHeight() == 24 and window.expandAll:GetTop() >= window.treeBar:GetTop(),
+	"the expand button sits in the foot bar");
+assert(window.expandAll:GetText() == window.strings.expandall
+	and window.collapseAll:GetText() == window.strings.collapseall, "both tree buttons are labelled");
+assert(window.expandAll.label.font == Turbine.UI.Lotro.Font.Verdana12, "the tree buttons use Verdana12");
+-- Choose a region first, so the selection has something to lose.
+local firstRegion = window.root.order[1];
+local firstPath = "|0/" .. tostring(firstRegion.key);
+window.expanded[firstPath] = true;
+window:Rebuild();
+window:Layout();
+local firstIndex = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	if rawget(row, "path") == firstPath then firstIndex = index; end
+end
+assert(firstIndex ~= nil, "the first region must be a row");
+gameTime = gameTime + 0.2;
+window.tree.selected = firstIndex;
+window.tree.SelectedIndexChanged();
+assert(window.areaPath == firstPath and window.allAreas == false, "the region is chosen");
+window:Layout();
+window.treeSpacer.MouseClick(window.treeSpacer, {});
+assert(window.areaPath == false, "a click into free space lifts the area choice");
+assert(window.allAreas == true, "and switches to the all-areas view");
+assert(window.shownResults > 0, "the middle lists the current filter across all areas");
+assert(window.resultsHeading:GetText() == window.strings.allareas, "the heading says Alle Gebiete: "
+	.. tostring(window.resultsHeading:GetText()));
+assert(window.highlightedTree == false, "the tree selection highlight is cleared");
+-- Expand all opens every level; collapse returns to the start without losing
+-- the area or the counters.
+window.areaPath = firstPath;
+window.allAreas = false;
+window.expanded = {};
+window:Rebuild();
+window:Layout();
+local startRows = window.tree:GetItemCount();
+local regionRow = window.tree:GetItem(firstIndex);
+local startCount = regionRow.count:GetText();
+window.treeScroll:SetValue(37);
+window.expandAll.Click();
+assert(window.tree:GetItemCount() > startRows + 20, "expand all opens every branch: "
+	.. tostring(startRows) .. " -> " .. tostring(window.tree:GetItemCount()));
+assert(window.areaPath == firstPath, "expand all keeps the chosen area");
+assert(window.treeScroll:GetValue() == 37, "expand all keeps the scroll position");
+assert(window.tree:GetItem(firstIndex).count:GetText() == startCount, "the counters stay unchanged");
+window.collapseAll.Click();
+assert(window.tree:GetItemCount() == startRows, "collapse all restores the start rows");
+assert(window.areaPath == firstPath, "collapse all keeps the chosen area");
+window.expanded = {};
+window.areaPath = false;
+window.allAreas = false;
+window:Rebuild(true);
+print('PASS: free tree space switches to all areas; the 26 px foot expands every level and collapses back, keeping area and scroll');
+
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

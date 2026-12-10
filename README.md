@@ -38,6 +38,14 @@ Its **Progress** page also brings your older progress into the plugin (see below
   board) narrow the same way. Active filters appear as removable chips. Bounds
   are stored as whole numbers in text, so a German client's decimal comma cannot
   break the settings file.
+- **Structure and filter stay apart.** The tree always keeps every area; a
+  search, level band, dialog filter or a status other than *all* only changes the
+  hit numbers: each branch then names its hits alone (no second number beside a
+  progress bar), empty branches are dimmed and closed, and **Hits only** (on by
+  default, beside *Filters …*) hides them altogether. The chosen area stays in
+  the tree even when it has no hits. **Expand all** and **Collapse all** under the
+  tree open or close every level; clicking the free space below the last branch
+  returns to *All areas*.
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.
@@ -50,8 +58,12 @@ Its **Progress** page also brings your older progress into the plugin (see below
   counters ("44/75") come from the LOTRO Companion import, matched by objective
   and condition number, and say so. Requirements are marked done or open.
 - Clicking an area shows its level range and its finished/total count. The footer
-  names all three numbers separately: area progress, catalogue finished/total and
-  the matches in the middle pane.
+  names all three numbers separately: area progress, the **unfiltered** catalogue
+  (finished/total) and the matches in the middle pane — a search or level band
+  never looks like a smaller catalogue. With no hits at all, the middle pane names
+  the filter; in a chosen area it says which area is empty, which other area has
+  the next hits, and offers *Reset filters* and *Matches in all areas* without
+  silently dropping the choice.
 - The counters show what a character can still do, not what merely exists: a
   **session play** is never written to the journal, and of two quests that rule
   each other out only one can be taken. Both are marked in the tree ("session
@@ -576,7 +588,14 @@ map texture, with a giver pin, numbered objective rings and one objectives
 switch; a clicked ring marks its step in the detail blocks. The map needs no
 second plugin and no quickslot. Tree counters stay on one line, a status without
 a selected area lists its entries across all areas, and narrowing the list also
-shows each branch's hit count and dims branches without hits.
+shows each branch's hit count and dims branches without hits. The detail pane
+keeps every block in one list — description, who and where, objectives, rewards,
+requirements, chain — with Verdana14 section titles and body, a short status word
+(Open/Started/Done) on the right and a cut, never wrapped, meta line. Result rows
+tell three states with the ring alone: empty, ring plus a Running dot for
+"started", green tick for done. Tabs and the plate carry only near-black seams;
+the header is one row of 26 px controls; map markers are drawn on a transparent
+ground and only once their ring texture has loaded.
 
 **0.6.0** — deeds come in live, and the catalog has one source.
 - A finished deed is recognised from the client's own line (`You have completed

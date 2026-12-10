@@ -391,6 +391,13 @@ function M.Build(records, query, strings, completed, context, options)
 		-- search keeps: a stale flag would otherwise be shown later.
 		local finished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
 		local counts = attainable(record, finished);
+		-- The footer names the whole catalog, never the filtered set. This tally
+		-- follows the same countable set as the per-node progress and ignores
+		-- search, level, facets and status.
+		if counts and record.replaced_by == nil then
+			root.catalogTotal = (root.catalogTotal or 0) + 1;
+			if finished then root.catalogDone = (root.catalogDone or 0) + 1; end
+		end
 		local shown = needle == "" or string.find(record.searchText, needle, 1, true) ~= nil
 			or string.find(record.pathText, needle, 1, true) ~= nil
 			or (record.giverSearch and string.find(record.giverSearch, needle, 1, true) ~= nil);

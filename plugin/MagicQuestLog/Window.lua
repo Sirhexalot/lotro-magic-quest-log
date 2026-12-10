@@ -64,6 +64,35 @@ local function makeStatusMark(parent, size)
 	return mark;
 end
 
+--- A result row's state, told apart without a new texture: an empty ring (open),
+--- the same ring with a small Running dot inside (started), a green tick (done).
+local function makeRowStatus(parent)
+	local mark = makeImage(parent, "todo");
+	local dot = Turbine.UI.Control();
+	dot:SetParent(mark);
+	dot:SetBackColor(MagicQuestLog.Theme.Running);
+	dot:SetMouseVisible(false);
+	dot:SetSize(6, 6);
+	dot:SetPosition(3, 3);
+	dot:SetVisible(false);
+	mark.dot = dot;
+	function mark:SetState(state)
+		if state == "done" then
+			self:SetBackground(ICONS.done);
+			self.dot:SetVisible(false);
+		elseif state == "running" then
+			self:SetBackground(ICONS.todo);
+			self.dot:SetVisible(true);
+		else
+			self:SetBackground(ICONS.todo);
+			self.dot:SetVisible(false);
+		end
+		self.state = state;
+	end
+	mark:SetState("open");
+	return mark;
+end
+
 local function makeLabel(parent, font, colour, text)
 	local label = Turbine.UI.Label();
 	label:SetParent(parent);
@@ -127,11 +156,14 @@ local function makeTab(parent, text, icon)
 	root:SetMouseVisible(true);
 	local fill = Solid(root, Theme.Surface);
 	fill:SetSize(root:GetWidth(), TAB_HEIGHT);
-	local edges = {};
-	for index = 1, 3 do
-		edges[index] = rule(root, Theme.Border);
-		if index == 3 then edges[index]:SetWidth(1); edges[index]:SetHeight(TAB_HEIGHT); end
-	end
+	-- No light frame: the tab is set off from the plate and the window by two
+	-- near-black seams only (Theme.EdgeDark), never Border or EdgeLight. The
+	-- active tab carries its selection fill and the 3 px accent edge alone.
+	local edges = { rule(root, Theme.EdgeDark), rule(root, Theme.EdgeDark) };
+	edges[1]:SetPosition(0, TAB_HEIGHT - 1);
+	edges[1]:SetSize(TAB_WIDTH, 1);
+	edges[2]:SetPosition(TAB_WIDTH - 1, 0);
+	edges[2]:SetSize(1, TAB_HEIGHT);
 	local bar = Solid(root, Theme.Accent);
 	bar:SetPosition(1, 3);
 	bar:SetSize(3, TAB_HEIGHT - 6);
@@ -146,7 +178,8 @@ local function makeTab(parent, text, icon)
 	label:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
 	label:SetZOrder(4);
 
-	local tab = { root = root, fill = fill, bar = bar, label = label, image = image, active = false, hovered = false };
+	local tab = { root = root, fill = fill, bar = bar, label = label, image = image, edges = edges,
+		active = false, hovered = false };
 	local function paint()
 		local active = tab.active == true;
 		local hovered = tab.hovered == true;
@@ -231,6 +264,10 @@ function Window:Constructor(strings, catalogs)
 
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
+	self.onlyHits = stored.onlyHits ~= false;
+	-- True while the middle pane shows all areas although none is chosen; the
+	-- start hint is only for a fresh window.
+	self.allAreas = false;
 	self.minLevel = tonumber(stored.minLevel) or false;
 	self.maxLevel = tonumber(stored.maxLevel) or false;
 	self.questFilters = stored.questFilters or {};
@@ -291,9 +328,10 @@ function Window:Constructor(strings, catalogs)
 	self.tabs:SetMouseVisible(false);
 	self.tabPlate = Solid(self.tabs, Theme.Background);
 	self.tabPlate:SetSize(TAB_WIDTH, TAB_HEIGHT * 2);
-	local plateEdge = Solid(self.tabPlate, Theme.Border);
+	local plateEdge = Solid(self.tabPlate, Theme.EdgeDark);
 	plateEdge:SetPosition(0, 0);
 	plateEdge:SetSize(1, TAB_HEIGHT * 2);
+	self.tabPlateEdge = plateEdge;
 	self.tabQuest = makeTab(self.tabs, strings.quests, "quests");
 	self.tabDeed = makeTab(self.tabs, strings.deeds, "deeds");
 	self.tabQuest.root:SetPosition(0, 0);
@@ -383,6 +421,14 @@ function Window:Constructor(strings, catalogs)
 	self.questFilterButton:SetFont(self.body);
 	self.questFilterButton.Click = function() self:OpenQuestFilter(); end;
 
+	-- Right beside the filter switch: hit-only branches, remembered between
+	-- sessions. Off keeps empty branches visible but dimmed.
+	self.onlyHitsButton = FlatButton(strings.onlyhits);
+	self.onlyHitsButton:SetParent(self);
+	self.onlyHitsButton:SetSize(120, 26);
+	self.onlyHitsButton:SetFont(self.body);
+	self.onlyHitsButton.Click = function() self:SetOnlyHits(not self.onlyHits); end;
+
 	-- Active filters, one row with its own surface and a label, so a chip never
 	-- hangs in the air between the header and the list.
 	self.chipSurface = Solid(self, Theme.Inset);
@@ -417,6 +463,28 @@ function Window:Constructor(strings, catalogs)
 		local line = Solid(self, Theme.EdgeDark);
 		self.treeEdge[index] = line;
 	end
+	-- A click into the free space below the last branch means "all areas"; the
+	-- spacer is sized in Layout and stays invisible while the rows fill the tree.
+	self.treeSpacer = Turbine.UI.Control();
+	self.treeSpacer:SetParent(self);
+	self.treeSpacer:SetMouseVisible(true);
+	self.treeSpacer:SetZOrder(50);
+	self.treeSpacer.MouseClick = function(_, args)
+		if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
+		self:ShowAllAreas();
+	end
+	-- The tree's foot: expand or collapse every branch without losing the area.
+	self.treeBar = Solid(self, Theme.Surface);
+	self.treeBarEdge = rule(self, Theme.EdgeDark);
+	self.expandAll = FlatButton(strings.expandall);
+	self.collapseAll = FlatButton(strings.collapseall);
+	for _, button in ipairs({ self.expandAll, self.collapseAll }) do
+		button:SetParent(self);
+		button:SetSize(120, 24);
+		button:SetFont(self.small);
+	end
+	self.expandAll.Click = function() self:ExpandAll(); end;
+	self.collapseAll.Click = function() self:CollapseAll(); end;
 	self.tree.SelectedIndexChanged = function()
 		-- The click itself already ran the row action; the selection event that
 		-- follows it must not run the same action a second time.
@@ -448,12 +516,21 @@ function Window:Constructor(strings, catalogs)
 		if action ~= nil then action(); end
 	end
 	self.emptyLabel = makeLabel(self, self.body, self.dim);
+	self.emptyLabel:SetMultiline(true);
 	self.emptyReset = FlatButton(strings.clearfilters);
 	self.emptyReset:SetParent(self);
 	self.emptyReset:SetSize(180, 26);
 	self.emptyReset:SetFont(self.body);
 	self.emptyReset:SetVisible(false);
 	self.emptyReset.Click = function() self:ClearFilters(); end;
+	-- Second way out of an empty area: drop the area choice and list the hits
+	-- across all areas, without a jump that would lose the selection silently.
+	self.emptyAllAreas = FlatButton(strings.hitsallareas);
+	self.emptyAllAreas:SetParent(self);
+	self.emptyAllAreas:SetSize(220, 26);
+	self.emptyAllAreas:SetFont(self.body);
+	self.emptyAllAreas:SetVisible(false);
+	self.emptyAllAreas.Click = function() self:ShowAllAreas(); end;
 
 	-- Detail pane: fixed title and meta line, then a scrollable list of blocks.
 	self.detailSurface = Solid(self, Theme.Surface);
@@ -731,6 +808,7 @@ function Window:SetKind(kind)
 	if self.kind == kind then return; end
 	self.kind = kind;
 	self.areaPath = false;
+	self.allAreas = false;
 	if self.filter == "available" and kind ~= "quests" then self.filter = "all"; end
 	self.expanded = {};
 	self:ShowDetails(nil);
@@ -786,7 +864,8 @@ function Window:Rebuild(force)
 		self.treeCacheKey = key;
 		self.rowCache = {};
 		self.resultsKey = false;
-		if self.areaPath and self.areaNodes[self.areaPath] == nil then self.areaPath = false; end
+		-- The chosen area is kept: a filter that leaves it without hits must not
+		-- quietly drop the selection. The tree draws it dimmed instead.
 	end
 	self:RenderChips();
 	self:RenderTree();
@@ -833,9 +912,9 @@ function Window:RenderResults()
 		-- A branch chosen during the search keeps the search and shows its own
 		-- hits; without one the whole catalogue's hits are listed.
 		if node == nil then node, global = self.root, true; end
-	elseif node == nil and status ~= "all" then
-		-- No area picked yet: a status button shows its list across all areas
-		-- instead of doing nothing. The heading says so.
+	elseif node == nil and (status ~= "all" or self:HasNarrowing() or self.allAreas) then
+		-- No area picked: a status button or any other narrowing shows its list
+		-- across all areas instead of doing nothing. The heading says so.
 		node, global = self.root, true;
 	end
 	if node == nil then
@@ -844,9 +923,16 @@ function Window:RenderResults()
 		self.resultActions = {};
 		self.highlightedResult = false;
 		self.resultsHeading:SetText("");
-		self.emptyLabel:SetText(self.strings.startguide);
-		self.emptyLabel:SetVisible(true);
-		self.emptyReset:SetVisible(false);
+		if self:HasNarrowing() then
+			-- The filter leaves nothing anywhere: name it over the empty list
+			-- instead of pretending the window has just been opened.
+			self:EmptyHint(nil, status);
+		else
+			self.emptyLabel:SetText(self.strings.startguide);
+			self.emptyLabel:SetVisible(true);
+			self.emptyReset:SetVisible(false);
+			self.emptyAllAreas:SetVisible(false);
+		end
 		self.shownResults = 0;
 		self:RenderStatusButtons(nil);
 		self.building = false;
@@ -864,7 +950,11 @@ function Window:RenderResults()
 				self.strings.searchresults, self.query, node.name, #list, self.strings.results));
 		end
 	elseif global then
-		self.resultsHeading:SetText(self.strings.allareas .. "  ·  " .. self.strings["filter" .. status]);
+		-- Name what narrows the list, not only the status button; without any
+		-- narrowing the heading is just "All areas".
+		local summary = self:FilterSummary();
+		self.resultsHeading:SetText(summary == ""
+			and self.strings.allareas or (self.strings.allareas .. "  ·  " .. summary));
 	else
 		self.resultsHeading:SetText(node.name);
 	end
@@ -900,9 +990,7 @@ function Window:RenderResults()
 	end
 	self.shownResults = #sorted;
 	if #sorted == 0 then
-		self.emptyLabel:SetText(self.strings.emptyresults);
-		self.emptyLabel:SetVisible(true);
-		self.emptyReset:SetVisible(self.query ~= "" or self:HasNarrowing());
+		self:EmptyHint(node, searching, status);
 		self.shownResults = 0;
 		self.building = false;
 		self:RenderFooter();
@@ -910,6 +998,7 @@ function Window:RenderResults()
 	end
 	self.emptyLabel:SetVisible(false);
 	self.emptyReset:SetVisible(false);
+	self.emptyAllAreas:SetVisible(false);
 	local limited = math.min(#sorted, self.visibleResults);
 	if searching then
 		self:AddEntries(sorted, limited, "S" .. tostring(self.query), false);
@@ -954,6 +1043,58 @@ function Window:HasNarrowing()
 	for _, flag in pairs((self.deedFilters or {}).kinds or {}) do if flag == true then return true; end; end
 	for _, flag in pairs((self.deedFilters or {}).rewards or {}) do if flag == true then return true; end; end
 	return false;
+end
+
+--- What narrows the view, in a few words for the empty line.
+function Window:FilterSummary()
+	local parts = {};
+	if self.query ~= "" then
+		parts[#parts + 1] = self.strings.searchresults .. " " .. self.query;
+	end
+	if self.minLevel or self.maxLevel then
+		local low = self.minLevel and tostring(self.minLevel) or "…";
+		local high = self.maxLevel and tostring(self.maxLevel) or "…";
+		parts[#parts + 1] = self.strings.filterlevel .. " " .. low .. "–" .. high;
+	end
+	if self.filter ~= "all" then
+		parts[#parts + 1] = self.strings["filter" .. tostring(self.filter)] or tostring(self.filter);
+	end
+	return table.concat(parts, "  ·  ");
+end
+
+--- The region with the most hits beside the chosen one: named as the next
+--- chance, never used to jump there behind the player's back.
+function Window:BestOtherArea(status)
+	local bestName, bestHits = nil, 0;
+	for _, child in ipairs((self.root and self.root.order) or {}) do
+		local hits = (child.hits ~= nil and child.hits[status or self:HitStatus()]) or 0;
+		if hits > bestHits then bestName, bestHits = child.name, hits; end
+	end
+	return bestName, bestHits;
+end
+
+--- The middle pane's empty line: which area has no hits, and the next chance.
+--- The area choice is never dropped here; the two buttons below offer the way out.
+function Window:EmptyHint(node, status)
+	local narrowing = self:HasNarrowing();
+	-- The root means the global list across all areas, not a chosen area.
+	if node == self.root then node = nil; end
+	local text = nil;
+	if node ~= nil then
+		text = string.format(self.strings.noareahits, node.name);
+		local name, hits = self:BestOtherArea(status);
+		if hits > 0 and name ~= nil then
+			text = text .. "\n" .. string.format(self.strings.hitselsewhere, hits, name);
+		end
+	else
+		local summary = self:FilterSummary();
+		if summary == "" then summary = self.strings.questfiltertitle; end
+		text = string.format(self.strings.nohitsfilter, summary);
+	end
+	self.emptyLabel:SetText(text);
+	self.emptyLabel:SetVisible(true);
+	self.emptyReset:SetVisible(self.query ~= "" or narrowing);
+	self.emptyAllAreas:SetVisible(node ~= nil);
 end
 
 --- The status the tree counts against: the one the middle list shows.
@@ -1058,11 +1199,16 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	row:SetBackColor(row.baseBack);
 	row:SetMouseVisible(true);
 	if self.completed and not record.sessionPlay and not record.excluded and not record.monsterPlay then
-		local mark = makeStatusMark(row, 12);
-		mark:SetDone(self.completed[record.id] == true);
+		local state = "open";
+		if self.completed[record.id] == true then state = "done";
+		elseif self.running and self.running[record.id] ~= nil then state = "running"; end
+		local mark = makeRowStatus(row);
+		mark:SetState(state);
 		row.status = mark;
+		row.state = state;
 	else
 		row.status = false;
+		row.state = "unknown";
 	end
 	local label = makeLabel(row, self.body, self.trim);
 	label:SetMultiline(true);
@@ -1074,7 +1220,9 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	end
 	if record.twin and record.g ~= nil then name = name .. "  –  " .. record.g; end
 	if self.running and self.running[record.id] ~= nil and not (self.completed and self.completed[record.id]) then
-		name = name .. "   (" .. self.strings.inprogress .. ")";
+		-- Still behind the name, never a column of its own; the Running hue makes
+		-- the state readable beside the ring and its dot.
+		name = name .. "   <rgb=#7FA6C9>(" .. self.strings.inprogress .. ")</rgb>";
 	end
 	if record.sessionPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.sessionplay .. ")";
 	elseif record.monsterPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.monsterplay .. ")";
@@ -1112,16 +1260,36 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	end;
 end
 
+--- Is this path the chosen area or one of its ancestors? A child path extends
+--- its parent by the depth digit, so a prefix followed by a digit is a match.
+function Window:KeepsPath(path)
+	local area = self.areaPath;
+	if not area then return false; end
+	if area == path then return true; end
+	if string.sub(area, 1, #path) ~= path then return false; end
+	return string.match(string.sub(area, #path + 1, #path + 1), "^%d$") ~= nil;
+end
+
 --- A branch row: name left, finished/total right, bar underneath.
 function Window:AddNode(node, depth, parentPath)
 	local path = parentPath .. depth .. "/" .. tostring(node.key);
 	local hasChildren = #node.order > 0;
 	local searching = self.query ~= "";
-	-- While searching, the tree is pruned to matching branches and the numbers
-	-- are hits, not progress. Children open on a click, not before.
-	if searching and (node.hits == nil or (node.hits.all or 0) == 0) then return; end
+	-- Two layers stay apart: the tree keeps every area (structure), while the
+	-- filter only changes the hit numbers and which branches are shown. The
+	-- chosen area always stays visible, so the window's state never goes away.
+	local narrowing = self:HasNarrowing();
+	local hits = (node.hits ~= nil and node.hits[self:HitStatus()]) or 0;
+	local dimmed = narrowing and hits == 0;
+	local keep = self:KeepsPath(path);
+	if narrowing and self.onlyHits and dimmed and not keep then return; end
 	self.areaNodes[path] = node;
-	local open = searching and (self.searchExpanded[path] == true) or (not searching and self.expanded[path] == true);
+	-- An empty branch is collapsed; only a branch with content opens on a click.
+	local open = false;
+	if not dimmed then
+		open = searching and (self.searchExpanded[path] == true)
+			or (not searching and self.expanded[path] == true);
+	end
 	local row = self.rowCache[path];
 	if row == nil then
 		row = Turbine.UI.Control();
@@ -1129,6 +1297,7 @@ function Window:AddNode(node, depth, parentPath)
 		row:SetBackColor(Theme.Inset);
 		row:SetMouseVisible(true);
 		row.depth = depth;
+		row.path = path;
 		if hasChildren then
 			row.marker = makeImage(row, "closed");
 		else
@@ -1151,25 +1320,19 @@ function Window:AddNode(node, depth, parentPath)
 		self.rowCache[path] = row;
 	end
 	-- While anything narrows the list (search, level, dialog facets or a status
-	-- other than "all"), each branch also names how many entries the click would
-	-- leave, and a branch without any is dimmed. The bar stays progress.
-	local narrowing = self:HasNarrowing();
-	local hits = nil;
-	if node.hits ~= nil then hits = node.hits[self:HitStatus()]; end
+	-- other than "all"), each branch names how many hits the click would leave,
+	-- and the progress bar steps aside: never two numbers side by side.
 	local progress = node.progress or node;
 	local counter = Model.Counter(progress);
-	if searching and node.hits ~= nil then
-		counter = tostring(node.hits.all or 0);
-	elseif narrowing and hits ~= nil then
-		counter = counter .. "  ·  " .. tostring(hits);
-	end
+	if narrowing then counter = tostring(hits); end
 	row.count:SetText(counter);
 	row.count:SetMultiline(false);
 	row.hitsAll = (node.hits ~= nil and node.hits.all) or 0;
-	row.label:SetForeColor((narrowing and not searching and hits == 0) and self.dim or self.trim);
-	row.dimmed = narrowing and not searching and hits == 0;
+	row.hits = hits;
+	row.label:SetForeColor(dimmed and self.dim or self.trim);
+	row.dimmed = dimmed;
 	local bar = rawget(row, "bar");
-	if bar ~= nil then bar:SetVisible(not searching); end
+	if bar ~= nil then bar:SetVisible(not narrowing); end
 	row:SetBackColor(self.areaPath == path and self.selectedBack or Theme.Inset);
 	if row.marker then row.marker:SetBackground(ICONS[open and "open" or "closed"]); end
 	row.click = function()
@@ -1183,6 +1346,7 @@ function Window:AddNode(node, depth, parentPath)
 		local started = MagicQuestLog.Perf.Now();
 		local searching = self.query ~= "";
 		self.areaPath = path;
+		self.allAreas = false;
 		self.visibleResults = PAGE;
 		-- A click during a search filters the list to this branch and keeps the
 		-- search alive; only the X clears it.
@@ -1213,8 +1377,81 @@ function Window:AddNode(node, depth, parentPath)
 	self.actions[self.tree:GetItemCount()] = row.click;
 	self.rows[#self.rows + 1] = { control = row, list = self.tree };
 	self:Sizes(row, self.tree);
-	if not open then return; end
+	-- An empty branch stays closed, but the way down to the chosen area is
+	-- opened far enough that its dimmed row is actually visible.
+	local descend = open or (keep and self.areaPath ~= path);
+	if not descend then return; end
 	for _, child in ipairs(node.order) do self:AddNode(child, depth + 1, path); end
+end
+
+--- The tree's scroll position, kept across a redraw of the same view.
+local function treeScrollValue(self)
+	local value = 0;
+	pcall(function() value = self.treeScroll:GetValue() or 0; end);
+	return value;
+end
+local function restoreTreeScroll(self, value)
+	if value == nil or value <= 0 then return; end
+	pcall(function() self.treeScroll:SetValue(value); end);
+end
+
+--- Every path that has children, all three levels, opened at once.
+function Window:ExpandAll()
+	local scroll = treeScrollValue(self);
+	local function walk(node, depth, parentPath)
+		local path = parentPath .. depth .. "/" .. tostring(node.key);
+		if #node.order == 0 then return; end
+		self.expanded[path] = true;
+		for _, child in ipairs(node.order) do walk(child, depth + 1, path); end
+	end
+	for _, region in ipairs((self.root and self.root.order) or {}) do walk(region, 0, "|"); end
+	self:RenderTree();
+	self:RenderResults();
+	self:RenderFooter();
+	self:Layout();
+	restoreTreeScroll(self, scroll);
+end
+
+--- Back to the start: no branch is open, the area choice and counters stay.
+function Window:CollapseAll()
+	local scroll = treeScrollValue(self);
+	self.expanded = {};
+	self.searchExpanded = {};
+	self:RenderTree();
+	self:RenderResults();
+	self:RenderFooter();
+	self:Layout();
+	restoreTreeScroll(self, scroll);
+end
+
+--- Lift the area choice and list the current filter across all areas. Used by
+--- the free space under the last branch and by the empty area's second action.
+function Window:ShowAllAreas()
+	self.areaPath = false;
+	self.allAreas = true;
+	self.visibleResults = PAGE;
+	if self.highlightedTree then
+		self.highlightedTree:SetBackColor(Theme.Inset);
+		self.highlightedTree = false;
+	end
+	self:RenderResults();
+	self:RenderFooter();
+	self:ShowDetails(nil);
+	self:Layout();
+	return true;
+end
+
+--- Hit-only branches, right beside the filter switch. Only the tree changes;
+--- the catalog pass and the middle list stay as they are.
+function Window:SetOnlyHits(value)
+	self.onlyHits = value == true;
+	local settingsNow = MagicQuestLog.Settings.Get();
+	settingsNow.onlyHits = self.onlyHits;
+	MagicQuestLog.Settings.Save();
+	self.onlyHitsButton:SetActive(self.onlyHits);
+	self:RenderTree();
+	self:RenderFooter();
+	self:Layout();
 end
 
 function Window:RenderFooter()
@@ -1229,14 +1466,15 @@ function Window:RenderFooter()
 	self.hitsLabel:SetText(self.strings.hitslabel .. ": " .. tostring(shown));
 end
 
+--- The middle footer number is always the whole catalog, never the filtered
+--- set: a search or a level band must not look like a smaller catalog.
 function Window:CountText()
-	local total = self.root and self.root.total or 0;
-	local finished = self.completed and self.root and self.root.done or nil;
-	if self.query ~= "" then
-		local line = self.strings.searchresults .. " " .. tostring(total) .. " " .. self.strings.results;
-		if finished ~= nil then line = line .. "  ·  " .. self.strings.filterdone .. " " .. tostring(finished); end
-		return line;
+	local root = self.root;
+	if root == nil then
+		return self.strings.catalog .. ": 0 " .. self.strings.results;
 	end
+	local total = root.catalogTotal or root.total or 0;
+	local finished = self.completed and (root.catalogDone or root.done) or nil;
 	if finished == nil then
 		return self.strings.catalog .. ": " .. tostring(total) .. " " .. self.strings.results;
 	end
@@ -1249,13 +1487,17 @@ end
 function Window:Layout()
 	local width, height = self:GetWidth(), self:GetHeight();
 	local compact = width < 1010;
-	local statusTop = ROW + 32;
-	local levelTop = compact and (statusTop + 30) or statusTop;
+	-- One row height for the header: the search row and the status buttons share
+	-- 26 px, and every control of a row shares its top edge.
+	local BAR_H = 26;
+	local ROW_GAP = 8;
+	local statusTop = ROW + BAR_H + ROW_GAP;
+	local levelTop = compact and (statusTop + BAR_H + 6) or statusTop;
 	-- The chips wrap instead of running past the right edge; the body moves down
 	-- by exactly the number of rows the row needs.
 	local chipList = {};
 	for _, chip in ipairs(self.chipButtons) do if chip:IsVisible() then chipList[#chipList + 1] = chip; end; end
-	local chipsTop = levelTop + 30;
+	local chipsTop = levelTop + BAR_H + 6;
 	local chipStart = MARGIN + 60;
 	local chipLimit = width - MARGIN;
 	local chipRows, chipPlan = 0, {};
@@ -1281,19 +1523,23 @@ function Window:Layout()
 	self.toolbarEdge:SetPosition(2, bodyTop - 3);
 	self.toolbarEdge:SetSize(width - 4, 1);
 
-	self.searchIcon:SetPosition(MARGIN, ROW + 6);
+	self.searchIcon:SetPosition(MARGIN, ROW + math.floor((BAR_H - ICON_SIZE.search) / 2));
 	self.searchLabel:SetPosition(MARGIN + 22, ROW);
-	self.searchLabel:SetSize(190, 28);
+	self.searchLabel:SetSize(190, BAR_H);
+	self.searchLabel:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
 	local boxLeft = MARGIN + 216;
 	self.clearButton:SetPosition(width - MARGIN - 80, ROW);
-	self.clearIcon:SetPosition(width - MARGIN - 72, ROW + 7);
-	self.searchBox:SetPosition(boxLeft, ROW + 2);
-	self.searchBox:SetSize(math.max(80, width - MARGIN - 88 - boxLeft), 24);
+	self.clearButton:SetSize(80, BAR_H);
+	self.clearIcon:SetPosition(width - MARGIN - 72, ROW + math.floor((BAR_H - ICON_SIZE.clear) / 2));
+	self.searchBox:SetPosition(boxLeft, ROW);
+	self.searchBox:SetSize(math.max(80, width - MARGIN - 88 - boxLeft), BAR_H);
 
 	local filterWidth = 96;
 	local levelWidth = 250;
+	local onlyWidth = math.min(180, math.max(120, 24 + self:TextWidth(self.strings.onlyhits, "body")));
 	local filterLeft = MARGIN;
-	local statusRoom = compact and (width - MARGIN * 2) or (width - MARGIN * 2 - levelWidth - filterWidth - 16);
+	local statusRoom = compact and (width - MARGIN * 2)
+		or (width - MARGIN * 2 - levelWidth - filterWidth - onlyWidth - 24);
 	local total = 0;
 	for _, name in ipairs(STATUSES) do
 		total = total + math.max(70, 24 + self:TextWidth(self.filterButtons[name]:GetText(), "body"));
@@ -1303,7 +1549,7 @@ function Window:Layout()
 	for _, name in ipairs(STATUSES) do
 		local button = self.filterButtons[name];
 		local buttonWidth = math.floor(math.max(70, 24 + self:TextWidth(button:GetText(), "body")) * scale);
-		button:SetSize(buttonWidth, 26);
+		button:SetSize(buttonWidth, BAR_H);
 		button:SetPosition(filterLeft, statusTop);
 		filterLeft = filterLeft + buttonWidth + 6;
 	end
@@ -1320,6 +1566,10 @@ function Window:Layout()
 	self.levelTo:SetSize(44, 24);
 	self.questFilterButton:SetPosition(width - MARGIN - filterWidth, levelTop);
 	self.questFilterButton:SetSize(filterWidth, 26);
+	-- "Hits only" sits directly beside the filter switch, on the same row.
+	self.onlyHitsButton:SetSize(onlyWidth, 26);
+	self.onlyHitsButton:SetPosition(width - MARGIN - filterWidth - 8 - onlyWidth, levelTop);
+	self.onlyHitsButton:SetActive(self.onlyHits == true);
 
 	self.chipSurface:SetPosition(MARGIN, chipsTop);
 	self.chipSurface:SetSize(width - MARGIN * 2, math.max(1, chipBlock));
@@ -1345,14 +1595,27 @@ function Window:Layout()
 	local detailLeft = resultsLeft + resultsWidth + MARGIN;
 	local detailWidth = math.max(220, width - MARGIN - detailLeft);
 
+	-- The tree gives 26 px to its foot bar; everything else keeps its place.
+	local TREE_BAR = 26;
+	local treeHeight = math.max(80, bodyHeight - TREE_BAR);
+	self.treeHeight = treeHeight;
 	self.tree:SetPosition(MARGIN, bodyTop);
-	self.tree:SetSize(treeWidth, bodyHeight);
+	self.tree:SetSize(treeWidth, treeHeight);
 	self.treeEdge[1]:SetPosition(MARGIN - 1, bodyTop - 1); self.treeEdge[1]:SetSize(treeWidth + 2, 1);
-	self.treeEdge[2]:SetPosition(MARGIN - 1, bodyTop + bodyHeight); self.treeEdge[2]:SetSize(treeWidth + 2, 1);
-	self.treeEdge[3]:SetPosition(MARGIN - 1, bodyTop - 1); self.treeEdge[3]:SetSize(1, bodyHeight + 1);
-	self.treeEdge[4]:SetPosition(MARGIN + treeWidth, bodyTop - 1); self.treeEdge[4]:SetSize(1, bodyHeight + 1);
+	self.treeEdge[2]:SetPosition(MARGIN - 1, bodyTop + treeHeight); self.treeEdge[2]:SetSize(treeWidth + 2, 1);
+	self.treeEdge[3]:SetPosition(MARGIN - 1, bodyTop - 1); self.treeEdge[3]:SetSize(1, treeHeight + 1);
+	self.treeEdge[4]:SetPosition(MARGIN + treeWidth, bodyTop - 1); self.treeEdge[4]:SetSize(1, treeHeight + 1);
 	self.treeScroll:SetPosition(treeWidth - 13, 0);
-	self.treeScroll:SetHeight(bodyHeight - 2);
+	self.treeScroll:SetHeight(treeHeight - 2);
+	self.treeBar:SetPosition(MARGIN, bodyTop + treeHeight);
+	self.treeBar:SetSize(treeWidth, TREE_BAR);
+	self.treeBarEdge:SetPosition(MARGIN, bodyTop + treeHeight - 1);
+	self.treeBarEdge:SetSize(treeWidth, 1);
+	local half = math.max(60, math.floor((treeWidth - 6) / 2));
+	self.expandAll:SetPosition(MARGIN + 3, bodyTop + treeHeight + 1);
+	self.expandAll:SetSize(half, 24);
+	self.collapseAll:SetPosition(MARGIN + 3 + half + 2, bodyTop + treeHeight + 1);
+	self.collapseAll:SetSize(math.max(60, treeWidth - 6 - half), 24);
 
 	self.resultsHeading:SetPosition(resultsLeft, bodyTop - 2);
 	self.resultsHeading:SetSize(resultsWidth, 24);
@@ -1361,9 +1624,11 @@ function Window:Layout()
 	self.resultsScroll:SetPosition(resultsWidth - 13, 0);
 	self.resultsScroll:SetHeight(math.max(40, bodyHeight - 26));
 	self.emptyLabel:SetPosition(resultsLeft + 8, bodyTop + 40);
-	self.emptyLabel:SetSize(resultsWidth - 16, 60);
-	self.emptyReset:SetPosition(resultsLeft + 8, bodyTop + 104);
-	self.emptyReset:SetSize(math.min(200, resultsWidth - 16), 26);
+	self.emptyLabel:SetSize(resultsWidth - 16, 46);
+	self.emptyReset:SetPosition(resultsLeft + 8, bodyTop + 92);
+	self.emptyReset:SetSize(math.min(220, resultsWidth - 16), 26);
+	self.emptyAllAreas:SetPosition(resultsLeft + 8, bodyTop + 124);
+	self.emptyAllAreas:SetSize(math.min(220, resultsWidth - 16), 26);
 
 	self.detailSurface:SetPosition(detailLeft - 1, bodyTop);
 	self.detailSurface:SetSize(detailWidth + 2, bodyHeight);
@@ -1379,19 +1644,27 @@ function Window:Layout()
 	self.detailTitle:SetPosition(detailLeft + PAD_X, bodyTop + PAD_Y);
 	self.detailTitle:SetSize(textWidth, 44);
 	local metaTop = bodyTop + PAD_Y + 44;
+	-- The status word owns a fixed 96 px column on the right, the dot sits at the
+	-- edge, and the meta line takes the rest on one line: it is cut, never wrapped.
+	local STATUS_WIDTH, STATUS_MARK, STATUS_GAP = 96, 12, 4;
+	local textRight = detailLeft + PAD_X + textWidth;
+	local metaWidth = math.max(40, textWidth - STATUS_WIDTH - STATUS_MARK - STATUS_GAP * 2);
 	self.detailMeta:SetPosition(detailLeft + PAD_X, metaTop);
-	self.detailMeta:SetSize(math.max(80, textWidth - 96), 20);
-	self.detailStatusText:SetPosition(detailLeft + detailWidth - PAD_X - 12 - 4 - 64, metaTop);
-	self.detailStatusText:SetSize(64, 20);
+	self.detailMeta:SetSize(metaWidth, 20);
+	self.detailMeta:SetMultiline(false);
+	self.detailMeta:SetText(self:FitText(self.detailMetaFull or "", metaWidth, "small"));
+	self.detailStatusText:SetPosition(textRight - STATUS_MARK - STATUS_GAP - STATUS_WIDTH, metaTop);
+	self.detailStatusText:SetSize(STATUS_WIDTH, 20);
+	self.detailStatusText:SetMultiline(false);
 	self.detailStatusText:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-	self.detailStatus:SetPosition(detailLeft + detailWidth - PAD_X - 12, metaTop + 4);
+	self.detailStatus:SetPosition(textRight - STATUS_MARK, metaTop + 4);
 	self.detailList:SetPosition(detailLeft + PAD_X, bodyTop + headerHeight + 12);
 	self.detailList:SetSize(math.max(80, detailWidth - PAD_X * 2),
 		math.max(60, bodyHeight - headerHeight - 12 - footerHeight - 12));
 	self.detailScroll:SetPosition(math.max(0, self.detailList:GetWidth() - 12), 0);
 	self.detailScroll:SetHeight(self.detailList:GetHeight());
 	self.sourceLabel:SetPosition(detailLeft + PAD_X, bodyTop + bodyHeight - footerHeight);
-	self.sourceLabel:SetSize(math.max(80, detailWidth - PAD_X * 2), footerHeight);
+	self.sourceLabel:SetSize(math.max(80, detailWidth - 40), footerHeight);
 	-- At most two lines of title; the full text stays in the tooltip.
 	local fullTitle = self.detailTitleFull;
 	if type(fullTitle) == "string" then
@@ -1420,9 +1693,36 @@ function Window:Layout()
 	self.busyLabel:SetSize(resultsWidth - 12, 24);
 
 	for _, row in ipairs(self.rows) do self:Sizes(row.control, row.list); end
+	-- Free space below the last branch: one invisible control that means
+	-- "all areas" when clicked. It never covers a row.
+	local used = 0;
+	for _, row in ipairs(self.rows) do used = used + (row.control:GetHeight() or 0); end
+	local free = treeHeight - used;
+	self.treeSpacer:SetPosition(MARGIN, bodyTop + used);
+	self.treeSpacer:SetSize(math.max(1, treeWidth - 12), math.max(1, free));
+	self.treeSpacer:SetVisible(free > 4);
 	-- Detail blocks are measured against the pane width. A resized window rebuilds
 	-- them, so no line keeps the old width and overlaps its neighbour.
 	if widthChanged and not self.refreshingDetail then self:RefreshDetail(); end
+end
+
+--- Cut a one-line text to a pixel width with an ellipsis. The meta line never
+--- wraps: a long property list would otherwise push into the status column.
+function Window:FitText(text, width, which)
+	text = tostring(text or "");
+	local factor = (which == "small") and 6.3 or 7.5;
+	-- Characters, not bytes: a cut byte would break an umlaut in half.
+	local count = select(2, string.gsub(text, "[^\128-\191]", ""));
+	local allowed = math.max(4, math.floor(math.max(1, width) / factor));
+	if count <= allowed then return text; end
+	local index, seen = 1, 0;
+	while index <= #text and seen < allowed - 1 do
+		local byte = string.byte(text, index);
+		local length = (byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1;
+		seen = seen + 1;
+		index = index + length;
+	end
+	return string.sub(text, 1, index - 1) .. "…";
 end
 
 function Window:TextWidth(text, which)
@@ -1654,26 +1954,54 @@ function Window:AddDetailGap(height)
 	self:AddDetailItem(gap);
 end
 
---- Section title: 1 px line, 6 px air, 14 px text, 24 px in all.
+--- One width for every detail line: the pane column minus 40 px, so the scroll
+--- bar and both margins stay free.
+function Window:DetailTextWidth()
+	return math.max(40, (self.detailWidth or 320) - 40);
+end
+
+--- A button as its own list row. A list box positions real controls only: the
+--- FlatButton wrapper is a table, and handing it to AddItem left it floating at
+--- the list origin, over the first heading.
+function Window:AddDetailButton(button)
+	local total = self:DetailTextWidth();
+	local row = Turbine.UI.Control();
+	row:SetSize(total, 26);
+	row:SetBackColor(Theme.Surface);
+	row:SetMouseVisible(true);
+	button:SetParent(row);
+	button:SetPosition(0, 0);
+	button:SetSize(math.min(190, total), 26);
+	button:SetVisible(true);
+	row.button = button;
+	self:AddDetailItem(row);
+	return row;
+end
+
+--- Section title: 1 px line, 6 px air, one line of Verdana14 capitals in Weak,
+--- 24 px in all. It is a body line, never a smaller third size.
 function Window:AddDetailHeading(text)
-	local width = math.max(40, (self.detailWidth or 320) - 40);
+	local width = self:DetailTextWidth();
 	local heading = Turbine.UI.Control();
 	heading:SetSize(width, 24);
 	heading:SetBackColor(Theme.Surface);
 	heading:SetMouseVisible(false);
+	heading.heading = text;
 	local line = rule(heading, Theme.Border);
 	line:SetPosition(0, 0);
 	line:SetSize(width, 1);
-	local label = makeLabel(heading, self.body, self.dim, string.upper(text));
-	label:SetPosition(2, 7);
-	label:SetSize(math.max(20, width - 4), 14);
+	local label = makeLabel(heading, self.sectionFont, self.dim, string.upper(text));
+	label:SetPosition(2, 1);
+	label:SetSize(math.max(20, width - 4), 22);
+	label:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+	heading.label = label;
 	self:AddDetailItem(heading);
 	self.detailStrings[#self.detailStrings + 1] = text;
 	return heading;
 end
 
 function Window:AddDetailText(text, colour, font, silent, maxLines, minHeight)
-	local width = math.max(40, (self.detailWidth or 320) - 40);
+	local width = self:DetailTextWidth();
 	local limit = (tonumber(maxLines) or 60) * self:LineHeight();
 	local label = makeLabel(self.detailList, font or self.body, colour or self.trim);
 	label:SetMultiline(true);
@@ -1688,7 +2016,7 @@ end
 --- Caption of one step. The step a player picked on the map is marked with the
 --- selection surface and an accent edge; the rest stay plain. Nothing scrolls.
 function Window:AddDetailStepHeading(text, marked)
-	local width = math.max(40, (self.detailWidth or 320) - 40);
+	local width = self:DetailTextWidth();
 	local row = Turbine.UI.Control();
 	row:SetSize(width, 24);
 	row:SetBackColor(marked and Theme.Selection or Theme.Surface);
@@ -1700,9 +2028,10 @@ function Window:AddDetailStepHeading(text, marked)
 		edge:SetSize(3, 24);
 		row.edge = edge;
 	end
-	local label = makeLabel(row, self.small, marked and self.accent or self.dim, text);
-	label:SetPosition(8, 0);
-	label:SetSize(math.max(40, width - 10), 24);
+	local label = makeLabel(row, self.sectionFont, marked and self.accent or self.dim, text);
+	label:SetPosition(8, 1);
+	label:SetSize(math.max(40, width - 10), 22);
+	label:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
 	row.label = label;
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = text;
@@ -1711,7 +2040,7 @@ function Window:AddDetailStepHeading(text, marked)
 end
 
 function Window:AddDetailRow(labelText, valueText)
-	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local total = self:DetailTextWidth();
 	local width = math.max(40, total - 88);
 	local height = math.max(22, self:RowHeight(tostring(valueText or ""), width));
 	local row = Turbine.UI.Control();
@@ -1731,7 +2060,7 @@ function Window:AddDetailRow(labelText, valueText)
 end
 
 function Window:AddDetailStep(text, counter, done)
-	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local total = self:DetailTextWidth();
 	local width = math.max(40, total - 20 - 72);
 	local row = Turbine.UI.Control();
 	row:SetSize(total, 22);
@@ -1761,25 +2090,34 @@ function Window:AddDetailStep(text, counter, done)
 	return row
 end
 
---- One requirement: 22 px, wrapping, with the state in the weak colour.
+--- One requirement: body text (14) wrapping to the full pane width, with its
+--- state in a small right-hand column. The height is measured, so a long line
+--- never runs into its neighbour or the scroll bar.
 function Window:AddDetailRequirement(text)
-	local total = math.max(40, (self.detailWidth or 320) - 40);
+	local total = self:DetailTextWidth();
 	local body, state = string.match(text, "^(.-)%s+%(([^()]+)%)$");
 	local row = Turbine.UI.Control();
 	row:SetBackColor(Theme.Surface);
 	row:SetMouseVisible(false);
-	local height = math.max(22, self:RowHeight(text, total));
+	local stateText = nil;
+	if state ~= nil and (body or "") ~= "" then stateText = "(" .. state .. ")"; end
+	local stateWidth = 0;
+	if stateText ~= nil then
+		stateWidth = math.min(120, math.max(44, self:TextWidth(stateText, "small") + 6));
+	end
+	local bodyWidth = math.max(40, total - stateWidth - (stateText ~= nil and 8 or 0));
+	local height = math.max(22, self:TextHeight(body or text, bodyWidth, 400));
 	row:SetSize(total, height);
 	local label = makeLabel(row, self.body, self.trim, body or text);
 	label:SetMultiline(true);
 	label:SetPosition(0, 0);
-	label:SetSize(total, height);
-	if state ~= nil and (body or "") ~= "" then
-		local used = self:TextWidth(body, "body");
-		local suffix = makeLabel(row, self.small, self.dim, "  (" .. state .. ")");
-		suffix:SetPosition(math.min(total - 20, used + 2), 2);
-		suffix:SetSize(math.max(20, total - used - 4), 18);
-		label:SetSize(math.min(total, used + 4), height);
+	label:SetSize(bodyWidth, height);
+	if stateText ~= nil then
+		local suffix = makeLabel(row, self.small, self.dim, stateText);
+		suffix:SetMultiline(false);
+		suffix:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+		suffix:SetPosition(total - stateWidth, 0);
+		suffix:SetSize(stateWidth, math.min(height, 20));
 	end
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = text;
@@ -1787,8 +2125,10 @@ function Window:AddDetailRequirement(text)
 end
 
 --- Rewards as one section: icon, name, optional count and "choose one" line.
+--- Title, virtue, trait and emote rewards have no item icon; they are named as
+--- text rows so a "Rewards" heading never stands over nothing.
 function Window:BuildRewards(rewards)
-	local width = math.max(120, (self.detailWidth or 320) - 40);
+	local width = self:DetailTextWidth();
 	local rows = {};
 	for _, item in ipairs(rewards) do
 		if (item.kind == "i" or item.kind == "c") and item.id ~= nil then rows[#rows + 1] = item; end
@@ -1825,7 +2165,7 @@ function Window:BuildRewards(rewards)
 			quick:SetSize(ICON, ICON);
 			quick:SetAllowDrop(false);
 			quick:SetZOrder(2);
-			local label = makeLabel(holder, self.small, self.trim);
+			local label = makeLabel(holder, self.body, self.trim);
 			label:SetPosition(TILE + GAP, 0);
 			label:SetMultiline(true);
 			label:SetSize(math.max(20, width - TILE - GAP - COUNT), TILE);
@@ -1841,6 +2181,12 @@ function Window:BuildRewards(rewards)
 		end
 		slot.item = item;
 		local text = item.name;
+		local prefix = nil;
+		if item.kind == "t" then prefix = self.strings.rewardtitle;
+		elseif item.kind == "v" then prefix = self.strings.virtue;
+		elseif item.kind == "tr" then prefix = self.strings.trait;
+		elseif item.kind == "e" then prefix = self.strings.emote; end
+		if prefix ~= nil then text = prefix .. ": " .. text; end
 		local textWidth = math.max(20, width - TILE - GAP - COUNT);
 		if item.kind == "c" then text = text .. "\n" .. self.strings.choice; end
 		-- 44 px for one line, 56 for a wrapped name, 62 with "Choose one".
@@ -1918,7 +2264,7 @@ function Window:ShowSource(record)
 	-- One fixed line in the footer, never scrolled with the blocks.
 	self.sourceLabel:SetText(string.format("llb.sirhexalot.de/%s/%s/%s",
 		language, entity, string.upper(id)));
-	self.sourceLabel:SetSize(math.max(80, (self.detailWidth or 320) - 28), 24);
+	self.sourceLabel:SetSize(self:DetailTextWidth(), 24);
 	self.sourceLabel:SetVisible(true);
 end
 
@@ -1939,12 +2285,15 @@ function Window:ShowChain(record)
 		self.chainNext:SetVisible(true);
 	end
 	self.chainRow:SetVisible(self.chainPrev:IsVisible() or self.chainNext:IsVisible());
-	-- Chain buttons sit on SurfaceHigh, 24 px high, like the other switches.
+	-- Chain buttons sit on SurfaceHigh, 24 px high, inside the pane width.
+	local total = self:DetailTextWidth();
+	local chainWidth = math.max(60, math.floor((total - 6) / 2));
 	for _, button in ipairs({ self.chainPrev, self.chainNext }) do
 		if button.fill ~= nil then button.fill:SetBackColor(Theme.SurfaceHigh); end
-		button:SetSize(94, 24);
+		button:SetSize(chainWidth, 24);
 	end
-	self.chainRow:SetSize(200, 24);
+	self.chainNext:SetPosition(chainWidth + 6, 0);
+	self.chainRow:SetSize(total, 24);
 end
 
 function Window:JumpTo(id)
@@ -1972,6 +2321,7 @@ function Window:ShowDetails(record, keepObjectives)
 	if record == nil then
 		self.detailTitleFull = self.strings.choose;
 		self.detailTitle:SetText(self.strings.choose);
+		self.detailMetaFull = "";
 		self.detailMeta:SetText("");
 		self.detailStatus:SetVisible(false);
 		self.detailStatusText:SetVisible(false);
@@ -1981,13 +2331,15 @@ function Window:ShowDetails(record, keepObjectives)
 	end
 	self.detailTitleFull = record.displayName or record.name;
 	self.detailTitle:SetText(self.detailTitleFull);
-	-- Status is only claimed when progress is known.
+	-- Status is only claimed when progress is known. The word is short so the
+	-- fixed right-hand column never wraps: Offen / Begonnen / Erledigt.
 	local done = self.completed and self.completed[record.id] == true;
 	local running = self.running and self.running[record.id] ~= nil and not done;
 	self.detailStatus:SetVisible(self.completed ~= false);
 	self.detailStatus:SetDone(done);
 	self.detailStatusText:SetVisible(self.completed ~= false);
-	self.detailStatusText:SetText(done and self.strings.filterdone or (running and self.strings.filterrunning or self.strings.filteropen));
+	self.detailStatusText:SetText(done and self.strings.statusdone
+		or (running and self.strings.statusrunning or self.strings.statusopen));
 	self.detailStatusText:SetForeColor(done and Theme.Done or (running and Theme.Running or Theme.Weak));
 
 	Model.Details(record);
@@ -2000,7 +2352,9 @@ function Window:ShowDetails(record, keepObjectives)
 	local meta = {};
 	if parts.level ~= nil then meta[#meta + 1] = self.strings.level .. " " .. parts.level; end
 	if parts.facts ~= "" then meta[#meta + 1] = parts.facts; end
-	self.detailMeta:SetText(table.concat(meta, "  ·  "));
+	-- One line only; Layout cuts it to the room beside the status column.
+	self.detailMetaFull = table.concat(meta, "  ·  ");
+	self.detailMeta:SetText(self.detailMetaFull);
 
 	-- Blocks in the order of the detail spec. A block without content keeps its
 	-- heading away too; gaps are the only separators.
@@ -2024,13 +2378,15 @@ function Window:ShowDetails(record, keepObjectives)
 		local target, which = nil, nil;
 		if MagicQuestLog.Map.Available(record) then target, which = self:MapPoint(record); end
 		if target ~= nil then
+			local total = self:DetailTextWidth();
 			self.mapButton:SetText(self.strings.mapshow);
 			self.mapButton:SetVisible(true);
+			self.mapButton:SetSize(math.min(106, math.max(80, total - 40)), 24);
 			self.mapInfo:SetText(which .. ": " .. Model.Coordinate(target));
-			self.mapInfo:SetSize(math.max(40, (self.detailWidth or 320) - 40 - 130), 20);
+			self.mapInfo:SetSize(math.max(40, total - 136), 20);
 			self.mapInfo:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-			self.mapInfo:SetPosition(130, 4);
-			self.mapRow:SetSize(math.max(120, (self.detailWidth or 320) - 40), 28);
+			self.mapInfo:SetPosition(136, 4);
+			self.mapRow:SetSize(total, 28);
 			self.mapRow:SetVisible(true);
 			self:AddDetailGap(4);
 			self:AddDetailItem(self.mapRow);
@@ -2048,9 +2404,8 @@ function Window:ShowDetails(record, keepObjectives)
 		heading(self.strings.objectives);
 		if self.showObjectives then
 			self.stepsButton:SetText(self.strings.hidesteps);
-			self.stepsButton:SetVisible(true);
-			self:AddDetailItem(self.stepsButton);
-			self:AddDetailGap(4);
+			self:AddDetailButton(self.stepsButton);
+			self:AddDetailGap(6);
 			local shown = 0;
 			for _, step in ipairs(parts.steps or {}) do
 				if #step.lines > 0 or #step.goals > 0 then
@@ -2068,24 +2423,18 @@ function Window:ShowDetails(record, keepObjectives)
 			end
 			if shown > 0 then self:AddDetailGap(2); end
 		else
-			self.stepsButton:SetText(self.strings.showsteps);
-			self.stepsButton:SetVisible(true);
-			self:AddDetailItem(self.stepsButton);
-			self:AddDetailGap(4);
+			-- The hint comes first, the switch six pixels below it: the button
+			-- never covers the sentence that explains it.
 			self:AddDetailText(self.strings.stepshidden, self.dim, self.small);
+			self:AddDetailGap(6);
+			self.stepsButton:SetText(self.strings.showsteps);
+			self:AddDetailButton(self.stepsButton);
 		end
 		close(12);
 	end
-	-- Only item rewards become rows; a title or virtue alone must not leave an
-	-- empty "Rewards" heading behind.
-	local hasRewardItems = false;
-	for _, item in ipairs(parts.rewards) do
-		if (item.kind == "i" or item.kind == "c") and item.id ~= nil then
-			hasRewardItems = true;
-			break;
-		end
-	end
-	if hasRewardItems then
+	-- A section heading stays whenever its content exists; rewards without an
+	-- item icon (title, virtue, trait, emote) are text rows, never nothing.
+	if #parts.rewards > 0 then
 		heading(self.strings.rewards);
 		self:BuildRewards(parts.rewards);
 		close(6);
@@ -2207,6 +2556,7 @@ function Window:ShowArea(node, path, keep)
 	local progress = node.progress or node;
 	self.detailStatus:SetVisible(false);
 	self.detailStatusText:SetVisible(false);
+	self.detailMetaFull = "";
 	self.detailMeta:SetText("");
 	self:AddDetailHeading(self.strings.arealabel);
 	local lines = {};
@@ -2253,7 +2603,7 @@ end
 
 function Window:BuildFilterWindow()
 	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
-	dialog:SetSize(560, 372);
+	dialog:SetSize(560, 404);
 	dialog:SetOpacity(1);
 	dialog:SetMouseVisible(true);
 	dialog:SetZOrder(300);
@@ -2349,6 +2699,14 @@ function Window:BuildFilterWindow()
 	apply:SetSize(110, 24);
 	apply:SetPosition(432, 300);
 	apply:SetFont(self.body);
+
+	-- One line about what a filter does: it narrows the whole catalog in one
+	-- pass; the area choice above the list only picks a view, it reloads nothing.
+	local hint = makeLabel(dialog, self.small, self.dim, self.strings.filterhint);
+	hint:SetMultiline(true);
+	hint:SetPosition(18, 330);
+	hint:SetSize(520, 40);
+	self.filterHint = hint;
 
 	local function selected(controls)
 		local values = {};

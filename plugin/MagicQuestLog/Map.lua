@@ -67,6 +67,15 @@ local function solid(parent, colour)
 	return control;
 end
 
+--- Is the marker texture really on the control? A background that did not load
+--- comes back empty; an empty 24 px square would be worse than no marker. A
+--- client without the getter keeps the old behaviour and is not blocked.
+local function ringLoaded(control)
+	local ok, value = pcall(function() return control:GetBackground(); end);
+	if not ok then return true; end
+	return value ~= nil and value ~= false and value ~= 0 and value ~= "";
+end
+
 local function label(parent, font, colour, text)
 	local control = Turbine.UI.Label();
 	control:SetParent(parent);
@@ -451,48 +460,56 @@ function Map.Show(record, strings, context, options)
 				marker:SetMouseVisible(true);
 				marker:SetSize(MARKER, MARKER);
 				marker:SetBackground(RING_TEXTURE);
-				-- Deliberately no back colour: it would paint the transparent
-				-- corners and the marker would look like a dark square.
-				marker:SetPosition(math.max(0, math.min(mapW - MARKER, group.sx - MARKER / 2)),
-					math.max(0, math.min(mapH - MARKER, group.sy - MARKER / 2)));
-				local entry = { control = marker, items = group.items, count = #group.items,
-					x = group.sx, y = group.sy };
-				local step = group.items[1].step;
-				if #group.items == 1 and group.items[1].kind == "giver" then
-					-- Ring plus a filled dot in the status colour.
-					local dot = solid(marker, DOT_COLOUR[state] or Theme.Gold);
-					dot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
-					dot:SetSize(GIVER_DOT, GIVER_DOT);
-					entry.kind = "giver";
-					entry.state = state;
-					entry.dot = dot;
+				-- A control paints its own surface behind the texture, and its
+				-- transparent corners then show as a dark square. The colour is
+				-- explicitly transparent (r, g, b, a: alpha last). Without a loaded
+				-- ring there is nothing to draw, so the marker stays hidden.
+				marker:SetBackColor(Turbine.UI.Color(0, 0, 0, 0));
+				if not ringLoaded(marker) then
+					marker:SetVisible(false);
+					stats.hidden = stats.hidden + 1;
 				else
-					local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
-					local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
-						Theme.Background, caption);
-					number:SetPosition(0, 0);
-					number:SetSize(MARKER, MARKER);
-					number:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleCenter);
-					entry.label = number;
-					if #group.items == 1 then
-						entry.kind = "objective";
-						entry.step = step;
-						marker.MouseClick = function() jump(step); end;
+					marker:SetPosition(math.max(0, math.min(mapW - MARKER, group.sx - MARKER / 2)),
+						math.max(0, math.min(mapH - MARKER, group.sy - MARKER / 2)));
+					local entry = { control = marker, items = group.items, count = #group.items,
+						x = group.sx, y = group.sy };
+					local step = group.items[1].step;
+					if #group.items == 1 and group.items[1].kind == "giver" then
+						-- Ring plus a filled dot in the status colour.
+						local dot = solid(marker, DOT_COLOUR[state] or Theme.Gold);
+						dot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
+						dot:SetSize(GIVER_DOT, GIVER_DOT);
+						entry.kind = "giver";
+						entry.state = state;
+						entry.dot = dot;
 					else
-						entry.kind = "stack";
-						stats.stacks = stats.stacks + 1;
-						local groupRef = group;
-						marker.MouseClick = function()
-							if window.stackOwner == marker then
-								closeStack();
-							else
-								openStack(groupRef, marker);
-							end
-						end;
+						local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
+						local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
+							Theme.Background, caption);
+						number:SetPosition(0, 0);
+						number:SetSize(MARKER, MARKER);
+						number:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleCenter);
+						entry.label = number;
+						if #group.items == 1 then
+							entry.kind = "objective";
+							entry.step = step;
+							marker.MouseClick = function() jump(step); end;
+						else
+							entry.kind = "stack";
+							stats.stacks = stats.stacks + 1;
+							local groupRef = group;
+							marker.MouseClick = function()
+								if window.stackOwner == marker then
+									closeStack();
+								else
+									openStack(groupRef, marker);
+								end
+							end;
+						end
 					end
+					window.markerList[#window.markerList + 1] = entry;
+					stats.markers = stats.markers + 1;
 				end
-				window.markerList[#window.markerList + 1] = entry;
-				stats.markers = stats.markers + 1;
 			end
 		end
 

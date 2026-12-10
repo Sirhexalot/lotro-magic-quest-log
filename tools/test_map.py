@@ -38,7 +38,12 @@ local function controlFactory()
 		if key == "SetPosition" then return function(s, l, t) s.left = tonumber(l) or 0; s.top = tonumber(t) or 0 end end
 		if key == "GetLeft" then return function(s) return s.left or 0 end end
 		if key == "GetTop" then return function(s) return s.top or 0 end end
-		if key == "SetBackground" then return function(s, v) s.background = v end end
+		if key == "SetBackground" then return function(s, v)
+			-- missingTexture simulates a texture the client could not load. The stub
+			-- stores 0 (not nil), because an absent field would answer with the
+			-- generic fallback function instead of an empty texture.
+			if missingTexture then s.background = 0 else s.background = v end
+		end end
 		if key == "GetBackground" then return function(s) return s.background end end
 		if key == "SetBackColor" then return function(s, v) s.backColor = v end end
 		if key == "SetForeColor" then return function(s, v) s.foreColor = v end end
@@ -150,7 +155,11 @@ local giver = window.markerList[1];
 local control = giver.control;
 assert(control:GetWidth() == 24 and control:GetHeight() == 24, "the marker is drawn at 24 px");
 assert(control.background == "MagicQuestLog/Resources/marker.tga", "the ring texture, not the pin");
-assert(rawget(control, "backColor") == nil, "no back colour behind the transparent ring");
+-- A transparent back colour, alpha in the fourth slot: anything opaque behind the
+-- ring paints the dark square the game showed.
+local markerBack = rawget(control, "backColor");
+assert(markerBack ~= nil and markerBack[4] == 0,
+	"the marker's back colour must be fully transparent");
 assert(math.abs(control:GetLeft() + 12 - giver.x) <= 1
 	and math.abs(control:GetTop() + 12 - giver.y) <= 1, "the marker sits centred on its point");
 assert(giver.state == "open" and giver.dot ~= nil, "the open giver carries a gold dot");
@@ -190,7 +199,8 @@ end
 assert(single ~= nil, "the step 1 ring exists");
 assert(single.label:GetText() == "1", "the ring shows its step number as text");
 assert(single.label.alignment == Turbine.UI.ContentAlignment.MiddleCenter, "the number sits inside the ring");
-assert(rawget(single.control, "backColor") == nil, "objective rings have no back colour either");
+local ringBack = rawget(single.control, "backColor");
+assert(ringBack ~= nil and ringBack[4] == 0, "objective rings are transparent behind the texture too");
 single.control.MouseClick(single.control, nil);
 assert(steps[#steps] == 1, "the ring jumps to its own step");
 assert(not M.IsOpen(), "a target click closes the map");
@@ -308,6 +318,19 @@ assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "+50 weitere", 1, tru
 	"the footer names what was left out");
 M.Close();
 assert(not M.IsOpen(), "the capped map closes");
+
+-- ---- No loaded ring, no marker: an empty square is worse than none --------
+missingTexture = true;
+assert(M.Show(record, nil, nil, {}), "the map still opens without the ring texture");
+stats = M.Stats();
+assert(stats.markers == 0 and #MagicQuestLog.MapWindow.markerList == 0,
+	"without the ring texture no marker is drawn");
+assert(MagicQuestLog.MapWindow.markerList[1] == nil, "no control was left on the layer as a square");
+M.Close();
+missingTexture = false;
+assert(M.Show(record, nil, nil, {}), "the map opens again with the texture");
+assert(M.Stats().markers == 1, "the giver ring returns once the texture loads");
+M.Close();
 
 return "map checks passed";
 '''
