@@ -13,6 +13,7 @@ local DEFAULTS = { windowVisible = true, useIcon = true, showObjectives = false,
 		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
 		typeSkirmish = true, typeFestival = true, typeEpic = true, typeOther = true,
 		typeCraft = true, typeClass = true, typeRace = true,
+		mDaily = false, mRepeatable = false, mInstance = false, mScaling = false, mTaskboard = false,
 	} };
 
 -- Positions are stored as text, never as numbers. The client writes numbers with
@@ -23,7 +24,7 @@ local PLACEMENTS = { "windowLeft", "windowTop", "iconLeft", "iconTop" };
 -- default, so a quest's solution is not in view right away): the only keys stored.
 local KNOWN = { "windowLeft", "windowTop", "iconLeft", "iconTop", "windowVisible", "useIcon",
 	"showObjectives", "filter", "questFilters" };
-local FILTERS = { all = true, open = true, done = true, available = true };
+local FILTERS = { all = true, open = true, running = true, done = true, available = true };
 
 function S.Load()
 	local stored = nil;

@@ -38,6 +38,9 @@ local filterRecords = {
 	{ id = "70000013", name = "epic", p = { { k = "theme:epic", n = "@story" } } },
 	{ id = "70000014", name = "task", p = { { k = "region:Eriador", n = "Eriador" },
 		{ k = "category:112", n = "Aufgabe" } } },
+	{ id = "70000015", name = "daily", dy = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000016", name = "repeatable", rp = -1, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000017", name = "scaled", ls = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
 }
 assert(M.QuestGroup(filterRecords[2]) == "small", "small fellowship classification")
 assert(M.QuestType(filterRecords[3]) == "epic", "epic classification")
@@ -51,6 +54,32 @@ local onlyTasks = M.Build(filterRecords, "", S, nil, {}, {
 	},
 })
 assert(onlyTasks.total == 1, "task filter")
+-- Merkmale are requirements: only a ticked box narrows the list.
+local onlyDaily = M.Build(filterRecords, "", S, nil, {}, {
+	questFilters = { groupNone = true, groupSmall = true, groupFellowship = true,
+		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
+		typeSkirmish = true, typeFestival = true, typeEpic = true, typeCraft = true,
+		typeClass = true, typeRace = true, typeOther = true, mDaily = true } })
+assert(onlyDaily.total == 1, "daily merit: " .. tostring(onlyDaily.total))
+assert(M.IsTaskBoard(filterRecords[4]) == true, "task-board detector")
+local onlyBoard = M.Build(filterRecords, "", S, nil, {}, {
+	questFilters = { groupNone = true, groupSmall = true, groupFellowship = true,
+		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
+		typeSkirmish = true, typeFestival = true, typeEpic = true, typeCraft = true,
+		typeClass = true, typeRace = true, typeOther = true, mTaskboard = true } })
+assert(onlyBoard.total == 1, "task-board merit: " .. tostring(onlyBoard.total))
+-- A running entry is started, not "not started", and the status filters separate them.
+local stateRecords = {
+	{ id = "70000021", name = "laeuft", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000022", name = "offen", p = { { k = "region:Eriador", n = "Eriador" } } },
+}
+local underway = { ["70000021"] = true }
+assert(M.Build(stateRecords, "", S, {}, {}, { filter = "running", running = underway }).total == 1,
+	"running shows exactly the started entry")
+assert(M.Build(stateRecords, "", S, {}, {}, { filter = "open", running = underway }).total == 1,
+	"not started excludes the running entry")
+assert(M.Build(stateRecords, "", S, {}, {}, { filter = "done", running = underway }).total == 0,
+	"done shows nothing unchecked")
 local done = M.Build(quests, "", S, completed, {}, { filter = "done" })
 assert(done.total == 1, "done shows exactly the finished entry, got " .. done.total)
 -- A replaced duplicate leaves the tree; an old completion counts for the new id.

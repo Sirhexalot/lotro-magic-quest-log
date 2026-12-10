@@ -146,6 +146,8 @@ end
 --- category 112. Deed kinds such as "Aufgaben" must not match, so the long word
 --- form is not used here.
 function M.IsTaskBoard(record)
+	local categoryKeys = pathCategory(record);
+	if string.find(categoryKeys, "category:112", 1, true) ~= nil then return true; end;
 	for _, part in ipairs(record.p or {}) do
 		local name = M.Normalize(part.n or "");
 		if name == "auftrag" or name == "task" or name == "tache" then return true; end;
@@ -296,6 +298,7 @@ function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
 	local questFilters = options.questFilters;
+	local running = options.running or {};
 	local root = { key = "root", name = "root", children = {}, order = {}, items = {}, total = 0 };
 	if completed ~= nil then root.done = 0; end
 	local key = M.ContextKey(context);
@@ -370,11 +373,22 @@ function M.Build(records, query, strings, completed, context, options)
 		if record.replaced_by ~= nil then shown = false; end
 		if shown and questFilters ~= nil then
 			shown = M.QuestFilterMatch(record, questFilters);
+			-- Merkmale are requirements, not an allowed list: only a ticked box
+			-- narrows the list, so an old settings file without them behaves as before.
+			if shown and questFilters.mDaily then shown = record.dy == 1; end
+			if shown and questFilters.mRepeatable then shown = record.rp == -1; end
+			if shown and questFilters.mInstance then shown = record.ix == 1; end
+			if shown and questFilters.mScaling then shown = record.ls == 1; end
+			if shown and questFilters.mTaskboard then shown = record.tb == true; end
 		end
-		if shown and filter ~= "all" and completed ~= nil then
+		if shown and filter ~= "all" then
+			local underway = running[record.id] ~= nil and not finished;
 			if filter == "done" then shown = finished;
-			elseif filter == "open" then shown = counts and not finished;
-			elseif filter == "available" then shown = M.Available(record, completed, options.level); end
+			elseif filter == "open" then shown = counts and not finished and not underway;
+			elseif filter == "running" then shown = underway;
+			elseif filter == "available" and completed ~= nil then
+				shown = M.Available(record, completed, options.level);
+			elseif filter == "available" then shown = false; end
 		end
 		if shown then
 			if counts then

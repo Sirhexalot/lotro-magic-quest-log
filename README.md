@@ -21,8 +21,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
   instead of running into the row below.
 - **Search** by name or part of a name, ignoring case and accents. An area's
   name finds the area with all its entries ("Breeland").
-- **Filter** button: all, open, done or *available* — open quests whose
-  requirements the character meets (level, earlier quests, one of several).
+- **Filter** row above the list: all, *requirements met*, *not started*, *in
+  progress* and *completed*, the states the companion site uses. "Requirements
+  met" means open quests whose level, earlier quests and one-of-several choice
+  the character satisfies. The dialog adds group size and the properties the
+  client records (daily, repeatable, instance, scaling, task board).
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.

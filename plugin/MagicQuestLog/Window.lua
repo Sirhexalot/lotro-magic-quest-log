@@ -95,6 +95,10 @@ local FOOTER = 16;
 -- characters, so that is more than enough.
 local LINE = 20;
 
+-- The five states the companion site uses, in its order. "Available" depends on
+-- known progress; the others are honest without it.
+local FILTER_ORDER = { "all", "available", "open", "running", "done" };
+
 function Window:Constructor(strings, catalogs)
 	MagicQuestLog.Frame.Constructor(self, strings.title);
 	self.strings = strings;
@@ -353,7 +357,7 @@ function Window:Constructor(strings, catalogs)
 
 	-- List filter: four buttons side by side, the active one marked.
 	self.filterButtons = {};
-	for _, name in ipairs({ "all", "open", "done", "available" }) do
+	for _, name in ipairs(FILTER_ORDER) do
 		local button = FlatButton(strings["filter" .. name]);
 		button:SetParent(self);
 		button:SetSize(86, 20);
@@ -418,7 +422,7 @@ function Window:BuildQuestFilterWindow()
 	-- Same slate frame as the main window, so the dialog does not fall back to the
 	-- client's silver skin. Its content starts below the drawn title bar.
 	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
-	dialog:SetSize(430, 380);
+	dialog:SetSize(430, 300);
 	dialog:SetOpacity(1);
 	dialog:SetMouseVisible(true);
 	dialog:SetZOrder(300);
@@ -456,21 +460,17 @@ function Window:BuildQuestFilterWindow()
 	checkbox("groupSmall", self.strings.filtersmall, 18, 62, 190);
 	checkbox("groupFellowship", self.strings.filterfellowship, 218, 62, 190);
 
-	label(self.strings.filtertype, 94);
-	local types = {
-		{ "typeNormal", self.strings.filternormal },
-		{ "typeTask", self.strings.filtertask },
-		{ "typeInstance", self.strings.filterinstance },
-		{ "typeMission", self.strings.filtermission },
-		{ "typeSkirmish", self.strings.filterskirmish },
-		{ "typeFestival", self.strings.filterfestival },
-		{ "typeEpic", self.strings.filterepic },
-		{ "typeCraft", self.strings.filtercraft },
-		{ "typeClass", self.strings.filterclass },
-		{ "typeRace", self.strings.filterrace },
-		{ "typeOther", self.strings.filterother },
+	-- Merkmale replace the old eleven-type list: content lives in the tree, the
+	-- filter only answers what a quest itself is.
+	label(self.strings.filtermerits or "Merkmale", 94);
+	local merits = {
+		{ "mDaily", self.strings.daily },
+		{ "mRepeatable", self.strings.repeatable },
+		{ "mInstance", self.strings.instance },
+		{ "mScaling", self.strings.scaled },
+		{ "mTaskboard", self.strings.filtertask },
 	};
-	for index, entry in ipairs(types) do
+	for index, entry in ipairs(merits) do
 		local column = (index - 1) % 2;
 		local row = math.floor((index - 1) / 2);
 		checkbox(entry[1], entry[2], 18 + column * 200, 116 + row * 24, 198);
@@ -479,17 +479,19 @@ function Window:BuildQuestFilterWindow()
 	local reset = FlatButton(self.strings.filterreset);
 	reset:SetParent(dialog);
 	reset:SetSize(110, 22);
-	reset:SetPosition(18, 334);
+	reset:SetPosition(18, 244);
 	reset:SetFont(self.small);
 	reset.Click = function()
+		-- Group boxes allow; merit boxes require. Resetting means "no narrowing":
+		-- every group allowed, no merit required.
 		for key, control in pairs(self.questFilterChecks) do
-			control:SetChecked(true);
+			control:SetChecked(string.sub(tostring(key), 1, 1) ~= "m");
 		end
 	end;
 	local apply = FlatButton(self.strings.filterapply);
 	apply:SetParent(dialog);
 	apply:SetSize(110, 22);
-	apply:SetPosition(300, 334);
+	apply:SetPosition(300, 244);
 	apply:SetFont(self.small);
 	apply.Click = function()
 		local settingsNow = MagicQuestLog.Settings.Get();
@@ -551,16 +553,19 @@ function Window:Layout()
 	self.clearIcon:SetPosition(width - MARGIN - 72, ROW + 4);
 	self.searchBox:SetPosition(boxLeft, ROW);
 	self.searchBox:SetSize(math.max(120, width - MARGIN - 80 - 8 - boxLeft), 20);
+	-- The long website name needs its own width; the four short states do not.
 	local filterLeft = MARGIN;
-	for _, name in ipairs({ "all", "open", "done", "available" }) do
+	for _, name in ipairs(FILTER_ORDER) do
+		local buttonWidth = (name == "available") and 126 or 84;
+		self.filterButtons[name]:SetSize(buttonWidth, 20);
 		self.filterButtons[name]:SetPosition(filterLeft, ROW + 26);
-		filterLeft = filterLeft + 90;
+		filterLeft = filterLeft + buttonWidth + 6;
 	end
-	local countLeft = filterLeft + 8;
+	local countLeft = filterLeft + 4;
 	self.countLabel:SetPosition(countLeft, ROW + 27);
-	self.countLabel:SetSize(270, 20);
+	self.countLabel:SetSize(170, 20);
 	self.characterButton:SetPosition(width - MARGIN - 150, ROW + 26);
-	local characterLeft = countLeft + 278;
+	local characterLeft = countLeft + 176;
 	self.characterLabel:SetPosition(characterLeft, ROW + 27);
 	self.characterLabel:SetSize(math.max(60, width - MARGIN - 150 - 8 - characterLeft), 20);
 
@@ -782,16 +787,17 @@ function Window:Rebuild(force)
 	local filterKey = {};
 	for _, name in ipairs({ "groupNone", "groupSmall", "groupFellowship", "typeNormal", "typeTask",
 		"typeInstance", "typeMission", "typeSkirmish", "typeFestival", "typeEpic", "typeCraft",
-		"typeClass", "typeRace", "typeOther" }) do
+		"typeClass", "typeRace", "typeOther", "mDaily", "mRepeatable", "mInstance", "mScaling",
+		"mTaskboard" }) do
 		filterKey[#filterKey + 1] = self.questFilters[name] and "1" or "0";
 	end
 	local key = self.kind .. "\1" .. tostring(self.query) .. "\1" .. (self.completed and "known" or "?")
 		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. self.filter .. "\1" .. tostring(self.level)
-		.. "\1" .. table.concat(filterKey);
+		.. "\1" .. table.concat(filterKey) .. "\1" .. (self.running and "live" or "?");
 	if force or self.treeCacheKey ~= key or self.root == nil then
 		local buildStarted = perf.Now();
 		self.root = Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context,
-			{ filter = self.filter, level = self.level or nil,
+			{ filter = self.filter, level = self.level or nil, running = self.running or nil,
 				questFilters = self.kind == "quests" and self.questFilters or nil });
 		perf.Record("Model.Build", buildStarted);
 		self.treeCacheKey = key;
@@ -808,7 +814,7 @@ function Window:Rebuild(force)
 	for name, button in pairs(self.filterButtons) do
 		button:SetActive(name == self.filter);
 		button:SetVisible(name ~= "available" or (self.kind == "quests" and self.completed ~= false));
-		if name ~= "all" then button:SetEnabled(self.completed ~= false); end
+		if name ~= "all" and name ~= "running" then button:SetEnabled(self.completed ~= false); end
 	end
 	self.questFilterButton:SetVisible(self.kind == "quests");
 	for _, child in ipairs(self.root.order) do self:AddNode(child, 0, "|"); end
@@ -837,7 +843,11 @@ function Window:SetProgress(completed, exact, running, level)
 	self.progressExact = exact == true;
 	self.running = running or false;
 	self.level = tonumber(level) or false;
-	if not self.completed and self.filter ~= "all" then self.filter = "all"; end
+	-- Running quests come from the live quest log, so that state stands without an
+	-- import; the other states need one.
+	if not self.completed and self.filter ~= "all" and self.filter ~= "running" then
+		self.filter = "all";
+	end
 	self.treeCacheKey = nil;
 	if self:IsVisible() then
 		self.stale = false;
