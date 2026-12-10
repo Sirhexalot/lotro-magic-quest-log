@@ -51,6 +51,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
   is and whether its completions come in live (only the logged-in one does).
 - **Show in MoorMap** through a quickslot with an alias shortcut, whenever a
    position has been verified.
+- The detail pane names the catalogue address of the shown entry
+  (`llb.sirhexalot.de/de/aufgabe/7000000C`) as selectable text, built from the
+  client language, the kind and the id. The client opens no browser, so the line
+  is meant to be read off and typed. Previous and next entries of a quest chain
+  are buttons that jump within the catalogue.
 - **Rewards from the game's own reward table.** Quests and deeds show what they
   grant: items (including "choose one"), titles, virtues, traits and emotes, with
   item quality, item level and binding. Item rewards also carry the game's own
