@@ -37,15 +37,23 @@ function Frame:Constructor(title)
 	self:SetBackColor(Theme.Background);
 	self:SetMouseVisible(true);
 
+	-- Dark outer edge, light inner edge, then the title bar with a gloss band and
+	-- a shadow line. Solid rectangles only: the client paints no gradients.
 	self.frame = {};
 	for index = 1, 4 do
-		self.frame[index] = Solid(self, Theme.Border);
+		self.frame[index] = Solid(self, Theme.EdgeDark);
 	end
+	self.innerTop = Solid(self, Theme.EdgeLight);
+	self.innerLeft = Solid(self, Theme.EdgeLight);
+	self.innerBottom = Solid(self, Theme.EdgeDark);
+	self.innerRight = Solid(self, Theme.EdgeDark);
 
 	self.titleBar = Solid(self, Theme.Surface);
 	self.titleBar:SetMouseVisible(true);
 	self.titleBar:SetZOrder(5);
 
+	self.titleGloss = Solid(self.titleBar, Theme.SurfaceHigh);
+	self.titleShade = Solid(self.titleBar, Theme.EdgeDark);
 	self.titleLabel = Label(self.titleBar,
 		Turbine.UI.Lotro.Font.TrajanPro16, Theme.Gold, title or "");
 	self.titleLabel:SetZOrder(6);
@@ -105,6 +113,14 @@ function Frame:Layout()
 
 	self.titleBar:SetPosition(1, 1);
 	self.titleBar:SetSize(width - 2, BAR - 2);
+	self.innerTop:SetPosition(1, 1); self.innerTop:SetSize(width - 2, 1);
+	self.innerLeft:SetPosition(1, 1); self.innerLeft:SetSize(1, height - 2);
+	self.innerBottom:SetPosition(1, height - 2); self.innerBottom:SetSize(width - 2, 1);
+	self.innerRight:SetPosition(width - 2, 1); self.innerRight:SetSize(1, height - 2);
+	self.titleGloss:SetPosition(2, 2);
+	self.titleGloss:SetSize(width - 4, 7);
+	self.titleShade:SetPosition(1, BAR - 2);
+	self.titleShade:SetSize(width - 2, 1);
 	self.titleLabel:SetPosition(14, 1);
 	self.titleLabel:SetSize(math.max(40, width - 80), BAR - 4);
 	self.closeButton:SetPosition(math.max(1, width - 27), 5);
@@ -122,8 +138,10 @@ local function makeButton(text, active)
 	root:SetSize(110, 22);
 	root:SetMouseVisible(true);
 
-	local border = Solid(root, Theme.Border);
+	local border = Solid(root, Theme.EdgeDark);
 	local fill = Solid(root, Theme.Surface);
+	local gloss = Solid(root, Theme.EdgeLight);
+	local rail = Solid(root, Theme.Accent);
 	local label = Label(root, Turbine.UI.Lotro.Font.Verdana12, Theme.Text, text or "");
 	label:SetPosition(4, 0);
 	label:SetSize(100, 20);
@@ -135,7 +153,7 @@ local function makeButton(text, active)
 		active = active == true,
 		hovered = false,
 	};
-	button.border, button.fill, button.label = border, fill, label;
+	button.border, button.fill, button.label, button.gloss, button.rail = border, fill, label, gloss, rail;
 
 	local function layout()
 		local width, height = root:GetWidth(), root:GetHeight();
@@ -143,6 +161,10 @@ local function makeButton(text, active)
 		border:SetSize(width, height);
 		fill:SetPosition(1, 1);
 		fill:SetSize(math.max(1, width - 2), math.max(1, height - 2));
+		gloss:SetPosition(2, 2);
+		gloss:SetSize(math.max(1, width - 4), 1);
+		rail:SetPosition(1, 1);
+		rail:SetSize(2, math.max(1, height - 2));
 		label:SetPosition(3, 0);
 		label:SetSize(math.max(1, width - 6), height);
 	end
@@ -157,7 +179,10 @@ local function makeButton(text, active)
 			colour = Theme.SurfaceHigh;
 		end
 		fill:SetBackColor(colour);
-		border:SetBackColor(button.active and Theme.Accent or Theme.Border);
+		border:SetBackColor(Theme.EdgeDark);
+		gloss:SetVisible(button.enabled);
+		rail:SetVisible(button.active);
+		rail:SetBackColor(Theme.Accent);
 		if not button.enabled then
 			label:SetForeColor(Theme.Weak);
 		elseif button.active then

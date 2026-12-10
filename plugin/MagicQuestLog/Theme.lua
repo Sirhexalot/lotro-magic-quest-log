@@ -20,6 +20,11 @@ local Theme = {
 	Open        = Turbine.UI.Color(0.941, 0.651, 0.235); -- #f0a63c
 	Running     = Turbine.UI.Color(0.498, 0.651, 0.788); -- #7fa6c9
 	Error       = Turbine.UI.Color(0.878, 0.510, 0.478); -- #e0827a
+	-- Depth for a game panel: a near-black edge outside, a light edge inside,
+	-- and an inset surface for lists.
+	Inset       = Turbine.UI.Color(0.063, 0.067, 0.075); -- #101113
+	EdgeDark    = Turbine.UI.Color(0.043, 0.047, 0.051); -- #0b0c0d
+	EdgeLight   = Turbine.UI.Color(0.290, 0.298, 0.318); -- #4a4c51
 };
 
 -- Item quality keeps the game's five hues; it is never used as a UI accent.

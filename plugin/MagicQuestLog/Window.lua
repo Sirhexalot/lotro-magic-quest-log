@@ -273,14 +273,23 @@ function Window:Constructor(strings, catalogs)
 
 	self.tree = Turbine.UI.ListBox();
 	self.tree:SetParent(self);
-	self.tree:SetBackColor(self.back);
+	self.tree:SetBackColor(Theme.Inset);
 	self.tree:SetMouseVisible(true);
 	self.treeScroll = Turbine.UI.Lotro.ScrollBar();
 	self.treeScroll:SetOrientation(Turbine.UI.Orientation.Vertical);
 	self.treeScroll:SetParent(self.tree);
-	self.treeScroll:SetBackColor(self.back);
+	self.treeScroll:SetBackColor(Theme.Inset);
 	self.treeScroll:SetWidth(12);
 	self.tree:SetVerticalScrollBar(self.treeScroll);
+	-- A dark inset edge around the list, so it reads as a recessed panel.
+	self.treeEdge = {};
+	for index = 1, 4 do
+		local line = Turbine.UI.Control();
+		line:SetParent(self);
+		line:SetBackColor(Theme.EdgeDark);
+		line:SetMouseVisible(false);
+		self.treeEdge[index] = line;
+	end
 	-- List selection is the click path the client already uses elsewhere.
 	self.tree.SelectedIndexChanged = function()
 		local index = self.tree:GetSelectedIndex();
@@ -589,7 +598,7 @@ function Window:Layout()
 		local buttonWidth = (name == "available") and 126 or 84;
 		self.filterButtons[name]:SetSize(buttonWidth, 20);
 		self.filterButtons[name]:SetPosition(filterLeft, ROW + 26);
-		filterLeft = filterLeft + buttonWidth + 6;
+		filterLeft = filterLeft + buttonWidth + 2;
 	end
 	local countLeft = filterLeft + 4;
 	self.countLabel:SetPosition(countLeft, ROW + 27);
@@ -605,6 +614,10 @@ function Window:Layout()
 	self.tree:SetPosition(MARGIN, bodyTop);
 	local treeHeight = math.max(80, bodyHeight - 30);
 	self.tree:SetSize(treeWidth, treeHeight);
+	self.treeEdge[1]:SetPosition(MARGIN - 1, bodyTop - 1); self.treeEdge[1]:SetSize(treeWidth + 2, 1);
+	self.treeEdge[2]:SetPosition(MARGIN - 1, bodyTop + treeHeight); self.treeEdge[2]:SetSize(treeWidth + 2, 1);
+	self.treeEdge[3]:SetPosition(MARGIN - 1, bodyTop - 1); self.treeEdge[3]:SetSize(1, treeHeight + 1);
+	self.treeEdge[4]:SetPosition(MARGIN + treeWidth, bodyTop - 1); self.treeEdge[4]:SetSize(1, treeHeight + 1);
 	self.treeScroll:SetPosition(treeWidth - 14, 0);
 	self.treeScroll:SetHeight(treeHeight - 2);
 	self.questFilterButton:SetPosition(MARGIN, bodyTop + bodyHeight - 22);
@@ -1003,19 +1016,19 @@ function Window:Sizes(control, depth)
 	local hasBar = type(bar) == "table";
 	if hasBar then
 		local barWidth = math.max(10, width - 12);
-		bar:SetPosition(6, height - 3);
-		bar:SetSize(barWidth, 2);
+		bar:SetPosition(6, height - 4);
+		bar:SetSize(barWidth, 3);
 		local ratio = 0;
 		if barNode ~= nil and (barNode.total or 0) > 0 then
 			ratio = (barNode.done or 0) / barNode.total;
 		end
 		ratio = math.max(0, math.min(1, ratio));
-		control.barFill:SetSize(math.max(0, math.floor(barWidth * ratio)), 2);
+		control.barFill:SetSize(math.max(0, math.floor(barWidth * ratio)), 3);
 		control.barFill:SetBackColor(ratio >= 1 and Theme.Done or Theme.Accent);
 	end
 	if control.label then
 		control.label:SetPosition(labelLeft, 0);
-		control.label:SetSize(math.max(20, width - labelLeft - 6), height - (hasBar and 4 or 0));
+		control.label:SetSize(math.max(20, width - labelLeft - 6), height - (hasBar and 5 or 0));
 	end
 	if control.status then
 		control.status:SetPosition(markerLeft, 3);
@@ -1042,7 +1055,7 @@ function Window:AddNode(node, depth, parentPath)
 	if row == nil then
 	row = Turbine.UI.Control();
 	row:SetSize(1, LINE);
-	row:SetBackColor(self.back);
+	row:SetBackColor(Theme.Inset);
 	row:SetMouseVisible(true);
 	-- The expander is a chevron texture instead of "[+]"/"[-]" text.
 	if hasChildren then
@@ -1140,7 +1153,7 @@ function Window:AddNode(node, depth, parentPath)
 		if item == nil then
 		item = Turbine.UI.Control();
 		item:SetSize(1, LINE);
-		item:SetBackColor(self.back);
+		item:SetBackColor(Theme.Inset);
 		item:SetMouseVisible(true);
 		-- A status mark only exists when progress is known: without it every row
 		-- would carry a grey circle that says nothing. Entries that are not counted
