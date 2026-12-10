@@ -237,9 +237,12 @@ local REGION_RANK = {
 -- then everything without a landscape.
 local SECTION_RANK = { story = 10, festivals = 20, craft = 30, instances = 40, missions = 50, other = 90 };
 
---- Rank of a tree node within its level. Two levels only, so the key tells enough:
---- a region carries the game's order, a section its fixed place.
+--- Rank of a tree node within its level: a region carries the game's order, a
+--- section its fixed place, an epic node the rank set when it was built.
 function M.NodeRank(node)
+	-- An epic node carries its own rank: volumes, the starting epic, story arcs,
+	-- and books in the order the website lists them.
+	if node.rank ~= nil then return node.rank; end
 	local key = tostring(node.key or "");
 	local head, body = string.match(key, "^(%w+):(.*)$");
 	if head == "region" then return REGION_RANK[body] or 500; end
@@ -297,6 +300,133 @@ function M.SectionSortKey(section)
 	return string.format("%06.1f\1%06.1f\1", box, chapter) .. M.SortKey(section);
 end
 
+-- The epic story is read in the order LOTRO Log Book lists it. Its chapter rule
+-- is shared with the site's progress view: a prologue stands before the first
+-- chapter, chapters count numerically ("Kapitel 2" before "Kapitel 10", "4.2"
+-- inside 4), an interlude and the side content (chronicle, expedition, instance,
+-- replay, unnumbered) follow the chapters, and an epilogue closes the book. The
+-- client mixes the languages inside one catalog ("Chapter" in the German data),
+-- so all spellings are read.
+local PROLOG_WORDS = { "prolog", "prologue", "vorwort", "foreword", "avant-propos" };
+local EPILOG_WORDS = { "epilog", "epilogue", "nachwort", "afterword" };
+local INTERLUDE_WORDS = { "zwischenspiel", "interlude" };
+local CHAPTER_WORDS = { "kapitel", "chapter", "chapitre" };
+
+--- Text of a name with the non-breaking space the French client uses as one.
+local function plain(text)
+	return (string.gsub(tostring(text or ""), "\194\160", " "));
+end
+
+local function startsWith(text, words)
+	for _, word in ipairs(words) do
+		if string.sub(text, 1, #word) == word then return true; end
+	end
+	return false;
+end
+
+--- Whole word somewhere in the text ("Band I, Epilog - ...").
+local function wordIn(text, words)
+	for _, word in ipairs(words) do
+		local start = string.find(text, word, 1, true);
+		while start ~= nil do
+			local before = start > 1 and string.sub(text, start - 1, start - 1) or " ";
+			local after_ = string.sub(text, start + #word, start + #word);
+			if not string.find(before, "%a") and not string.find(after_, "%a") then return true; end
+			start = string.find(text, word, start + 1, true);
+		end
+	end
+	return false;
+end
+
+local function trimLead(text)
+	local changed = true;
+	while changed do
+		changed = false;
+		for _, mark in ipairs({ " ", "\t", "-", "–", "—", ":" }) do
+			if string.sub(text, 1, #mark) == mark then
+				text = string.sub(text, #mark + 1);
+				changed = true;
+			end
+		end
+	end
+	return text;
+end
+
+--- "Episch - Band III, Buch 11: …" and "Vor dem Schatten, Buch 1" carry their
+--- volume or story in the label as well. The tree already names that level, so
+--- only the book is shown, as the website does.
+function M.EpicLabel(text, parent)
+	text = plain(text);
+	for _, word in ipairs({ "Episch", "Epique", "Épique", "Histoire épique", "Epos", "Epic" }) do
+		if string.sub(text, 1, #word) == word then
+			text = trimLead(string.sub(text, #word + 1));
+			break;
+		end
+	end
+	for _, pattern in ipairs({ "^Band%s+([IVXLCDM0-9]+)%s*[,:]%s*(.*)$",
+		"^Vol%.%s*([IVXLCDM0-9]+)%s*[,:]%s*(.*)$",
+		"^Vol%s+([IVXLCDM0-9]+)%s*[,:]%s*(.*)$",
+		"^Volume%s*([IVXLCDM0-9]+)%s*[,:]%s*(.*)$" }) do
+		local number, rest = string.match(text, pattern);
+		if number ~= nil and rest ~= nil then text = rest; break; end
+	end
+	local prefix = tostring(parent or "") .. ",";
+	if parent ~= nil and string.sub(string.lower(text), 1, #prefix) == string.lower(prefix) then
+		text = string.sub(text, #prefix + 1);
+	end
+	return trimLead(text);
+end
+
+--- Order of the books inside one volume or story: prologue, books numerically,
+--- interlude, anything else, epilogue.
+local function bookRank(name)
+	local text = M.Normalize(plain(name));
+	if startsWith(text, PROLOG_WORDS) then return 1000; end
+	local number = after({ "buch", "book", "livre" }, text);
+	if number ~= nil then return 2000 + number; end
+	if wordIn(text, INTERLUDE_WORDS) then return 3000; end
+	if wordIn(text, EPILOG_WORDS) then return 4000; end
+	return 3500;
+end
+
+--- Order of the epic tree levels. Children of the theme are the volumes in
+--- roman order, then the separate starting epic, then the flat story arcs in
+--- the game's category order.
+local ARC_ORDER = { ["category:270"] = 1, ["category:346"] = 2, ["category:407"] = 3, ["category:481"] = 4 };
+
+function M.EpicNodeRank(part, name, depth)
+	local key = tostring((part or {}).k or "");
+	local head, body = string.match(key, "^(%w+):(.*)$");
+	if depth == 2 then
+		if head == "volume" then return 1000 + (toNumber(body) or 99); end
+		if head == "story" then return 2000; end
+		return 3000 + (ARC_ORDER[key] or 9);
+	end
+	if depth == 3 then return bookRank(name); end
+	return nil;
+end
+
+--- Reading order of the rows inside one epic book. Prologue first, chapters
+--- numerically, interlude, other side content, epilogue last: side content never
+--- splits the chapters.
+function M.EpicOrderKey(name)
+	local text = M.Normalize(plain(name));
+	if startsWith(text, PROLOG_WORDS) or wordIn(text, { "prolog", "prologue" }) then return "0"; end
+	local major, minor;
+	for _, word in ipairs(CHAPTER_WORDS) do
+		major, minor = string.match(text, word .. "%s+(%d+)%.(%d+)");
+		if major ~= nil then break; end
+		major = string.match(text, word .. "%s+(%d+)");
+		if major ~= nil then minor = nil; break; end
+	end
+	if major ~= nil then
+		return string.format("1%09d.%09d", tonumber(major), tonumber(minor or 0));
+	end
+	if wordIn(text, INTERLUDE_WORDS) then return "2"; end
+	if wordIn(text, EPILOG_WORDS) then return "4"; end
+	return "3";
+end
+
 function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
@@ -337,6 +467,11 @@ function M.Build(records, query, strings, completed, context, options)
 			-- List section below the area, cached like the name.
 			record.section, record.sectionKind = M.Section(record.p, context, strings);
 			record.sectionKey = M.SectionSortKey(record.section);
+			-- The epic story's rows sit directly in their book and follow the
+			-- website's reading order instead of the alphabet.
+			if record.epic and record.section == "" then
+				record.sectionKey = M.EpicOrderKey(record.displayName);
+			end
 			record.sortKey = M.SortKey(record.displayName);
 			record.displayKey = key;
 		end
@@ -371,6 +506,7 @@ function M.Build(records, query, strings, completed, context, options)
 	for _, record in ipairs(records or {}) do
 		-- One recorded flag, so the filters never have to inspect a translated label.
 		record.tb = M.IsTaskBoard(record) or nil;
+		record.epic = pathHas(record, "theme:epic") or nil;
 		byId[record.id] = record;
 	end
 	-- A removed duplicate points at its replacement. A character's progress
@@ -492,7 +628,12 @@ function M.Build(records, query, strings, completed, context, options)
 				local child = node.children[part.k];
 				if child == nil then
 					local caption = M.Display(part.n, context, strings);
-					child = { key = part.k, name = caption, sortKey = M.SortKey(caption),
+					local rank = nil;
+					if record.epic and depth > 1 then
+						caption = M.EpicLabel(caption, node.name);
+						rank = M.EpicNodeRank(part, caption, depth);
+					end
+					child = { key = part.k, name = caption, sortKey = M.SortKey(caption), rank = rank,
 						children = {}, order = {}, items = {}, total = 0, levels = {}, scaling = 0 };
 					if completed ~= nil then child.done = 0; end
 					if navigation or capture then
