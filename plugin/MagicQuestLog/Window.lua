@@ -297,6 +297,10 @@ function Window:Constructor(strings, catalogs)
 	self.rewardStrip:SetMouseVisible(false);
 	self.rewardStrip:SetVisible(false);
 	self.rewardSlots = {};
+	-- Item rewards are drawn by the client: a quickslot bound to the item id shows
+	-- the game's own icon and tooltip. The plugin's own texture and tooltip are the
+	-- fallback for an id the client refuses.
+	self.nativeRewards = true;
 	self.detailText = makeLabel(self, self.body, self.trim);
 	self.detailText:SetSelectable(true);
 	self.detailText:SetMultiline(true);
@@ -603,6 +607,7 @@ function Window:ShowRewardIcons(record)
 			local meta = (type(id) == "string") and index[id] or nil;
 			if meta ~= nil and meta.ic ~= nil then
 				items[#items + 1] = {
+					id = id,
 					meta = meta,
 					name = MagicQuestLog.Model.Resolve(entry[2], self.context or {}, self.strings),
 					choice = kind == "c",
@@ -627,6 +632,12 @@ function Window:ShowRewardIcons(record)
 			icon:SetPosition(1, 1);
 			icon:SetSize(20, 20);
 			icon:SetMouseVisible(false);
+			local quick = Turbine.UI.Lotro.Quickslot();
+			quick:SetParent(holder);
+			quick:SetPosition(1, 1);
+			quick:SetSize(20, 20);
+			quick:SetAllowDrop(false);
+			quick:SetMouseVisible(true);
 			holder:SetMouseVisible(true);
 			holder.MouseEnter = function()
 				Tooltip:Show(slot, { name = slot.rewardName, meta = slot.meta, choice = slot.choice }, self.strings);
@@ -636,15 +647,33 @@ function Window:ShowRewardIcons(record)
 				if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
 				Tooltip:Click(slot, { name = slot.rewardName, meta = slot.meta, choice = slot.choice }, self.strings);
 			end;
-			slot = { holder = holder, icon = icon };
+			slot = { holder = holder, icon = icon, quick = quick };
 			self.rewardSlots[index2] = slot;
 		end
 		local item = items[index2];
-		slot.rewardName, slot.meta, slot.choice = item.name, item.meta, item.choice;
+		slot.rewardName, slot.meta, slot.choice, slot.id = item.name, item.meta, item.choice, item.id;
 		slot.holder:SetPosition((index2 - 1) * 26, 0);
 		slot.holder:SetVisible(true);
 		slot.holder:SetBackColor(Theme.Quality[item.meta.q or ""] or Theme.Border);
+		local native = false;
+		if self.nativeRewards and slot.id ~= nil then
+			local ok = pcall(function()
+				local shortcut = Turbine.UI.Lotro.Shortcut(
+					Turbine.UI.Lotro.ShortcutType.Item or 2,
+					string.format("0x%016X,0x%s", 0, slot.id));
+				slot.quick:SetShortcut(shortcut);
+			end);
+			native = ok and slot.quick:GetShortcut() ~= nil;
+		end
+		slot.native = native;
+		slot.icon:SetVisible(not native);
 		slot.icon:SetBackground(item.meta.ic);
+		if native then
+			slot.quick:SetMouseVisible(true);
+			slot.holder.MouseEnter, slot.holder.MouseLeave, slot.holder.MouseClick = nil, nil, nil;
+		else
+			slot.quick:SetMouseVisible(false);
+		end
 	end
 	self.rewardStrip:SetVisible(shown > 0);
 	self:PlaceDetail(shown > 0);

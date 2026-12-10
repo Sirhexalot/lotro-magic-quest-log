@@ -340,6 +340,19 @@ slot.holder.MouseClick(nil, {});
 assert(not MQL.Tooltip:IsVisible(), "a second click releases the pin");
 window:ShowDetails(nil);
 assert(not MQL.Tooltip:IsVisible(), "changing the record drops the tooltip");
+-- Native path: with the client answering GetShortcut the plugin hides its own
+-- texture and leaves icon and tooltip to the quickslot. The data string addresses
+-- the item template: zero stack reference, then the hex id.
+MQL.itemIndex = { [rewardId] = { ic = 1090000001, q = "RARE" } };
+local nativeSlot = window.rewardSlots[1];
+assert(nativeSlot ~= nil, "slot exists before the native check");
+nativeSlot.quick.GetShortcut = function(self) return self.shortcut end;
+window:ShowDetails(rewardRecord);
+assert(window.rewardSlots[1].native == true, "native item shortcut must be used");
+assert(not window.rewardSlots[1].icon:IsVisible(), "native icon replaces our texture");
+local data = window.rewardSlots[1].quick.shortcut and window.rewardSlots[1].quick.shortcut.data or "";
+assert(string.find(data, "0x0000000000000000,0x" .. rewardId, 1, true) ~= nil,
+	"shortcut data must address the item template: " .. tostring(data));
 window:ShowDetails(nil);
 assert(not window.rewardStrip:IsVisible(), "clearing the detail hides the strip");
 MQL.itemIndex = nil;
