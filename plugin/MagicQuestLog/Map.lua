@@ -7,10 +7,26 @@ import "MagicQuestLog.Frame";
 import "MagicQuestLog.Texture";
 
 -- The map window: the client's own map texture, drawn by resource id, with
--- markers on a layer above it. Nothing is scaled by the player: no zoom, no pan.
--- A position becomes a pixel through the map's frame, a linear form
+-- markers on a layer above it. The picture and the markers live in ONE space:
+-- the texture's own pixels, 1:1, no factor anywhere. A position becomes such a
+-- pixel through the map's frame, a linear form
 -- (X = lon * hf + ho, Y = lat * vf + vo). The frame table comes from
 -- Data/MapIndex.lua, built by tools/build_map_index.py from the game data.
+--
+-- Why no scaling: Turbine.UI.Control does not resize a control's background to
+-- the control. Stretch mode 0 (the default) draws at natural size and is
+-- "properly bounded by parent"; mode 3 is the same without the bounding; only
+-- mode 1 scales, by the size the control had when the mode was assigned
+-- (LOTRO Lua API reference, StretchMode table). MoorMap relies on exactly that
+-- order (GaranStuff/MoorMap/Main.lua):
+--   4941 mapWindow.Map:SetSize(native w, native h)
+--   4945 SetBackground, then 4951 SetStretchMode(1), then 4952 SetSize(window)
+--   3805 MovingIcon:SetStretchMode(1); -- allows it to display past the parent's bounds
+-- Our earlier code set the shrunken size and then stretch mode 1 before the
+-- background, so the picture stayed at 1024 x 768 while the markers were
+-- multiplied by the fit factor: every marker sat (1 - factor) * pixel too far
+-- up and left. A viewport with a native-size picture removes the factor from
+-- the arithmetic instead of trying to balance one.
 --
 -- A map only opens for a proven position. Without one there is no button, no
 -- link and no window: Map.Available(record) is the guard the detail pane uses.
@@ -59,6 +75,9 @@ local TEXTS = {
 	de = { giver = "Questgeber", objectives = "Ziele anzeigen",
 		giverLine = "%d Questgeber", targetLine = "%d Ziele", targetOne = "%d Ziel",
 		entranceLine = "%d Eingang", entranceLines = "%d Eingänge",
+		outsideOne = "%d Ziel außerhalb des Kartenbilds",
+		outsideLines = "%d Ziele außerhalb des Kartenbilds",
+		offmapGiver = "Questgeber außerhalb des Kartenbilds",
 		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
 		entrance = "Eingang — das Ziel liegt innen", entranceword = "Eingang",
 		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
@@ -66,6 +85,9 @@ local TEXTS = {
 	en = { giver = "Quest giver", objectives = "Show objectives",
 		giverLine = "%d quest giver", targetLine = "%d objectives", targetOne = "%d objective",
 		entranceLine = "%d entrance", entranceLines = "%d entrances",
+		outsideOne = "%d objective outside the map image",
+		outsideLines = "%d objectives outside the map image",
+		offmapGiver = "Quest giver outside the map image",
 		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
 		entrance = "Entrance — the target lies inside", entranceword = "Entrance",
 		nogiver = "No quest giver recorded", noposition = "No position recorded",
@@ -73,6 +95,9 @@ local TEXTS = {
 	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs",
 		giverLine = "%d donneur de quête", targetLine = "%d objectifs", targetOne = "%d objectif",
 		entranceLine = "%d entrée", entranceLines = "%d entrées",
+		outsideOne = "%d objectif hors de l'image de la carte",
+		outsideLines = "%d objectifs hors de l'image de la carte",
+		offmapGiver = "Donneur de quête hors de l'image de la carte",
 		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
 		entrance = "Entrée — l'objectif se trouve à l'intérieur", entranceword = "Entrée",
 		nogiver = "Aucun donneur de quête enregistré", noposition = "Aucune position enregistrée",
@@ -310,7 +335,8 @@ end
 function Map.Stats()
 	local window = MagicQuestLog.MapWindow;
 	if window == nil then
-		return { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0, giver = false };
+		return { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0,
+			outside = 0, giver = false };
 	end
 	return window.stats;
 end
@@ -388,12 +414,30 @@ function Map.Show(record, strings, context, options)
 		return false;
 	end
 
-	local objectives, other = {}, 0;
+	local objectives, other, outside = {}, 0, 0;
+	local giverOutside = false;
+	-- Is a projected pixel inside the picture? The 6 % edge tolerance still lets
+	-- such a point choose the map, but it is never pinned into the frame: a marker
+	-- outside the picture is counted and left out, so nothing lands where it is not.
+	local function onImage(placed)
+		local x, y = math.floor(placed.x + 0.5), math.floor(placed.y + 0.5);
+		return x >= 0 and x <= placed.entry.w and y >= 0 and y <= placed.entry.h;
+	end
+	if giver ~= nil and not onImage(giver) then
+		-- The giver has its own sentence in the footer, so it is not folded into
+		-- the objective count; the window still uses its map as the background.
+		giverOutside = true;
+		giver = nil;
+	end
 	for _, point in ipairs(record.t or {}) do
 		local placed = place(point);
 		if placed ~= nil then
 			if placed.entry == background then
-				objectives[#objectives + 1] = placed;
+				if onImage(placed) then
+					objectives[#objectives + 1] = placed;
+				else
+					outside = outside + 1;
+				end
 			else
 				other = other + 1;
 			end
@@ -407,17 +451,20 @@ function Map.Show(record, strings, context, options)
 		return false;
 	end
 
-	-- Fit the map on screen without zoom controls. The texture is drawn at this
-	-- one size; markers use the same scale, so a marker never drifts from its map.
+	-- The picture keeps its own pixels. If it does not fit the screen, a viewport
+	-- shows a crop and dragging moves the picture under it; no factor ever enters
+	-- the marker arithmetic, so a marker cannot drift from its place on the map.
 	local display = Turbine.UI.Display;
-	local fitWidth = (display:GetWidth() - 80) / background.w;
-	local fitHeight = (display:GetHeight() - 140) / background.h;
-	local scale = math.min(1, fitWidth, fitHeight);
-	if scale < 0.25 then scale = 0.25; end
-	local mapW = math.floor(background.w * scale + 0.5);
-	local mapH = math.floor(background.h * scale + 0.5);
-	local width = mapW + 2;
-	local height = TITLE + mapH + FOOT;
+	local imageW, imageH = background.w, background.h;
+	local viewW = math.min(imageW, math.max(160, display:GetWidth() - 80));
+	local viewH = math.min(imageH, math.max(120, display:GetHeight() - 140));
+	-- The picture may be larger than the view; it is then clipped by the viewport
+	-- and dragged under it. The offset never leaves a gap at an edge. Declared
+	-- here because the stack panel and the pan handlers both read it.
+	local panX = math.floor((viewW - imageW) / 2);
+	local panY = math.floor((viewH - imageH) / 2);
+	local width = viewW + 2;
+	local height = TITLE + viewH + FOOT;
 
 	local mapName = Map.Name(background, language);
 	if mapName == "" then mapName = texts.unnamed; end
@@ -431,7 +478,7 @@ function Map.Show(record, strings, context, options)
 	window.markerList = {};
 	window.objectives = showObjectives;
 	window.stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0, other = 0,
-		giver = false, entrances = 0 };
+		outside = outside, giver = false, entrances = 0 };
 	window:SetSize(width, height);
 	window:SetPosition(math.max(0, math.floor((display:GetWidth() - width) / 2)),
 		math.max(0, math.floor((display:GetHeight() - height) / 2)));
@@ -439,16 +486,26 @@ function Map.Show(record, strings, context, options)
 	window:SetVisible(true);
 	if window.SetZOrder ~= nil then pcall(function() window:SetZOrder(200); end); end
 
+	-- The view: a fixed rectangle on the window. The picture is a child of it at
+	-- its native size, so the viewport crops (stretch mode 0 bounds its children)
+	-- and dragging only moves the offset. Markers belong to the picture control,
+	-- never to the viewport, so they share its pixel space and crop with it.
+	local viewport = Turbine.UI.Control();
+	viewport:SetParent(window);
+	viewport:SetPosition(1, TITLE);
+	viewport:SetSize(viewW, viewH);
+	viewport:SetBackColor(Theme.Background);
+	viewport:SetMouseVisible(true);
+	viewport:SetZOrder(10);
+	window.viewport = viewport;
+
 	local canvas = Turbine.UI.Control();
-	canvas:SetParent(window);
-	canvas:SetPosition(1, TITLE);
-	canvas:SetSize(mapW, mapH);
-	canvas:SetMouseVisible(true);
+	canvas:SetParent(viewport);
+	canvas:SetSize(imageW, imageH);
+	canvas:SetMouseVisible(false);
 	window.canvas = canvas;
-	-- The client resamples plugin textures poorly; a map texture is a client
-	-- resource and may be stretched to the window size, so stretch mode 1 is set
-	-- inside pcall (older clients differ here).
-	pcall(function() canvas:SetStretchMode(1); end);
+	-- No SetStretchMode anywhere: the default mode 0 draws the texture at its own
+	-- size and crops it to the parent, which is exactly the space Map.Project uses.
 	pcall(function() canvas:SetBackground(background.im); end);
 	if canvas.GetBackground == nil or canvas:GetBackground() == nil then
 		-- A client that refused the texture cannot show a map. Do not keep an
@@ -460,10 +517,10 @@ function Map.Show(record, strings, context, options)
 
 	-- Footer: the legend, the one switch, and the honest notes that belong to
 	-- this record (hidden markers, objectives on other maps, no giver).
-	local footerTop = TITLE + mapH;
+	local footerTop = TITLE + viewH;
 	local separator = solid(window, Theme.EdgeLight);
 	separator:SetPosition(1, footerTop);
-	separator:SetSize(mapW, 1);
+	separator:SetSize(viewW, 1);
 
 	-- The legend names every role on the map in words and carries the same
 	-- texture as the marker ("1 Questgeber · 3 Ziele · 1 Eingang"). The slots are
@@ -493,7 +550,7 @@ function Map.Show(record, strings, context, options)
 
 	local note = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Gold, "");
 	note:SetPosition(10, footerTop + 26);
-	note:SetSize(math.max(120, mapW - 170), 18);
+	note:SetSize(math.max(120, viewW - 170), 18);
 	window.note = note;
 
 	local toggle = MagicQuestLog.FlatButton(texts.objectives, showObjectives);
@@ -526,8 +583,9 @@ function Map.Show(record, strings, context, options)
 		panel:SetMouseVisible(true);
 		panel:SetZOrder(60);
 		panel:SetPosition(
-			math.min(math.max(2, group.sx + 18), math.max(2, mapW - 156)),
-			math.min(math.max(2, group.sy - 10), math.max(2, mapH - (rows * 18 + 10))));
+			math.min(math.max(-panX + 2, group.sx + 18), math.max(-panX + 2, viewW - panX - 156)),
+			math.min(math.max(-panY + 2, group.sy - 10),
+				math.max(-panY + 2, viewH - panY - (rows * 18 + 10))));
 		panel.rows = {};
 		for index, item in ipairs(group.items) do
 			local text = item.kind == "giver" and texts.giver
@@ -555,25 +613,75 @@ function Map.Show(record, strings, context, options)
 	--- Draw the markers that belong to the current switch. A group at the same
 	--- pixel becomes one stack with its count; the first 250 stacks are drawn and
 	--- the rest are named in the footer.
+
+	-- The picture may be larger than the view; it is then clipped by the viewport
+	-- and dragged under it. The offset never leaves a gap at an edge.
+	local function clampPan(x, y)
+		local minX, minY = math.min(0, viewW - imageW), math.min(0, viewH - imageH);
+		if x > 0 then x = 0 elseif x < minX then x = minX end;
+		if y > 0 then y = 0 elseif y < minY then y = minY end;
+		return x, y;
+	end
+	local function inView(x, y)
+		return x >= -panX and x <= viewW - panX and y >= -panY and y <= viewH - panY;
+	end
+	local function applyPan()
+		canvas:SetPosition(panX, panY);
+		-- A marker outside the visible crop is not drawn and never pushed to the
+		-- edge: its control keeps the pixel the frame gave it.
+		for _, entry in ipairs(window.markerList) do
+			entry.control:SetVisible(inView(entry.x, entry.y));
+		end
+	end
+	local dragging, dragMouseX, dragMouseY, dragStartX, dragStartY;
+	local function dragStart(sender, args)
+		if args ~= nil and args.Button ~= nil
+			and args.Button ~= Turbine.UI.MouseButton.Left then return; end
+		local ok, mx, my = pcall(function() return Turbine.UI.Display.GetMousePosition(); end);
+		if not ok or type(mx) ~= "number" or type(my) ~= "number" then return; end
+		-- A stack belongs to one spot on the picture; once the picture moves it is
+		-- closed instead of drifting away from its marker.
+		if window.stack then closeStack(); end
+		dragging, dragMouseX, dragMouseY = true, mx, my;
+		dragStartX, dragStartY = panX, panY;
+	end
+	local function dragMove()
+		if not dragging then return; end
+		local ok, mx, my = pcall(function() return Turbine.UI.Display.GetMousePosition(); end);
+		if not ok or type(mx) ~= "number" or type(my) ~= "number" then return; end
+		panX, panY = clampPan(dragStartX + mx - dragMouseX, dragStartY + my - dragMouseY);
+		applyPan();
+	end
+	local function dragStop() dragging = false; end
+	viewport.MouseDown = dragStart;
+	viewport.MouseMove = dragMove;
+	viewport.MouseUp = dragStop;
+	window.dragStart = dragStart;
+	window.dragMove = dragMove;
+	window.dragStop = dragStop;
+
 	local function drawMarkers()
 		closeStack();
 		if window.layer then window.layer:SetVisible(false); end
 		local layer = Turbine.UI.Control();
 		layer:SetParent(canvas);
 		layer:SetPosition(0, 0);
-		layer:SetSize(mapW, mapH);
+		layer:SetSize(imageW, imageH);
 		layer:SetMouseVisible(false);
 		window.layer = layer;
 		window.markerList = {};
 		Map.markerList = window.markerList;
 		local stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0,
-			other = other, giver = giver ~= nil, entrances = 0 };
+			other = other, outside = outside, giver = giver ~= nil, entrances = 0 };
 		window.stats = stats;
 
 		local groups, order = {}, {};
 		local function add(point, kind, step)
-			local sx = math.max(0, math.min(mapW, math.floor(point.x * scale + 0.5)));
-			local sy = math.max(0, math.min(mapH, math.floor(point.y * scale + 0.5)));
+			local sx = math.floor(point.x + 0.5);
+			local sy = math.floor(point.y + 0.5);
+			-- Outside the picture is outside: it was counted already and is not
+			-- pinned to the frame, so no marker lands where the place is not.
+			if sx < 0 or sx > imageW or sy < 0 or sy > imageH then return; end
 			local key = sx .. ":" .. sy;
 			local group = groups[key];
 			if group == nil then
@@ -634,8 +742,9 @@ function Map.Show(record, strings, context, options)
 					marker:SetVisible(false);
 					stats.hidden = stats.hidden + 1;
 				else
-					marker:SetPosition(math.max(0, math.min(mapW - size, group.sx - size / 2)),
-						math.max(0, math.min(mapH - size, group.sy - size / 2)));
+					-- Exactly the projected pixel, no clamp: a ring at the frame's
+					-- edge keeps half of itself outside, and the viewport crops it.
+					marker:SetPosition(group.sx - size / 2, group.sy - size / 2);
 					local entry = { control = marker, items = group.items, count = #group.items,
 						x = group.sx, y = group.sy, state = state, texture = texture };
 					local step = group.items[1].step;
@@ -681,6 +790,10 @@ function Map.Show(record, strings, context, options)
 				end
 			end
 		end
+
+		-- The offset and which markers the crop shows belong together: the layer
+		-- was just rebuilt, so both are set once here.
+		applyPan();
 
 		local notes = {};
 		local entranceText = "";
@@ -737,9 +850,16 @@ function Map.Show(record, strings, context, options)
 		end
 		if stats.hidden > 0 then notes[#notes + 1] = string.format(texts.more, stats.hidden); end
 		if stats.other > 0 then notes[#notes + 1] = string.format(texts.other, stats.other); end
-		if giver == nil then notes[#notes + 1] = texts.nogiver; end
+		if stats.outside > 0 then
+			notes[#notes + 1] = string.format(
+				stats.outside == 1 and texts.outsideOne or texts.outsideLines, stats.outside);
+		end
+		if giver == nil then
+			notes[#notes + 1] = giverOutside and texts.offmapGiver or texts.nogiver;
+		end
 		note:SetText(table.concat(notes, "  ·  "));
-		note:SetForeColor((stats.hidden > 0 or stats.entrances > 0) and Theme.Gold or Theme.Weak);
+		note:SetForeColor((stats.hidden > 0 or stats.entrances > 0 or stats.outside > 0)
+			and Theme.Gold or Theme.Weak);
 	end
 
 	--- The single switch. A caller (the detail pane) can hand the same state in

@@ -1,10 +1,10 @@
 """Headless map window test: Lua 5.1, generated map index, stubbed Turbine UI.
 
 Covers what the map module promises without a game client: the projection against
-MoorMap's known Bree values, the completeness of the generated index, opening and
+the frame line on three maps, the completeness of the generated index, opening and
 closing, the giver marker, the one objectives switch, numbered rings, stacks, the
-250-marker cap and the empty cases. It says nothing about how the texture looks in
-the client.
+250-marker cap, native pixels in a crop (no fit factor, no clamp at the edge) and
+the empty cases. It says nothing about how the texture looks in the client.
 """
 from pathlib import Path
 import sys
@@ -440,16 +440,116 @@ assert(M.Show(unnamed, nil, nil, { showObjectives = true }), "an unnamed map sti
 assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Unbenannte Karte", "the title says the map is unnamed");
 M.Close();
 
--- 6 % edge tolerance: just outside the frame is still placed, far outside is not.
+-- 6 % edge tolerance: a point just outside the frame is still placed, far
+-- outside is rejected. A placed point beyond the picture is counted, never
+-- pinned to the edge.
 local near = { t = { { gm = BREE, lat = north + 0.1, lon = west - 0.05 * (east - west), step = "1" } } };
 local far = { t = { { gm = BREE, lat = north + 0.1, lon = west - 0.20 * (east - west), step = "1" } } };
 assert(M.Available(near), "a point 5 % outside the edge is tolerated");
 assert(not M.Available(far), "a point 20 % outside is rejected");
-assert(M.Show(near, nil, nil, { showObjectives = true }));
-assert(M.Stats().markers == 1 and M.Stats().giver == false, "the tolerated point is drawn");
-local drawn = MagicQuestLog.MapWindow.markerList[1].control;
-assert(drawn:GetLeft() >= 0 and drawn:GetTop() >= 0, "a tolerated point is clamped onto the map");
+
+-- ---- Projection on three maps: the frame is the straight line -------------
+-- X = lon * hf + ho, Y = lat * vf + vo, within one pixel. The image corners
+-- must land on the image corners, or the texture and the markers would part.
+for _, gm in ipairs({ BREE, SHIRE, 268437592 }) do
+	local e = index[gm];
+	assert(e ~= nil and e.f == 1, "a framed map: " .. tostring(gm));
+	local w3 = -e.ho / e.hf;
+	local n3 = -e.vo / e.vf;
+	local e3 = (e.w - e.ho) / e.hf;
+	local s3 = (e.h - e.vo) / e.vf;
+	local ax, ay = M.Project(e, n3, w3);
+	local bx, by = M.Project(e, s3, e3);
+	assert(math.abs(ax) <= 1 and math.abs(ay) <= 1,
+		"north-west corner is pixel 0,0: " .. tostring(gm));
+	assert(math.abs(bx - e.w) <= 1 and math.abs(by - e.h) <= 1,
+		"south-east corner is the image corner: " .. tostring(gm));
+	local lat3, lon3 = n3 + (s3 - n3) * 0.37, w3 + (e3 - w3) * 0.62;
+	local px, py = M.Project(e, lat3, lon3);
+	assert(math.abs(px - (lon3 * e.hf + e.ho)) <= 1
+		and math.abs(py - (lat3 * e.vf + e.vo)) <= 1,
+		"a frame point projects to its own pixel: " .. tostring(gm));
+end
+
+-- ---- A marker beyond the picture is counted, never clamped ---------------
+-- The giver sits 5 px from the corner, so its 24 px ring must keep half of
+-- itself outside (-7), not be pushed to 0. The objective lies 4 % past the
+-- east edge: still inside the 6 % tolerance, but off the picture, so it is
+-- counted and no control is drawn for it.
+local cornerGiver = { gm = BREE, lat = (5 - bree.vo) / bree.vf, lon = (5 - bree.ho) / bree.hf };
+local beyondX = bree.w + 0.04 * bree.w;
+local beyondLon = (beyondX - bree.ho) / bree.hf;
+local beyondLat = (bree.h / 2 - bree.vo) / bree.vf;
+local beyondRecord = { gt = cornerGiver, t = {
+	{ gm = BREE, lat = beyondLat, lon = beyondLon, step = "1" } } };
+assert(M.Available(beyondRecord), "the off-image objective is inside the tolerance");
+assert(M.Show(beyondRecord, nil, nil, { showObjectives = true }), "giver inside, objective outside, window opens");
+local beyondStats = M.Stats();
+assert(beyondStats.giver == true and beyondStats.outside == 1 and beyondStats.markers == 1,
+	"only the giver is drawn, the outside objective is counted: "
+	.. tostring(beyondStats.markers) .. "/" .. tostring(beyondStats.outside));
+assert(#MagicQuestLog.MapWindow.markerList == 1, "no control exists for the off-image objective");
+local corner = MagicQuestLog.MapWindow.markerList[1].control;
+assert(corner:GetLeft() == -7 and corner:GetTop() == -7,
+	"the edge ring keeps its exact pixel, no clamp: " .. tostring(corner:GetLeft()));
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "1 Ziel außerhalb", 1, true) ~= nil,
+	"the footer counts the off-image objective: " .. tostring(MagicQuestLog.MapWindow.note:GetText()));
 M.Close();
+-- Only an off-image point: no giver, no shown objective, no window.
+local onlyOutside = { t = { { gm = BREE, lat = beyondLat, lon = beyondLon, step = "1" } } };
+assert(M.Available(onlyOutside), "the point is placeable");
+assert(not M.Show(onlyOutside, nil, nil, { showObjectives = true }),
+	"an off-image only objective opens no window");
+assert(not M.IsOpen() and M.Reason() == "nomarker", "the rule stays: nothing shown, nothing opened");
+M.Close();
+-- The giver can be off the picture while the objective is on it: the footer
+-- names the giver, and the objective count stays at zero.
+local offGiver = { gt = { gm = BREE, lat = beyondLat, lon = beyondLon }, t = {
+	{ gm = BREE, lat = (400 - bree.vo) / bree.vf, lon = (500 - bree.ho) / bree.hf, step = "1" } } };
+assert(M.Show(offGiver, nil, nil, { showObjectives = true }), "an off-image giver opens the objective map");
+assert(M.Stats().outside == 0 and M.Stats().giver == false and M.Stats().markers == 1,
+	"the giver is not counted as an objective, the objective is drawn");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Questgeber außerhalb", 1, true) ~= nil,
+	"the footer names the off-image giver: " .. tostring(MagicQuestLog.MapWindow.note:GetText()));
+M.Close();
+
+-- ---- Native pixels in a crop: no factor on the picture or the marker ------
+-- A small screen shows a crop of the 1024 x 768 picture. The canvas keeps
+-- 1024 x 768; the marker keeps the projected pixel; a marker outside the
+-- visible crop is not drawn. Nothing is multiplied by the crop ratio.
+local realDisplay = Turbine.UI.Display;
+Turbine.UI.Display = { GetWidth = function() return 640 end, GetHeight = function() return 480 end };
+local cropLon = (950 - bree.ho) / bree.hf;
+local cropLat = (400 - bree.vo) / bree.vf;
+local cropRecord = { gt = { gm = BREE, lat = -28.5, lon = -50.2 }, t = {
+	{ gm = BREE, lat = cropLat, lon = cropLon, step = "1" } } };
+assert(M.Show(cropRecord, nil, nil, { showObjectives = true }), "the cropped map opens");
+local cropWindow = MagicQuestLog.MapWindow;
+local cropW = math.min(bree.w, 640 - 80);
+local cropH = math.min(bree.h, 480 - 140);
+assert(cropWindow:GetWidth() == cropW + 2
+	and cropWindow:GetHeight() == MagicQuestLog.Theme.TitleBar + cropH + 46,
+	"the window is the crop, not the picture: "
+	.. tostring(cropWindow:GetWidth()) .. "x" .. tostring(cropWindow:GetHeight()));
+assert(cropWindow.viewport:GetWidth() == cropW and cropWindow.viewport:GetHeight() == cropH,
+	"the viewport is the crop size");
+assert(cropWindow.canvas:GetWidth() == bree.w and cropWindow.canvas:GetHeight() == bree.h,
+	"the picture keeps its own pixels, no fit factor: " .. tostring(cropWindow.canvas:GetWidth()));
+local giverX, giverY = M.Project(bree, -28.5, -50.2);
+local cropGiver = cropWindow.markerList[1];
+assert(cropGiver.x == math.floor(giverX + 0.5) and cropGiver.y == math.floor(giverY + 0.5),
+	"the marker keeps the projected pixel: " .. tostring(cropGiver.x) .. "/" .. tostring(cropGiver.y));
+assert(cropGiver.control:GetLeft() == cropGiver.x - 12 and cropGiver.control:GetWidth() == 24,
+	"the marker is not scaled and sits centred on that pixel");
+local offCrop = nil;
+for _, marker in ipairs(cropWindow.markerList) do
+	if marker.x > 800 then offCrop = marker; end
+end
+assert(offCrop ~= nil and offCrop.control:IsVisible() == false,
+	"a marker outside the visible crop is not drawn");
+assert(offCrop.x == math.floor(950 + 0.5), "it still holds its exact pixel, not the crop edge");
+M.Close();
+Turbine.UI.Display = realDisplay;
 
 -- ---- A missing index is an honest "no position", not a guess -------------
 local saved = MagicQuestLog.Data.mapIndex;
@@ -590,11 +690,12 @@ def run():
     lua.execute(text)
     lua.execute(LUA)
     print('PASS: map index is complete and deterministic (232 maps, 226 frames), header names source and totals')
-    print('PASS: projection matches MoorMap\'s Bree values and maps the frame corners onto the image')
+    print('PASS: projection matches the frame line on three maps within 1 px and puts the corners on the image')
     print('PASS: the window opens on the giver map and texture, shows the giver, and closes')
     print('PASS: one switch shows and hides numbered objective rings; a ring jumps to its step after closing')
     print('PASS: points at the same spot stack; the stack unfolds and each row jumps to its step')
     print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
+    print('PASS: an off-image marker is counted, not clamped; a native-size picture is cropped with no factor')
     print('PASS: empty records, unknown maps and a missing index open no window at all')
     print('PASS: a room point opens the landscape map with an entrance arch, no step number, and the honest note')
     print('PASS: the legend names giver, target and entrance in words, each with its own mark')
