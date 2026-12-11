@@ -6,6 +6,7 @@ import "MagicQuestLog.Model";
 import "MagicQuestLog.Strings";
 import "MagicQuestLog.Settings";
 import "MagicQuestLog.Theme";
+import "MagicQuestLog.Texture";
 import "MagicQuestLog.Frame";
 import "MagicQuestLog.Tooltip";
 
@@ -50,7 +51,7 @@ local function makeImage(parent, name)
 	image:SetParent(parent);
 	image:SetSize(size, size);
 	image:SetMouseVisible(false);
-	image:SetBackground(resource);
+	MagicQuestLog.Texture.Paint(image, resource);
 	return image;
 end
 

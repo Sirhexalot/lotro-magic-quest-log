@@ -4,6 +4,7 @@ import "Turbine.UI";
 import "Turbine.UI.Lotro";
 import "MagicQuestLog.Perf";
 import "MagicQuestLog.Class";
+import "MagicQuestLog.Texture";
 import "MagicQuestLog.Strings";
 import "MagicQuestLog.Settings";
 import "MagicQuestLog.Model";

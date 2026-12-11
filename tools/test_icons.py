@@ -8,10 +8,13 @@ test can prove:
 - every texture is an uncompressed 32-bit Targa with 8 alpha bits, the format
   the plugin ships and the client reads,
 - the corner pixels are transparent, so the icon sits on the game's own
-  background instead of a black box,
+  background instead of a black box — the client only honours that alpha when
+  the control is painted with BlendMode.AlphaBlend (see Texture.lua),
+- the three marker forms carry the site's four state colours and its dark ring
+  contour, and no two roles share a drawing,
 - the two plugin marks are present at their sizes and drawn in the wordmark's
-  gold (#d6b35a), and the entrance mark carries its dark outline, light face and
-  gold line in an open arch, and the .plugin file names the manager icon.
+  gold (#d6b35a), and the entrance marks carry their dark outline, light face and
+  gold (or grey) line in an open arch, and the .plugin file names the manager icon.
 
 Run:  .venv/bin/python tools/test_icons.py
 """
@@ -27,6 +30,13 @@ RESOURCES = PLUGIN / 'Resources'
 GOLD = (214, 179, 90)
 OUTLINE = (11, 12, 13)
 FACE = (246, 240, 224)
+# The state palette of the companion site (web/gemeinsam.css): gold = open,
+# blue = started, green = done, grey = not counted. Every marker texture carries
+# its state's tone and the site ring's dark contour #211a12.
+STATE = {'open': (240, 166, 60), 'running': (127, 166, 201),
+         'done': (127, 187, 114), 'gray': (179, 182, 185)}
+CONTOUR = (33, 26, 18)
+MARKER_ROLES = {'giver': 24, 'marker': 26, 'stack': 26}
 
 EXPECTED = {'pluginicon.tga': 64, 'start.tga': 24}
 
@@ -89,6 +99,35 @@ def main():
                 name, sorted(set(wrong))[:3])
     print('PASS: pluginicon.tga 64 px and start.tga 24 px, drawn in #d6b35a')
 
+    # The map markers: three forms (ring with dot, ring with number core, doubled
+    # ring) in the site's four state colours, each with the dark contour that holds
+    # it on a light map. Different roles must be different drawings.
+    for role, size in sorted(MARKER_ROLES.items()):
+        for state, colour in sorted(STATE.items()):
+            name = '%s_%s.tga' % (role, state)
+            path = RESOURCES / name
+            assert path.is_file(), 'missing marker texture ' + name
+            head = header(path)
+            assert (head['width'], head['height']) == (size, size), '%s is %dx%d, not %dx%d' % (
+                name, head['width'], head['height'], size, size)
+            with Image.open(path) as image:
+                image.load()
+                rgba = image.convert('RGBA')
+                pixels = rgba.load()
+                counts = {}
+                for y in range(size):
+                    for x in range(size):
+                        if pixels[x, y][3] > 200:
+                            counts[pixels[x, y][:3]] = counts.get(pixels[x, y][:3], 0) + 1
+                assert counts.get(colour, 0) >= 20, '%s lacks its state colour %s: %s' % (
+                    name, colour, sorted(counts, key=counts.get, reverse=True)[:3])
+                assert counts.get(CONTOUR, 0) >= 20, '%s lacks the dark contour' % name
+    for state in sorted(STATE):
+        forms = [(RESOURCES / ('%s_%s.tga' % (role, state))).read_bytes()
+                 for role in sorted(MARKER_ROLES)]
+        assert len(set(forms)) == 3, 'the %s markers share one drawing' % state
+    print('PASS: 12 marker textures: 3 forms x 4 state colours, each with its dark contour')
+
     # The entrance mark: an open arch, not a filled square, with its three tones.
     path = RESOURCES / 'entrance.tga'
     assert path.is_file(), 'missing texture entrance.tga'
@@ -124,6 +163,22 @@ def main():
                 name, count, sorted(counts)[:4])
         assert max(counts.values()) < size * size / 2, 'the mark is a block, not an arch'
     print('PASS: entrance.tga 24 px: open arch, dark outline, light face, gold line, transparent outside')
+
+    # The same arch for a record that is not counted: a grey line, no gold.
+    with Image.open(RESOURCES / 'entrance_gray.tga') as image:
+        image.load()
+        rgba = image.convert('RGBA')
+        pixels = rgba.load()
+        counts = {}
+        for y in range(24):
+            for x in range(24):
+                if pixels[x, y][3] > 200:
+                    counts[pixels[x, y][:3]] = counts.get(pixels[x, y][:3], 0) + 1
+        assert counts.get(STATE['gray'], 0) >= 10, 'the grey arch has no grey line: %s' % (
+            sorted(counts, key=counts.get, reverse=True)[:3])
+        assert counts.get(GOLD, 0) == 0, 'the grey arch still carries the gold line'
+        assert counts.get(FACE, 0) >= 10 and counts.get(OUTLINE, 0) >= 10, 'the grey arch lost its body'
+    print('PASS: entrance_gray.tga 24 px: the same arch with the grey line of an uncounted record')
 
     plugin_file = PLUGIN / 'MagicQuestLog.plugin'
     text = plugin_file.read_text(encoding='utf-8')

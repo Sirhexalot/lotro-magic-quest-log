@@ -44,8 +44,6 @@ ICONS = {
     'search': ('search', 16, '#c8c8c8'),
     'clear': ('x', 14, '#c8c8c8'),
     'mappin': ('map-pin', 18, '#f0d18c'),
-    # 24 px, drawn at exactly the size the client shows: it resamples poorly.
-    'marker': ('circle', 24, '#d6b35a'),
     'closed': ('chevron-right', 11, '#c8c8c8'),
     'open': ('chevron-down', 11, '#c8c8c8'),
     'todo': ('circle', 12, '#9a9a9a'),
@@ -74,6 +72,14 @@ LAYERED = {
         ('entrance-outline', '#0b0c0d'),  # Theme.EdgeDark
         ('entrance-body', '#f6f0e0'),     # Theme.EntranceFace
         ('entrance-core', '#d6b35a'),     # Theme.Gold
+    ]),
+    # The same arch for a record that is not counted (chronicle, session play,
+    # ruled-out alternative): the grey the site dims such rows with
+    # (web/gemeinsam.css, --schwach #b3b6b9 = Theme.Weak).
+    'entrance_gray': (24, [
+        ('entrance-outline', '#0b0c0d'),
+        ('entrance-body', '#f6f0e0'),
+        ('entrance-core', '#b3b6b9'),
     ]),
 }
 

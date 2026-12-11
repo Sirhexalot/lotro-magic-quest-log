@@ -1,6 +1,7 @@
 import "Turbine";
 import "Turbine.UI";
 import "MagicQuestLog.Class";
+import "MagicQuestLog.Texture";
 
 MagicQuestLog = MagicQuestLog or {};
 
@@ -34,7 +35,7 @@ function Icon:Constructor(onClick)
 	glyph:SetPosition(6, 6);
 	glyph:SetSize(24, 24);
 	glyph:SetMouseVisible(false);
-	glyph:SetBackground(MARK);
+	MagicQuestLog.Texture.Paint(glyph, MARK);
 
 	self.frame.MouseEnter = function() self:SetFrameColour(true); end;
 	self.frame.MouseLeave = function() self:SetFrameColour(false); end;

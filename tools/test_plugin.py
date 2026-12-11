@@ -193,7 +193,7 @@ def run():
 
     lua.globals().ladeModul = lade_modul
     lua.execute(STUBS)
-    for name in ('Perf.lua', 'Class.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Theme.lua', 'Frame.lua', 'Tooltip.lua', 'Map.lua', 'Window.lua'):
+    for name in ('Perf.lua', 'Class.lua', 'Texture.lua', 'Strings.lua', 'Settings.lua', 'Model.lua', 'Live.lua', 'Characters.lua', 'Icon.lua', 'Theme.lua', 'Frame.lua', 'Tooltip.lua', 'Map.lua', 'Window.lua'):
         lua.execute((PLUGIN / name).read_text(encoding='utf-8'))
     lua.execute((DATA / 'Quests_de.lua').read_text(encoding='utf-8'))
     lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))

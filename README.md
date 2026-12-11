@@ -231,8 +231,17 @@ the entrance arch from its three masks (outline, face, gold line).
 | `closed.tga`, `open.tga` (`chevron-*`) | collapsed / expanded nodes |
 | `todo.tga` (`circle`), `done.tga` (`circle-check`) | open / finished in the list |
 | `todobig.tga`, `donebig.tga` | the same marks in the detail pane |
-| `marker.tga` (`circle`, 24 px) | ring of every map marker: giver with a status dot, steps and stacks with a number |
-| `entrance.tga` (own arch, 24 px) | a room's point: an arch with a dark outline, a light face and a gold line, so it holds on a light and on a dark map |
+| `giver_<state>.tga` (24 px) | quest giver: a ring with a dot, one texture per record state |
+| `marker_<state>.tga` (26 px) | target: a ring whose dark core carries the step number |
+| `stack_<state>.tga` (26 px) | stack: the same ring doubled, the count in its dark core |
+| `entrance.tga`, `entrance_gray.tga` (own arch, 24 px) | a room's point: an arch with a dark outline, a light face and a gold or grey line, so it holds on a light and on a dark map |
+
+The `<state>` part is the companion site's palette: `open` #f0a63c, `running`
+#7fa6c9, `done` #7fbb72, `gray` #b3b6b9 (`web/gemeinsam.css`). The markers are
+drawn by `tools/build_markers.py`, the arch by `tools/build_icons.py`; every
+texture is painted with `BlendMode.AlphaBlend` (see `Texture.lua`), because the
+client's default blend mode ignores the alpha channel and would paint the
+transparent corners black.
 
 **Every icon is rendered at exactly the pixel size it is drawn at.** The client
 samples plugin textures poorly, so a downscaled 32 px icon looks jagged. The size
@@ -612,8 +621,10 @@ requirements, chain — with Verdana14 section titles and body, a short status w
 (Open/Started/Done) on the right and a cut, never wrapped, meta line. Result rows
 tell three states with the ring alone: empty, ring plus a Running dot for
 "started", green tick for done. Tabs and the plate carry only near-black seams;
-the header is one row of 26 px controls; map markers are drawn on a transparent
-ground and only once their ring texture has loaded.
+the header is one row of 26 px controls; map markers are drawn with the texture's
+real alpha (a giver ring with a dot, numbered target rings, a doubled ring for a
+stack, the entrance arch), each in the site's state colour and only once its
+texture has loaded.
 
 **0.6.0** — deeds come in live, and the catalog has one source.
 - A finished deed is recognised from the client's own line (`You have completed

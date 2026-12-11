@@ -46,6 +46,8 @@ local function controlFactory()
 		end end
 		if key == "GetBackground" then return function(s) return s.background end end
 		if key == "SetBackColor" then return function(s, v) s.backColor = v end end
+		if key == "SetBlendMode" then return function(s, v) s.blendMode = v end end
+		if key == "SetBackColorBlendMode" then return function(s, v) s.backColorBlendMode = v end end
 		if key == "SetForeColor" then return function(s, v) s.foreColor = v end end
 		if key == "SetFont" then return function(s, v) s.font = v end end
 		if key == "SetMouseVisible" then return function(s, v) s.mouseVisible = v end end
@@ -62,6 +64,7 @@ end
 Turbine = {};
 Turbine.Engine = { GetGameTime = function() return 0 end };
 Turbine.UI = { Orientation = { Vertical = 1 }, ContentAlignment = { MiddleCenter = 2 } };
+Turbine.UI.BlendMode = { AlphaBlend = 2, None = 5 };
 Turbine.UI.Color = function(...) return { ... } end;
 Turbine.UI.MouseButton = { Left = 1 };
 Turbine.UI.Lotro = {};
@@ -160,36 +163,51 @@ assert(window.canvas.background == bree.im, "the client map texture is loaded by
 local stats = M.Stats();
 assert(stats.markers == 1 and stats.giver, "only the quest giver is drawn by default: " .. tostring(stats.markers));
 assert(#window.markerList == 1 and window.markerList[1].kind == "giver", "the giver is the one marker");
--- The marker is the 24 px ring texture, drawn without a back colour: a colour
--- behind the transparent corners is the dark square the game showed.
+-- The marker is the 24 px giver texture, drawn with a real alpha blend and
+-- without a back colour: a colour behind the texture, or the client's default
+-- blend mode (which ignores alpha), paints the dark square the game showed.
 local giver = window.markerList[1];
 local control = giver.control;
-assert(control:GetWidth() == 24 and control:GetHeight() == 24, "the marker is drawn at 24 px");
-assert(control.background == "MagicQuestLog/Resources/marker.tga", "the ring texture, not the pin");
--- A transparent back colour, alpha in the fourth slot: anything opaque behind the
--- ring paints the dark square the game showed.
-local markerBack = rawget(control, "backColor");
-assert(markerBack ~= nil and markerBack[4] == 0,
-	"the marker's back colour must be fully transparent");
+assert(control:GetWidth() == 24 and control:GetHeight() == 24, "the giver is drawn at 24 px");
+assert(control.background == "MagicQuestLog/Resources/giver_open.tga",
+	"the open giver texture, not a ring plus a control dot: " .. tostring(control.background));
+assert(control.blendMode == Turbine.UI.BlendMode.AlphaBlend,
+	"the marker blends with the texture's alpha: " .. tostring(control.blendMode));
+assert(control.backColorBlendMode == Turbine.UI.BlendMode.None,
+	"the back colour stays out of the blend: " .. tostring(control.backColorBlendMode));
+assert(rawget(control, "backColor") == nil, "no back colour can paint a box behind the marker");
 assert(math.abs(control:GetLeft() + 12 - giver.x) <= 1
 	and math.abs(control:GetTop() + 12 - giver.y) <= 1, "the marker sits centred on its point");
-assert(giver.state == "open" and giver.dot ~= nil, "the open giver carries a gold dot");
-assert(window.giverLegend:GetText() == "1 Questgeber", "the legend counts the giver: "
+assert(giver.state == "open" and giver.dot == nil and giver.texture == control.background,
+	"the open giver carries its state in the texture");
+assert(window.giverLegend:GetText() == "1 Questgeber", "the legend names the giver in words: "
 	.. tostring(window.giverLegend:GetText()));
-assert(window.ringLegend:GetText() == "0 Ziele", "the legend counts the rings: "
+assert(not window.ringLegend:IsVisible(), "no target entry while no ring is on the map: "
 	.. tostring(window.ringLegend:GetText()));
 
 -- ---- The one switch shows objectives and rings ---------------------------
 window.toggle.Click(window.toggle, nil);
 assert(toggles[1] == true, "switch reports its new state");
+assert(window.giverLegend:GetText() == "1 Questgeber ·", "the legend stays a sentence: "
+	.. tostring(window.giverLegend:GetText()));
 assert(window.ringLegend:GetText() == "3 Ziele", "the legend follows the switch: "
 	.. tostring(window.ringLegend:GetText()));
 stats = M.Stats();
 assert(stats.markers == 3, "three marker groups: " .. tostring(stats.markers));
 assert(stats.stacks == 1 and stats.objectives == 3, "giver and step 2 share one stack");
-local stack;
-for _, marker in ipairs(window.markerList) do if marker.kind == "stack" then stack = marker; end end
+local stack, ring;
+for _, marker in ipairs(window.markerList) do
+	if marker.kind == "stack" then stack = marker; end
+	if marker.kind == "objective" and marker.step == 1 then ring = marker; end
+end
 assert(stack ~= nil and stack.count == 2, "one stack of two points");
+assert(stack.control.background == "MagicQuestLog/Resources/stack_open.tga",
+	"a stack has its own doubled ring: " .. tostring(stack.control.background));
+assert(ring ~= nil and ring.control.background == "MagicQuestLog/Resources/marker_open.tga",
+	"a target has the ring with the step number: " .. tostring(ring and ring.control.background));
+assert(stack.control.background ~= ring.control.background, "a stack never reads as a single step");
+assert(stack.control:GetWidth() == 26 and ring.control:GetWidth() == 26,
+	"rings are drawn at 26 px in a 26 px hit area");
 assert(stack.label:GetText() == "2", "the stack marker shows its count");
 stack.control.MouseClick(stack.control, nil);
 assert(window.stack ~= nil and window.stack:IsVisible(), "clicking a stack unfolds it");
@@ -210,8 +228,11 @@ end
 assert(single ~= nil, "the step 1 ring exists");
 assert(single.label:GetText() == "1", "the ring shows its step number as text");
 assert(single.label.alignment == Turbine.UI.ContentAlignment.MiddleCenter, "the number sits inside the ring");
-local ringBack = rawget(single.control, "backColor");
-assert(ringBack ~= nil and ringBack[4] == 0, "objective rings are transparent behind the texture too");
+assert(single.label.foreColor == MagicQuestLog.Theme.EntranceFace,
+	"the number is light, so it reads in the ring's dark core");
+assert(rawget(single.control, "backColor") == nil, "objective rings carry no back colour either");
+assert(single.control.blendMode == Turbine.UI.BlendMode.AlphaBlend, "objective rings blend by alpha");
+assert(single.control.backColorBlendMode == Turbine.UI.BlendMode.None, "and keep the colour out of it");
 single.control.MouseClick(single.control, nil);
 assert(steps[#steps] == 1, "the ring jumps to its own step");
 assert(not M.IsOpen(), "a target click closes the map");
@@ -296,10 +317,16 @@ assert(math.abs(face[1] * 255 - 246) < 0.6 and math.abs(face[2] * 255 - 240) < 0
 	"Theme.EntranceFace is the tone the texture is painted in: " .. tostring(face[1]));
 assert(door.control:GetWidth() == 24 and door.control:GetHeight() == 24,
 	"the entrance keeps a 24 px hit area: " .. tostring(door.control:GetWidth()));
-assert(door.control.backColor[4] == 0, "the area around the arch stays transparent");
+assert(door.control.blendMode == Turbine.UI.BlendMode.AlphaBlend,
+	"the arch blends by alpha like every marker");
+assert(door.control.backColorBlendMode == Turbine.UI.BlendMode.None
+	and rawget(door.control, "backColor") == nil, "the area around the arch stays transparent");
 assert(door.square == nil and door.edge == nil, "no square is drawn any more");
 assert(MagicQuestLog.MapWindow.entranceLegend:GetText() == "1 Eingang",
 	"the legend names the entrance: " .. tostring(MagicQuestLog.MapWindow.entranceLegend:GetText()));
+assert(MagicQuestLog.MapWindow.ringLegend:GetText() == "1 Ziel ·",
+	"the legend speaks of one target in the singular: "
+	.. tostring(MagicQuestLog.MapWindow.ringLegend:GetText()));
 assert(MagicQuestLog.MapWindow.entranceIcon:IsVisible(), "the legend shows the entrance arch");
 assert(rawget(MagicQuestLog.MapWindow.entranceIcon, "background") == door.texture,
 	"the legend uses the same texture as the marker");
@@ -314,6 +341,40 @@ assert(door.x == math.floor(insideX * drawScale + 0.5)
 assert(MagicQuestLog.MapWindow.titleLabel:GetText() == "Das Auenland", "the landscape map stays the background");
 door.control.MouseClick(door.control, nil);
 assert(steps[#steps] == 1, "the entrance marker jumps to its step");
+M.Close();
+
+-- ---- The legend names every role in words -------------------------------
+-- Giver on the landscape, a target inside the inn, and the door: all three
+-- roles on one map, each with its own texture.
+local outsideGiver = { lat = -33.9, lon = -75.6 };
+assert(M.RoomAt(outsideGiver.lat, outsideGiver.lon, M.Entry(SHIRE)) == nil,
+	"the giver stands on the landscape, not in a room");
+local allRoles = { gt = { gm = SHIRE, lat = outsideGiver.lat, lon = outsideGiver.lon },
+	t = { { gm = SHIRE, lat = inside.lat, lon = inside.lon, step = "1" } } };
+assert(M.Show(allRoles, nil, nil, { showObjectives = true }), "the map with all three roles opens");
+local legendWindow = MagicQuestLog.MapWindow;
+assert(legendWindow.giverLegend:GetText() == "1 Questgeber ·",
+	"the legend starts with the giver: " .. tostring(legendWindow.giverLegend:GetText()));
+assert(legendWindow.ringLegend:GetText() == "1 Ziel ·",
+	"then the one target in the singular: " .. tostring(legendWindow.ringLegend:GetText()));
+assert(legendWindow.entranceLegend:GetText() == "1 Eingang",
+	"and ends with the entrance: " .. tostring(legendWindow.entranceLegend:GetText()));
+assert(legendWindow.giverIcon:IsVisible() and legendWindow.ringIcon:IsVisible()
+	and legendWindow.entranceIcon:IsVisible(), "every named role shows its mark");
+assert(legendWindow.giverIcon.background ~= legendWindow.ringIcon.background
+	and legendWindow.ringIcon.background ~= legendWindow.entranceIcon.background
+	and legendWindow.giverIcon.background ~= legendWindow.entranceIcon.background,
+	"no two roles share a legend texture");
+assert(legendWindow.giverIcon.blendMode == Turbine.UI.BlendMode.AlphaBlend
+	and legendWindow.entranceIcon.blendMode == Turbine.UI.BlendMode.AlphaBlend,
+	"the legend marks blend by alpha like the markers");
+-- The icons sit left to right without overlapping, in the order of the sentence.
+assert(legendWindow.giverIcon:GetLeft() < legendWindow.giverLegend:GetLeft()
+	and legendWindow.giverLegend:GetLeft() < legendWindow.ringIcon:GetLeft()
+	and legendWindow.ringIcon:GetLeft() < legendWindow.ringLegend:GetLeft()
+	and legendWindow.ringLegend:GetLeft() < legendWindow.entranceIcon:GetLeft()
+	and legendWindow.entranceIcon:GetLeft() < legendWindow.entranceLegend:GetLeft(),
+	"the legend runs giver, target, entrance");
 M.Close();
 
 -- On a map too narrow for a third legend entry the note names the count instead
@@ -331,16 +392,33 @@ Turbine.UI.Display = realDisplay;
 M.Close();
 assert(M.Show(record, nil, nil, { showObjectives = false, state = "done" }), "done map opens");
 local doneGiver = MagicQuestLog.MapWindow.markerList[1];
-assert(doneGiver.state == "done" and doneGiver.dot.backColor == MagicQuestLog.Theme.Done,
-	"a done marker is green");
+assert(doneGiver.state == "done"
+	and doneGiver.control.background == "MagicQuestLog/Resources/giver_done.tga",
+	"a done marker is green: " .. tostring(doneGiver.control.background));
 M.Close();
 assert(M.Show(record, nil, nil, { showObjectives = false, state = "running" }));
-assert(MagicQuestLog.MapWindow.markerList[1].dot.backColor == MagicQuestLog.Theme.Running,
-	"a running marker is blue");
+assert(MagicQuestLog.MapWindow.markerList[1].control.background
+	== "MagicQuestLog/Resources/giver_running.tga", "a running marker is blue");
 M.Close();
 assert(M.Show(record, nil, nil, { showObjectives = false, state = "gray" }));
-assert(MagicQuestLog.MapWindow.markerList[1].dot.backColor == MagicQuestLog.Theme.Weak,
-	"an uncounted marker is grey");
+assert(MagicQuestLog.MapWindow.markerList[1].control.background
+	== "MagicQuestLog/Resources/giver_gray.tga", "an uncounted marker is grey");
+M.Close();
+-- The state reaches every role, and the entrance keeps its gold line unless the
+-- record is not counted.
+assert(M.Show(record, nil, nil, { showObjectives = true, state = "done" }));
+local doneRoles = {};
+for _, marker in ipairs(MagicQuestLog.MapWindow.markerList) do
+	doneRoles[marker.kind] = marker.control.background;
+end
+assert(doneRoles.objective == "MagicQuestLog/Resources/marker_done.tga", "done targets are green too");
+assert(doneRoles.stack == "MagicQuestLog/Resources/stack_done.tga", "a done stack is green too");
+M.Close();
+assert(M.Show(innRecord, nil, nil, { showObjectives = true, state = "gray" }));
+assert(MagicQuestLog.MapWindow.markerList[1].control.background
+	== "MagicQuestLog/Resources/entrance_gray.tga",
+	"an uncounted entrance takes the grey arch: "
+	.. tostring(MagicQuestLog.MapWindow.markerList[1].control.background));
 M.Close();
 
 -- ---- Empty cases: no window without a proven position --------------------
@@ -442,20 +520,42 @@ def run():
     assert 'sha256 ' + build_map_index.source_hash() in text, 'index names its source'
     assert text.count('im=0x') == 232 and text.count('imd=') == 232, 'every map names its texture in hex and decimal'
     assert text.count(',f=1,') == 226, 'exactly 226 rows carry a usable frame'
-    # The marker texture must be a 32-bit Targa whose transparent corners really
-    # are transparent; a missing alpha channel paints a dark square in the game.
-    marker = (PLUGIN / 'Resources/marker.tga').read_bytes()
-    assert marker[2] == 2, 'marker.tga is uncompressed true colour'
-    assert marker[16] == 32 and marker[17] & 0x0F == 8, 'marker.tga is 32-bit with 8 alpha bits'
-    with Image.open(PLUGIN / 'Resources/marker.tga') as image:
-        rgba = image.convert('RGBA')
-        width, height = rgba.size
-        assert (width, height) == (24, 24), 'marker.tga is drawn at 24 px'
-        alpha = rgba.getchannel('A')
-        for corner in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
-            assert alpha.getpixel(corner) == 0, 'outside the ring is transparent'
-        opaque = sum(alpha.point(lambda value: 1 if value > 200 else 0).histogram()[1:])
-        assert opaque > 60, 'the ring itself is opaque'
+    # Every marker texture must be a 32-bit Targa whose transparent corners really
+    # are transparent: the client draws a control's background image without its
+    # alpha unless BlendMode.AlphaBlend is set, and a missing alpha channel would
+    # paint a dark square in the game.
+    states = {'open': (240, 166, 60), 'running': (127, 166, 201),
+              'done': (127, 187, 114), 'gray': (179, 182, 185)}
+    expected = {'giver': 24, 'marker': 26, 'stack': 26}
+    for role, size in sorted(expected.items()):
+        for state, colour in sorted(states.items()):
+            path = PLUGIN / ('Resources/%s_%s.tga' % (role, state))
+            assert path.is_file(), 'missing marker texture ' + path.name
+            raw = path.read_bytes()
+            assert raw[2] == 2, '%s is uncompressed true colour' % path.name
+            assert raw[16] == 32 and raw[17] & 0x0F == 8, '%s is 32-bit with 8 alpha bits' % path.name
+            with Image.open(path) as image:
+                rgba = image.convert('RGBA')
+                assert rgba.size == (size, size), '%s is %dx%d, not %d px' % (
+                    path.name, rgba.width, rgba.height, size)
+                alpha = rgba.getchannel('A')
+                for corner in ((0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)):
+                    assert alpha.getpixel(corner) == 0, '%s paints its corner' % path.name
+                assert alpha.getextrema()[1] == 255, '%s has no opaque pixel' % path.name
+                pixels = rgba.load()
+                counts = {}
+                for y in range(size):
+                    for x in range(size):
+                        if pixels[x, y][3] > 200:
+                            counts[pixels[x, y][:3]] = counts.get(pixels[x, y][:3], 0) + 1
+                assert counts.get(colour, 0) >= 20, '%s lacks its state colour %s: %s' % (
+                    path.name, colour, sorted(counts)[:3])
+                assert counts.get((33, 26, 18), 0) >= 20, '%s lacks the site\'s dark contour' % path.name
+    # The three roles are different drawings, not one texture under three names.
+    for state in sorted(states):
+        slides = [(PLUGIN / ('Resources/%s_%s.tga' % (role, state))).read_bytes()
+                  for role in ('giver', 'marker', 'stack')]
+        assert len(set(slides)) == 3, 'the %s roles share a texture' % state
 
     # The entrance mark: a 24 px arch with a transparent opening, drawn in the
     # three tones Theme and build_icons.py agree on.
@@ -485,7 +585,7 @@ def run():
             assert counts.get(colour, 0) >= 10, 'the %s tone is missing: %s' % (name, counts)
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
-    for name in ('Class.lua', 'Theme.lua', 'Frame.lua', 'Map.lua'):
+    for name in ('Class.lua', 'Texture.lua', 'Theme.lua', 'Frame.lua', 'Map.lua'):
         lua.execute((PLUGIN / name).read_text(encoding='utf-8'))
     lua.execute(text)
     lua.execute(LUA)
@@ -497,8 +597,10 @@ def run():
     print('PASS: no giver, 6 % edge tolerance and objectives on other maps are handled honestly')
     print('PASS: empty records, unknown maps and a missing index open no window at all')
     print('PASS: a room point opens the landscape map with an entrance arch, no step number, and the honest note')
+    print('PASS: the legend names giver, target and entrance in words, each with its own mark')
     print('PASS: at most 250 marker groups are drawn, the rest is named in the footer')
-    print('PASS: the marker texture is a 32-bit Targa with alpha, transparent outside its 24 px ring')
+    print('PASS: marker textures are 32-bit Targa with alpha: giver 24 px, target and stack 26 px, three distinct forms')
+    print('PASS: markers blend by AlphaBlend with no back colour, so no square can sit behind the form')
     return 0
 
 

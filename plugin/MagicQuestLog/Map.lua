@@ -4,6 +4,7 @@ import "Turbine.UI.Lotro";
 import "MagicQuestLog.Class";
 import "MagicQuestLog.Theme";
 import "MagicQuestLog.Frame";
+import "MagicQuestLog.Texture";
 
 -- The map window: the client's own map texture, drawn by resource id, with
 -- markers on a layer above it. Nothing is scaled by the player: no zoom, no pan.
@@ -26,43 +27,51 @@ local FOOT = 46;
 
 local MAX_MARKERS = 250;
 local EDGE = 0.06;  -- the site's edge tolerance: 6 % of the frame
--- One ring texture for every marker, drawn at 24 px exactly (the client samples
--- plugin textures poorly). The control carries no back colour: a colour behind
--- the transparent corners would paint the dark square the game showed.
-local MARKER = 24;
-local GIVER_DOT = 6;
--- A room's door: its own texture, a 19 px wide, 20 px high arch in the 24 px hit
--- area. A dark outline holds it on a light map, the near-white body on a dark
--- one, and the gold line keeps the plugin's colour. Never a ring, so it cannot
--- be mistaken for a target.
-local RING_TEXTURE = "MagicQuestLog/Resources/marker.tga";
-local ENTRANCE_TEXTURE = "MagicQuestLog/Resources/entrance.tga";
-local DOT_COLOUR = {
-	open = Theme.Gold,
-	done = Theme.Done,
-	running = Theme.Running,
-	gray = Theme.Weak,
+-- One 26 px ring for a target and a 24 px ring-with-dot for the giver, each at
+-- exactly the size the client shows: it resamples plugin textures poorly. The
+-- control carries no back colour and is painted with BlendMode.AlphaBlend (see
+-- Texture.lua), so the transparent corners stay transparent and no square shows.
+local MARKER = 26;
+local GIVER_MARKER = 24;
+-- The site's state palette (web/gemeinsam.css): gold = open, blue = started,
+-- green = done, grey = not counted. One baked texture per role and state, so the
+-- client needs no tint and the colour cannot drift from the site.
+local ROLES = { "giver", "marker", "stack" };
+local STATES = { "open", "running", "done", "gray" };
+local TEXTURE = {};
+for _, role in ipairs(ROLES) do
+	TEXTURE[role] = {};
+	for _, state in ipairs(STATES) do
+		TEXTURE[role][state] = "MagicQuestLog/Resources/" .. role .. "_" .. state .. ".tga";
+	end
+end
+-- A room's door: its own 24 px arch, a dark outline, a near-white body and a
+-- coloured line. Gold names an entrance, grey marks one on a record that is not
+-- counted. Never a ring, so it cannot be mistaken for a target.
+local ENTRANCE_TEXTURE = {
+	gold = "MagicQuestLog/Resources/entrance.tga",
+	gray = "MagicQuestLog/Resources/entrance_gray.tga",
 };
 
 -- Words for the window itself. Strings.lua belongs to the window, not to this
 -- module; the map carries its own three languages.
 local TEXTS = {
-	de = { giver = "Questgeber", objectives = "Ziele anzeigen", target = "Ziel (Schrittnummer)",
-		giverLine = "%d Questgeber", targetLine = "%d Ziele",
+	de = { giver = "Questgeber", objectives = "Ziele anzeigen",
+		giverLine = "%d Questgeber", targetLine = "%d Ziele", targetOne = "%d Ziel",
 		entranceLine = "%d Eingang", entranceLines = "%d Eingänge",
 		step = "Schritt %d", more = "+%d weitere", other = "%d Ziele auf anderen Karten",
 		entrance = "Eingang — das Ziel liegt innen", entranceword = "Eingang",
 		nogiver = "Kein Questgeber verzeichnet", noposition = "Keine Position belegt",
 		unnamed = "Unbenannte Karte" },
-	en = { giver = "Quest giver", objectives = "Show objectives", target = "Objective (step number)",
-		giverLine = "%d quest giver", targetLine = "%d objectives",
+	en = { giver = "Quest giver", objectives = "Show objectives",
+		giverLine = "%d quest giver", targetLine = "%d objectives", targetOne = "%d objective",
 		entranceLine = "%d entrance", entranceLines = "%d entrances",
 		step = "Step %d", more = "+%d more", other = "%d objectives on other maps",
 		entrance = "Entrance — the target lies inside", entranceword = "Entrance",
 		nogiver = "No quest giver recorded", noposition = "No position recorded",
 		unnamed = "Unnamed map" },
-	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs", target = "Objectif (numéro d'étape)",
-		giverLine = "%d donneur de quête", targetLine = "%d objectifs",
+	fr = { giver = "Donneur de quête", objectives = "Afficher les objectifs",
+		giverLine = "%d donneur de quête", targetLine = "%d objectifs", targetOne = "%d objectif",
 		entranceLine = "%d entrée", entranceLines = "%d entrées",
 		step = "Étape %d", more = "+%d autres", other = "%d objectifs sur d'autres cartes",
 		entrance = "Entrée — l'objectif se trouve à l'intérieur", entranceword = "Entrée",
@@ -456,46 +465,31 @@ function Map.Show(record, strings, context, options)
 	separator:SetPosition(1, footerTop);
 	separator:SetSize(mapW, 1);
 
-	local giverIcon = Turbine.UI.Control();
-	giverIcon:SetParent(window);
-	giverIcon:SetSize(MARKER, MARKER);
-	giverIcon:SetPosition(6, footerTop + 1);
-	giverIcon:SetMouseVisible(false);
-	giverIcon:SetBackground(RING_TEXTURE);
-	local legendDot = solid(giverIcon, Theme.Gold);
-	legendDot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
-	legendDot:SetSize(GIVER_DOT, GIVER_DOT);
-	local giverLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.giver);
-	giverLabel:SetPosition(36, footerTop + 5);
-	giverLabel:SetSize(150, 18);
-	window.giverLegend = giverLabel;
+	-- The legend names every role on the map in words and carries the same
+	-- texture as the marker ("1 Questgeber · 3 Ziele · 1 Eingang"). The slots are
+	-- built once and placed left to right by drawMarkers, because which roles are
+	-- on this map changes with the switch and with the record.
+	local function legendSlot(font, size)
+		local icon = Turbine.UI.Control();
+		icon:SetParent(window);
+		icon:SetSize(size, size);
+		icon:SetMouseVisible(false);
+		icon:SetVisible(false);
+		local text = label(window, font, Theme.Weak, "");
+		text:SetSize(160, 18);
+		text:SetVisible(false);
+		return { icon = icon, label = text, size = size };
+	end
 
-	local ringIcon = Turbine.UI.Control();
-	ringIcon:SetParent(window);
-	ringIcon:SetSize(MARKER, MARKER);
-	ringIcon:SetPosition(190, footerTop + 1);
-	ringIcon:SetMouseVisible(false);
-	ringIcon:SetBackground(RING_TEXTURE);
-	local ringLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, texts.target);
-	ringLabel:SetPosition(220, footerTop + 5);
-	ringLabel:SetSize(120, 18);
-	window.ringLegend = ringLabel;
-
-	-- Legend for the entrance mark. It appears only while an entrance is on the
-	-- map and only when the footer has the room; otherwise the note names it.
-	local entranceIcon = Turbine.UI.Control();
-	entranceIcon:SetParent(window);
-	entranceIcon:SetSize(MARKER, MARKER);
-	entranceIcon:SetPosition(346, footerTop + 1);
-	entranceIcon:SetMouseVisible(false);
-	entranceIcon:SetBackground(ENTRANCE_TEXTURE);
-	entranceIcon:SetVisible(false);
-	local entranceLabel = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Weak, "");
-	entranceLabel:SetPosition(376, footerTop + 5);
-	entranceLabel:SetSize(130, 18);
-	entranceLabel:SetVisible(false);
-	window.entranceLegend = entranceLabel;
-	window.entranceIcon = entranceIcon;
+	local giverSlot = legendSlot(Turbine.UI.Lotro.Font.Verdana12, GIVER_MARKER);
+	local ringSlot = legendSlot(Turbine.UI.Lotro.Font.Verdana12, MARKER);
+	local entranceSlot = legendSlot(Turbine.UI.Lotro.Font.Verdana12, GIVER_MARKER);
+	window.giverLegend = giverSlot.label;
+	window.giverIcon = giverSlot.icon;
+	window.ringLegend = ringSlot.label;
+	window.ringIcon = ringSlot.icon;
+	window.entranceLegend = entranceSlot.label;
+	window.entranceIcon = entranceSlot.icon;
 
 	local note = label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Gold, "");
 	note:SetPosition(10, footerTop + 26);
@@ -608,36 +602,45 @@ function Map.Show(record, strings, context, options)
 				stats.hidden = stats.hidden + 1;
 			else
 				local door = #group.items == 1 and group.items[1].kind == "entrance";
+				local onlyGiver = #group.items == 1 and group.items[1].kind == "giver";
+				-- The role picks the form, the record's state picks the baked colour:
+				-- a giver is a ring with a dot, a target a ring with its step number,
+				-- a stack the same ring doubled, an entrance the arch.
+				local role, texture;
+				if door then
+					role = "entrance";
+					texture = state == "gray" and ENTRANCE_TEXTURE.gray or ENTRANCE_TEXTURE.gold;
+				elseif onlyGiver then
+					role = "giver";
+					texture = TEXTURE.giver[state];
+				elseif #group.items > 1 then
+					role = "stack";
+					texture = TEXTURE.stack[state];
+				else
+					role = "objective";
+					texture = TEXTURE.marker[state];
+				end
+				local size = MARKER;
+				if role == "giver" or role == "entrance" then size = GIVER_MARKER; end
 				local marker = Turbine.UI.Control();
 				marker:SetParent(layer);
 				marker:SetMouseVisible(true);
-				marker:SetSize(MARKER, MARKER);
-				-- An entrance has its own arch texture, not the target ring: it
-				-- must never read as a step. Both are drawn at 24 px, the size the
-				-- client shows, because it resamples plugin textures poorly.
-				marker:SetBackground(door and ENTRANCE_TEXTURE or RING_TEXTURE);
-				-- A control paints its own surface behind the texture, and its
-				-- transparent corners then show as a dark square. The colour is
-				-- explicitly transparent (r, g, b, a: alpha last). Without a loaded
-				-- texture there is nothing to draw, so the marker stays hidden.
-				marker:SetBackColor(Turbine.UI.Color(0, 0, 0, 0));
+				marker:SetSize(size, size);
+				-- No back colour and an alpha blend: a colour behind the texture, or
+				-- a blend mode that ignores alpha, is the dark square the game showed.
+				-- Without a loaded texture there is nothing to draw, so it stays hidden.
+				MagicQuestLog.Texture.Paint(marker, texture);
 				if not textureLoaded(marker) then
 					marker:SetVisible(false);
 					stats.hidden = stats.hidden + 1;
 				else
-					marker:SetPosition(math.max(0, math.min(mapW - MARKER, group.sx - MARKER / 2)),
-						math.max(0, math.min(mapH - MARKER, group.sy - MARKER / 2)));
+					marker:SetPosition(math.max(0, math.min(mapW - size, group.sx - size / 2)),
+						math.max(0, math.min(mapH - size, group.sy - size / 2)));
 					local entry = { control = marker, items = group.items, count = #group.items,
-						x = group.sx, y = group.sy };
+						x = group.sx, y = group.sy, state = state, texture = texture };
 					local step = group.items[1].step;
-					if #group.items == 1 and group.items[1].kind == "giver" then
-						-- Ring plus a filled dot in the status colour.
-						local dot = solid(marker, DOT_COLOUR[state] or Theme.Gold);
-						dot:SetPosition(math.floor((MARKER - GIVER_DOT) / 2), math.floor((MARKER - GIVER_DOT) / 2));
-						dot:SetSize(GIVER_DOT, GIVER_DOT);
+					if onlyGiver then
 						entry.kind = "giver";
-						entry.state = state;
-						entry.dot = dot;
 						if group.items[1].entrance then entry.entrance = true; end
 					elseif door then
 						-- A room's door: the arch texture, no step number. The marker
@@ -645,14 +648,15 @@ function Map.Show(record, strings, context, options)
 						entry.kind = "entrance";
 						entry.entrance = true;
 						entry.step = step;
-						entry.texture = ENTRANCE_TEXTURE;
 						marker.MouseClick = function() jump(step); end;
 					else
 						local caption = #group.items > 1 and tostring(#group.items) or tostring(step);
+						-- The number sits in the dark core the texture leaves open, so
+						-- it reads on a light Shire map and on a dark hall alike.
 						local number = label(marker, Turbine.UI.Lotro.Font.Verdana12,
-							Theme.Background, caption);
+							Theme.EntranceFace, caption);
 						number:SetPosition(0, 0);
-						number:SetSize(MARKER, MARKER);
+						number:SetSize(size, size);
 						number:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleCenter);
 						entry.label = number;
 						if #group.items == 1 then
@@ -685,30 +689,57 @@ function Map.Show(record, strings, context, options)
 				stats.entrances);
 			notes[#notes + 1] = texts.entrance;
 		end
-		-- The entrance has its own legend entry while the footer has the room; on
-		-- a narrow map the note names the count instead of running under the switch.
+		-- The legend names every role that is on this map, in words and with the
+		-- same texture as the marker: "1 Questgeber · 3 Ziele · 1 Eingang". On a
+		-- narrow map the entrance count moves into the note instead of running
+		-- under the objectives switch.
 		local legendRoom = width - 156 >= 500;
-		if window.entranceLegend ~= nil then
-			local show = entranceText ~= "" and legendRoom;
-			window.entranceLegend:SetText(show and entranceText or "");
-			window.entranceLegend:SetVisible(show);
-			if window.entranceIcon ~= nil then window.entranceIcon:SetVisible(show); end
-			if not show and entranceText ~= "" then table.insert(notes, 1, entranceText); end
-		elseif entranceText ~= "" then
-			table.insert(notes, 1, entranceText);
+		local showEntrance = entranceText ~= "" and legendRoom;
+		if entranceText ~= "" and not showEntrance then table.insert(notes, 1, entranceText); end
+		local parts = {};
+		if stats.giver then
+			parts[#parts + 1] = { slot = giverSlot, texture = TEXTURE.giver[state],
+				text = string.format(texts.giverLine, 1) };
+		end
+		if stats.objectives > 0 then
+			parts[#parts + 1] = { slot = ringSlot, texture = TEXTURE.marker[state],
+				text = string.format(stats.objectives == 1 and texts.targetOne or texts.targetLine,
+					stats.objectives) };
+		end
+		if showEntrance then
+			parts[#parts + 1] = { slot = entranceSlot,
+				texture = state == "gray" and ENTRANCE_TEXTURE.gray or ENTRANCE_TEXTURE.gold,
+				text = entranceText };
+		end
+		local cursor = 6;
+		for slotIndex, part in ipairs(parts) do
+			local slot = part.slot;
+			local caption = part.text .. (slotIndex < #parts and " ·" or "");
+			MagicQuestLog.Texture.Paint(slot.icon, part.texture);
+			slot.icon:SetSize(slot.size, slot.size);
+			slot.icon:SetPosition(cursor, footerTop + 1);
+			slot.icon:SetVisible(true);
+			slot.label:SetText(caption);
+			slot.label:SetPosition(cursor + slot.size + 4, footerTop + 5);
+			slot.label:SetVisible(true);
+			cursor = cursor + slot.size + 4 + #caption * 7 + 14;
+		end
+		for _, slot in ipairs({ giverSlot, ringSlot, entranceSlot }) do
+			local shown = false;
+			for _, part in ipairs(parts) do
+				if part.slot == slot then shown = true; end
+			end
+			if not shown then
+				slot.icon:SetVisible(false);
+				slot.label:SetVisible(false);
+				slot.label:SetText("");
+			end
 		end
 		if stats.hidden > 0 then notes[#notes + 1] = string.format(texts.more, stats.hidden); end
 		if stats.other > 0 then notes[#notes + 1] = string.format(texts.other, stats.other); end
 		if giver == nil then notes[#notes + 1] = texts.nogiver; end
 		note:SetText(table.concat(notes, "  ·  "));
 		note:SetForeColor((stats.hidden > 0 or stats.entrances > 0) and Theme.Gold or Theme.Weak);
-		-- The legend says what is actually on the map.
-		if window.giverLegend ~= nil then
-			window.giverLegend:SetText(string.format(texts.giverLine, stats.giver and 1 or 0));
-		end
-		if window.ringLegend ~= nil then
-			window.ringLegend:SetText(string.format(texts.targetLine, stats.objectives));
-		end
 	end
 
 	--- The single switch. A caller (the detail pane) can hand the same state in
