@@ -84,6 +84,75 @@ function Tooltip:Layout()
 	border[4]:SetPosition(width - 1, 0); border[4]:SetSize(1, height);
 end
 
+--- Put a tooltip window beside the mouse and keep it on the screen.
+local function placeNearMouse(window)
+	local display = Turbine.UI.Display;
+	local x, y = 0, 0;
+	if display.GetMousePosition ~= nil then
+		local ok, mx, my = pcall(display.GetMousePosition);
+		if ok and mx ~= nil and my ~= nil then x, y = mx, my; end;
+	end
+	local width = window:GetWidth();
+	local height = window:GetHeight();
+	x = x + 16;
+	if x + width > display:GetWidth() - 8 then x = x - width - 32; end;
+	y = y + 8;
+	if y + height > display:GetHeight() - 8 then y = y - height - 16; end;
+	window:SetPosition(math.max(4, x), math.max(4, y));
+end
+
+--- A short explanation for a hovered control that is not an item, such as the
+--- footer's catalog count. It has its own window: the reward tooltip's fields
+--- must never carry an explanation and an item must never inherit one.
+local HINT_WIDTH = 340;
+
+function Tooltip:BuildHint()
+	local window = TooltipWindow();
+	window:SetBackColor(Theme.Background);
+	window:SetMouseVisible(false);
+	window:SetVisible(false);
+	self.hintWindow = window;
+	self.hintBackground = Solid(window, Theme.Background);
+	self.hintBorder = {};
+	for index = 1, 4 do self.hintBorder[index] = Solid(window, Theme.Border); end
+	self.hintText = Label(window, Turbine.UI.Lotro.Font.Verdana12, Theme.Text);
+	self.hintText:SetMultiline(true);
+end
+
+function Tooltip:LayoutHint()
+	local width, height = self.hintWindow:GetWidth(), self.hintWindow:GetHeight();
+	self.hintBackground:SetSize(width, height);
+	local border = self.hintBorder;
+	border[1]:SetPosition(0, 0); border[1]:SetSize(width, 1);
+	border[2]:SetPosition(0, height - 1); border[2]:SetSize(width, 1);
+	border[3]:SetPosition(0, 0); border[3]:SetSize(1, height);
+	border[4]:SetPosition(width - 1, 0); border[4]:SetSize(1, height);
+	self.hintText:SetPosition(10, 7);
+	self.hintText:SetSize(width - 20, height - 14);
+end
+
+--- Show one sentence of explanation under the mouse. Roughly 56 characters fit
+--- on a 12 pt line; the label wraps the rest and the box grows with the text.
+function Tooltip:ShowHint(owner, text)
+	if self.hintWindow == nil then self:BuildHint(); end
+	text = tostring(text or "");
+	self.hintOwner = owner;
+	self.hintText:SetText(text);
+	local lines = math.max(1, math.ceil(#text / 56));
+	self.hintWindow:SetSize(HINT_WIDTH, 14 + lines * 16);
+	self:LayoutHint();
+	placeNearMouse(self.hintWindow);
+	self.hintWindow:SetVisible(true);
+end
+
+--- Leaving the control hides the explanation; another owner is left alone.
+function Tooltip:HideHint(owner)
+	if self.hintWindow == nil then return; end;
+	if owner ~= nil and self.hintOwner ~= owner then return; end;
+	self.hintOwner = false;
+	self.hintWindow:SetVisible(false);
+end
+
 --- model: name, meta (icon, quality, item level, minimum level), choice
 function Tooltip:Show(owner, model, strings)
 	if self.window == nil then self:Build(); self:Layout(); end
@@ -106,19 +175,7 @@ function Tooltip:Show(owner, model, strings)
 	self.choiceLabel:SetVisible(model ~= nil and model.choice == true);
 	self.hint:SetText(self.pinned and (strings.unpin or "Click to release") or (strings.pin or "Click to pin"));
 
-	local display = Turbine.UI.Display;
-	local x, y = 0, 0;
-	if display.GetMousePosition ~= nil then
-		local ok, mx, my = pcall(display.GetMousePosition);
-		if ok and mx ~= nil and my ~= nil then x, y = mx, my; end;
-	end
-	local width = self.window:GetWidth();
-	local height = self.window:GetHeight();
-	x = x + 16;
-	if x + width > display:GetWidth() - 8 then x = x - width - 32; end;
-	y = y + 8;
-	if y + height > display:GetHeight() - 8 then y = y - height - 16; end;
-	self.window:SetPosition(math.max(4, x), math.max(4, y));
+	placeNearMouse(self.window);
 	self.window:SetVisible(true);
 end
 
@@ -146,10 +203,19 @@ function Tooltip:Clear()
 	self.pinned = false;
 	self.owner = false;
 	if self.window ~= nil then self.window:SetVisible(false); end;
+	self:HideHint();
 end
 
 function Tooltip:IsVisible()
 	return self.window ~= nil and self.window:IsVisible();
+end
+
+function Tooltip:IsHintVisible()
+	return self.hintWindow ~= nil and self.hintWindow:IsVisible();
+end
+
+function Tooltip:HintText()
+	return self.hintText and self.hintText:GetText() or "";
 end
 
 function Tooltip:Title()

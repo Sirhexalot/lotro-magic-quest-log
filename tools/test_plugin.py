@@ -2864,6 +2864,66 @@ window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
 print('PASS: the prologue is its volume\'s own block and reads along its prerequisite chain, the foreword last with its instance behind it');
+
+-- 17. The catalog counts everything a character can complete and says so at the
+-- footer. Repeatable (rp = -1), limited repeatable (rp > 1), daily (dy) and
+-- instance (ix) entries are in; chronicles, session play and monster play are
+-- out. The footer keeps the label "Katalog"; a hover explains what it counts.
+local counting = {
+	{ id = "71000001", name = "Nur einmal", p = {} },
+	{ id = "71000002", name = "Unbegrenzt wiederholbar", rp = -1, p = {} },
+	{ id = "71000003", name = "Bis zu dreimal", rp = 3, p = {} },
+	{ id = "71000004", name = "Täglich", dy = 1, p = {} },
+	{ id = "71000005", name = "Instanz", ix = 1, p = {} },
+	{ id = "71000006", name = "Chronik: Das Haus von Isildur", p = {} },
+	{ id = "71000007", name = "Session", x = 1, p = {} },
+	{ id = "71000008", name = "Monsterspiel", mp = 1, p = {} },
+};
+local counted = { ["71000002"] = true, ["71000005"] = true };
+local countedRoot = MQL.Model.Build(counting, "", MQL.strings, counted, {}, { navigation = true, capture = true });
+assert(countedRoot.catalogTotal == 5,
+	"repeatable, limited repeatable, daily and instance count: " .. tostring(countedRoot.catalogTotal));
+assert(countedRoot.catalogDone == 2,
+	"a repeatable and an instance count as done when recorded: " .. tostring(countedRoot.catalogDone));
+local openRoot = MQL.Model.Build(counting, "", MQL.strings, {}, {}, { navigation = true, capture = true });
+assert(openRoot.catalogTotal == 5 and (openRoot.catalogDone or 0) == 0,
+	"an empty progress set keeps the same catalog and nothing is done: total="
+	.. tostring(openRoot.catalogTotal) .. " done=" .. tostring(openRoot.catalogDone));
+local chronicleOnly = MQL.Model.Build(counting, "", MQL.strings, { ["71000006"] = true }, {},
+	{ navigation = true, capture = true });
+assert(chronicleOnly.catalogTotal == 5 and (chronicleOnly.catalogDone or 0) == 0,
+	"a finished chronicle stays out of both catalog numbers");
+-- The footer names the whole catalog and never calls it progress.
+local keptRoot, keptCompleted, keptExact = window.root, window.completed, window.progressExact;
+window.root, window.completed, window.progressExact = countedRoot, counted, true;
+local footerCaption = window:CountText();
+assert(footerCaption == MQL.strings.catalog .. ": 2 / 5 " .. MQL.strings.finished,
+	"the footer names the catalog: " .. footerCaption);
+assert(string.sub(footerCaption, 1, #MQL.strings.catalog) == MQL.strings.catalog,
+	"the footer keeps the label Katalog: " .. footerCaption);
+assert(not string.find(footerCaption, "Fortschritt", 1, true),
+	"the footer never says Fortschritt: " .. footerCaption);
+window.root, window.completed, window.progressExact = keptRoot, keptCompleted, keptExact;
+-- The hover carries the explanation; it is worded in every language.
+assert(window.countLabel.mouseVisible == true, "the catalog count takes the mouse for its explanation");
+assert(not MQL.Tooltip:IsHintVisible(), "no explanation before hovering");
+window.countLabel.MouseEnter();
+assert(MQL.Tooltip:IsHintVisible(), "hovering the catalog count shows the explanation");
+assert(MQL.Tooltip:HintText() == MQL.strings.cataloghint,
+	"the hover names the counting basis: " .. MQL.Tooltip:HintText());
+window.countLabel.MouseLeave();
+assert(not MQL.Tooltip:IsHintVisible(), "the explanation hides when the mouse leaves");
+assert(MQL.Strings.de.cataloghint ==
+	"Katalog = alles, was ein Charakter abschließen kann. Wiederholbare und tägliche Aufgaben zählen mit; Chronik und nicht abschließbare Inhalte nicht.",
+	"the German explanation keeps its wording");
+for _, language in ipairs({ "en", "de", "fr" }) do
+	local text = MQL.Strings[language].cataloghint;
+	assert(type(text) == "string" and #text > 60, "explanation missing for " .. language);
+	assert(string.find(text, "count", 1, true) or string.find(text, "zählen", 1, true)
+		or string.find(text, "comptent", 1, true),
+		"the explanation says what counts in " .. language .. ": " .. text);
+end
+print('PASS: the catalog counts repeatable, limited, daily and instance entries (never chronicles, session or monster play) and a hover explains the label Katalog in all three languages');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

@@ -705,6 +705,12 @@ function Window:Constructor(strings, catalogs)
 	self.countLabel = makeLabel(self, self.small, self.trim);
 	self.hitsLabel = makeLabel(self, self.small, self.dim);
 	self.hitsLabel:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+	-- What the catalog counts is not obvious from the number alone (repeatable
+	-- and daily entries are in it, chronicles are not). A hover explains it
+	-- without widening the footer; the label takes the mouse for that.
+	self.countLabel:SetMouseVisible(true);
+	self.countLabel.MouseEnter = function() Tooltip:ShowHint(self.countLabel, self.strings.cataloghint); end;
+	self.countLabel.MouseLeave = function() Tooltip:HideHint(self.countLabel); end;
 
 	self.Update = function()
 		if self.pendingWork then
