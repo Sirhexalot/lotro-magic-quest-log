@@ -2973,6 +2973,10 @@ local shortRow = measuredRow("999/9999", longName, 0);
 assert(shortRow.count:GetWidth() >= 66, "a four-digit counter keeps its 66 px floor");
 assert(shortRow.label:GetLeft() + shortRow.label:GetWidth() <= shortRow.count:GetLeft() - 4,
 	"a shorter counter still leaves the name its own room");
+local hitRow = measuredRow("123456789012", longName, 1);
+assert(hitRow.count:GetWidth() > 66, "a long hit count widens the same column");
+assert(hitRow.label:GetLeft() + hitRow.label:GetWidth() <= hitRow.count:GetLeft() - 4,
+	"a long hit count never runs into the name");
 print('PASS: a tree row is 210 px at 230 px, the 12-character counter takes '
 	.. tostring(longRow.count:GetWidth()) .. ' px and the name stops before it');
 
