@@ -415,7 +415,6 @@ function Map.Show(record, strings, context, options)
 	end
 
 	local objectives, other, outside = {}, 0, 0;
-	local giverOutside = false;
 	-- Is a projected pixel inside the picture? The 6 % edge tolerance still lets
 	-- such a point choose the map, but it is never pinned into the frame: a marker
 	-- outside the picture is counted and left out, so nothing lands where it is not.
@@ -423,12 +422,11 @@ function Map.Show(record, strings, context, options)
 		local x, y = math.floor(placed.x + 0.5), math.floor(placed.y + 0.5);
 		return x >= 0 and x <= placed.entry.w and y >= 0 and y <= placed.entry.h;
 	end
-	if giver ~= nil and not onImage(giver) then
-		-- The giver has its own sentence in the footer, so it is not folded into
-		-- the objective count; the window still uses its map as the background.
-		giverOutside = true;
-		giver = nil;
-	end
+	-- An off-image giver is still a proven position: the window opens on its map
+	-- and the footer says why no giver ring is on it. Only its marker is left out,
+	-- and it is not folded into the objective count, which has its own sentence.
+	local giverOnImage = giver ~= nil and onImage(giver);
+	local giverOutside = giver ~= nil and not giverOnImage;
 	for _, point in ipairs(record.t or {}) do
 		local placed = place(point);
 		if placed ~= nil then
@@ -672,7 +670,7 @@ function Map.Show(record, strings, context, options)
 		window.markerList = {};
 		Map.markerList = window.markerList;
 		local stats = { markers = 0, stacks = 0, hidden = 0, objectives = 0,
-			other = other, outside = outside, giver = giver ~= nil, entrances = 0 };
+			other = other, outside = outside, giver = giverOnImage, entrances = 0 };
 		window.stats = stats;
 
 		local groups, order = {}, {};
@@ -692,7 +690,7 @@ function Map.Show(record, strings, context, options)
 			group.items[#group.items + 1] = { point = point, kind = kind, step = step,
 				entrance = point.entrance == true };
 		end
-		if giver ~= nil then add(giver, "giver"); end
+		if giverOnImage then add(giver, "giver"); end
 		if showObjectives then
 			for index, point in ipairs(objectives) do
 				add(point, point.entrance and "entrance" or "objective", stepOf(point, index));
@@ -854,7 +852,7 @@ function Map.Show(record, strings, context, options)
 			notes[#notes + 1] = string.format(
 				stats.outside == 1 and texts.outsideOne or texts.outsideLines, stats.outside);
 		end
-		if giver == nil then
+		if not giverOnImage then
 			notes[#notes + 1] = giverOutside and texts.offmapGiver or texts.nogiver;
 		end
 		note:SetText(table.concat(notes, "  ·  "));
@@ -870,7 +868,7 @@ function Map.Show(record, strings, context, options)
 		window.objectives = show;
 		showObjectives = show;
 		toggle:SetActive(show);
-		if not show and giver == nil then
+		if not show and not giverOnImage then
 			-- Only objectives were on this map; hiding them leaves nothing to show.
 			Map.lastReason = "nomarker";
 			Map.Close();

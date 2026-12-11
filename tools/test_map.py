@@ -512,6 +512,16 @@ assert(M.Stats().outside == 0 and M.Stats().giver == false and M.Stats().markers
 assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Questgeber außerhalb", 1, true) ~= nil,
 	"the footer names the off-image giver: " .. tostring(MagicQuestLog.MapWindow.note:GetText()));
 M.Close();
+-- The giver alone is still a proven position: the window opens on its map,
+-- names the off-image giver and draws no ring. The detail pane's map button
+-- therefore never leads nowhere.
+assert(M.Show(offGiver, nil, nil, { showObjectives = false }), "a giver off the picture still opens");
+assert(M.Stats().markers == 0 and M.Stats().giver == false, "no ring is drawn off the picture");
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Questgeber außerhalb", 1, true) ~= nil,
+	"the note explains the missing giver: " .. tostring(MagicQuestLog.MapWindow.note:GetText()));
+assert(string.find(MagicQuestLog.MapWindow.note:GetText(), "Kein Questgeber", 1, true) == nil,
+	"it is not reported as no giver at all");
+M.Close();
 
 -- ---- Native pixels in a crop: no factor on the picture or the marker ------
 -- A small screen shows a crop of the 1024 x 768 picture. The canvas keeps
