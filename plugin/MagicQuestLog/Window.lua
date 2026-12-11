@@ -144,10 +144,21 @@ local TAB_PAD = 5;
 local STATUSES = { "open", "running", "done", "all" };
 -- Entries are added in pages; the rest arrives on request instead of on startup.
 local PAGE = 120;
--- Tree counters stay on one line: "1042/4170" needs 66 px, and a hit count
--- beside it ("1042/4170  ·  57") needs 120. The name takes the rest.
+-- The tree counter is a measured column, never a guess: the longest counter in
+-- the current view decides its width, kept between 5 and 12 characters. 66 px
+-- stays the floor so a four-digit n/total keeps its old room.
 local COUNTER = 66;
-local COUNTER_HITS = 120;
+local COUNTER_MIN_CHARS, COUNTER_MAX_CHARS = 5, 12;
+-- Horizontal room a tree row must leave: the 12 px scroll bar and an 8 px edge.
+-- The counter itself stops 8 px before the row end, the name 8 px before it.
+local SCROLLBAR_WIDTH, ROW_INSET, COUNTER_GAP = 12, 8, 8;
+-- A branch's expand arrow owns this strip at the row's left edge.
+local MARKER_WIDTH = 18;
+
+--- Characters, not bytes: a cut byte would break an umlaut in half.
+local function textCharacters(text)
+	return select(2, string.gsub(tostring(text or ""), "[^\128-\191]", ""));
+end
 
 --- Docked tab: icon and label, no right edge so it reads as attached to the frame.
 local function makeTab(parent, text, icon)
@@ -965,6 +976,9 @@ function Window:RenderTree()
 	self.actions = {};
 	self.areaNodes = {};
 	self.highlightedTree = false;
+	-- The counter column is measured from this view's counters, not from the
+	-- widest counter ever seen; a new build starts the measurement again.
+	self.treeCounterChars = 0;
 	for _, child in ipairs(self.root.order) do self:AddNode(child, 0, "|"); end
 	self.building = false;
 end
@@ -1416,6 +1430,7 @@ function Window:AddNode(node, depth, parentPath)
 	if narrowing then counter = tostring(hits); end
 	row.count:SetText(counter);
 	row.count:SetMultiline(false);
+	self.treeCounterChars = math.max(self.treeCounterChars or 0, textCharacters(counter));
 	row.hitsAll = (node.hits ~= nil and node.hits.all) or 0;
 	row.hits = hits;
 	row.label:SetForeColor(dimmed and self.dim or self.trim);
@@ -1594,12 +1609,14 @@ function Window:Layout()
 		chipRows = 1;
 		local left = chipStart;
 		for _, chip in ipairs(chipList) do
-			local chipWidth = math.min(300, 30 + self:TextWidth(chip:GetText(), "body"));
+			-- The chip is as wide as its measured text plus 16 px, never wider than
+			-- the row it stands on. The text already carries its own "×".
+			local chipWidth = self:TextWidth(chip:GetText(), "body") + 16;
 			if left + chipWidth > chipLimit and left > chipStart then
 				chipRows = chipRows + 1;
 				left = chipStart;
 			end
-			chipWidth = math.max(80, math.min(chipWidth, chipLimit - left));
+			chipWidth = math.min(chipWidth, math.max(40, chipLimit - left));
 			chipPlan[#chipPlan + 1] = { control = chip, left = left, row = chipRows, width = chipWidth };
 			left = left + chipWidth + 6;
 		end
@@ -1930,7 +1947,14 @@ function Window:Sizes(control, list)
 		list = self.tree;
 	end
 	list = list or self.tree;
-	local width = math.max(80, list:GetWidth() - 16);
+	-- Tree rows stop before the 12 px scroll bar plus an 8 px edge. Result rows
+	-- have their own inset; it already keeps them clear of their scroll bar.
+	local width;
+	if list == self.results then
+		width = math.max(80, list:GetWidth() - 16);
+	else
+		width = math.max(80, list:GetWidth() - SCROLLBAR_WIDTH - ROW_INSET);
+	end
 	-- rawget everywhere: on this class an unset field reads back as a method, so a
 	-- plain lookup would pretend every row has a count, a level or a bar.
 	local marker = rawget(control, "marker");
@@ -1942,17 +1966,28 @@ function Window:Sizes(control, list)
 	local bar = rawget(control, "bar");
 	local node = rawget(control, "node");
 	local indent = (tonumber(rawget(control, "depth")) or 0) * 14;
-	-- The counter is a fixed column, wide enough for four digits a side and a
-	-- hit count beside them. A narrower label wrapped "4170" onto a second line.
-	local counterWidth = COUNTER;
-	if type(countControl) == "table" and #tostring(countControl:GetText()) > 9 then
-		counterWidth = COUNTER_HITS;
+	-- The counter column is as wide as the longest counter in the current view,
+	-- kept between 5 and 12 characters. It ends 8 px before the row end; the
+	-- name ends 8 px before the counter, so neither can run into the other.
+	local counterWidth = 0;
+	if type(countControl) == "table" then
+		local longest = textCharacters(countControl:GetText());
+		if list == self.tree then longest = math.max(longest, self.treeCounterChars or 0); end
+		longest = math.max(COUNTER_MIN_CHARS, math.min(COUNTER_MAX_CHARS, longest));
+		counterWidth = math.max(COUNTER, self:TextWidth(string.rep("0", longest), "small"));
+	end
+	local left = (type(marker) == "table" and MARKER_WIDTH or 4) + indent;
+	local labelWidth;
+	if type(countControl) == "table" then
+		local counterLeft = width - ROW_INSET - counterWidth;
+		labelWidth = math.max(20, counterLeft - COUNTER_GAP - left);
+	else
+		labelWidth = math.max(20, width - left - 4);
 	end
 	local height = control:GetHeight();
 	local line = self:LineHeight();
 	if type(labelControl) == "table" then
-		local left = (type(marker) == "table" and 18 or 4) + indent;
-		height = self:RowHeight(labelControl:GetText(), math.max(20, width - left - (type(countControl) == "table" and (counterWidth + 4) or 0) - 4));
+		height = self:RowHeight(labelControl:GetText(), labelWidth);
 	end
 	-- Result rows: the level keeps its own right-hand column, never over the
 	-- name. Too narrow a list drops it instead of overlapping.
@@ -1971,14 +2006,12 @@ function Window:Sizes(control, list)
 		marker:SetPosition(3 + indent, 5);
 	end
 	if type(labelControl) == "table" then
-		local left = (type(marker) == "table" and 18 or 4) + indent;
 		labelControl:SetPosition(left, 0);
-		labelControl:SetSize(math.max(20, width - left - (type(countControl) == "table" and (counterWidth + 4) or 0) - 4),
-			height - (type(bar) == "table" and 5 or 0));
+		labelControl:SetSize(labelWidth, height - (type(bar) == "table" and 5 or 0));
 	end
 	if type(countControl) == "table" then
 		countControl:SetMultiline(false);
-		countControl:SetPosition(width - counterWidth - 4, 0);
+		countControl:SetPosition(width - ROW_INSET - counterWidth, 0);
 		countControl:SetSize(counterWidth, height - 4);
 		countControl:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 		countControl:SetForeColor((node ~= nil and (node.total or 0) > 0 and (node.done or 0) >= node.total)

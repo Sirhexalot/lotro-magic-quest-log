@@ -2924,6 +2924,95 @@ for _, language in ipairs({ "en", "de", "fr" }) do
 		"the explanation says what counts in " .. language .. ": " .. text);
 end
 print('PASS: the catalog counts repeatable, limited, daily and instance entries (never chronicles, session or monster play) and a hover explains the label Katalog in all three languages');
+
+-- 20. Measured layout: a tree row ends before the scroll bar, the counter column
+-- takes the longest counter of the current view, the name stops before it, and
+-- the arrow keeps its own strip. A filter chip is its measured text plus 16 px.
+window:ClearFilters();
+window.areaPath = false;
+window.treeCacheKey = false;
+window:Rebuild(true);
+window.tree:SetSize(230, 400);
+local function measuredRow(counterText, nameText, depth)
+	local control = Turbine.UI.Control();
+	control:SetParent(window.tree);
+	control.depth = depth;
+	local marker = Turbine.UI.Control();
+	marker:SetParent(control);
+	marker:SetSize(11, 11);
+	control.marker = marker;
+	local label = Turbine.UI.Label();
+	label:SetParent(control);
+	label:SetFont(window.body);
+	label:SetMultiline(true);
+	label:SetText(nameText);
+	control.label = label;
+	local count = Turbine.UI.Label();
+	count:SetParent(control);
+	count:SetFont(window.small);
+	count:SetText(counterText);
+	count:SetMultiline(false);
+	control.count = count;
+	control.node = { done = 999, total = 9999 };
+	window:Sizes(control, window.tree);
+	return control;
+end
+local longName = string.rep("Ein sehr langer Name ", 10);
+local longRow = measuredRow("99999/999999", longName, 2);
+assert(longRow:GetWidth() == 230 - 12 - 8,
+	"the tree row ends before the scroll bar: " .. tostring(longRow:GetWidth()));
+assert(longRow.count:GetWidth() > 66,
+	"a 12-character counter widens its column: " .. tostring(longRow.count:GetWidth()));
+assert(longRow.count:GetLeft() + longRow.count:GetWidth() <= longRow:GetWidth() - 8,
+	"the counter ends at least 8 px before the row end");
+assert(longRow.label:GetLeft() + longRow.label:GetWidth() <= longRow.count:GetLeft() - 4,
+	"the name stops at least 4 px before the counter");
+assert(longRow.marker:GetLeft() + longRow.marker:GetWidth() <= longRow.label:GetLeft(),
+	"the expand arrow overlaps no text");
+local shortRow = measuredRow("999/9999", longName, 0);
+assert(shortRow.count:GetWidth() >= 66, "a four-digit counter keeps its 66 px floor");
+assert(shortRow.label:GetLeft() + shortRow.label:GetWidth() <= shortRow.count:GetLeft() - 4,
+	"a shorter counter still leaves the name its own room");
+print('PASS: a tree row is 210 px at 230 px, the 12-character counter takes '
+	.. tostring(longRow.count:GetWidth()) .. ' px and the name stops before it');
+
+window:ClearFilters();
+window.minLevel, window.maxLevel = 121, 130;
+window:SetFilter("available");
+window:RenderChips();
+local levelChip, statusChip = nil, nil;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() then
+		local text = chip:GetText();
+		if string.find(text, "121", 1, true) ~= nil then levelChip = chip; end
+		if string.find(text, window.strings.filteravailable, 1, true) ~= nil then statusChip = chip; end
+	end
+end
+assert(levelChip ~= nil and statusChip ~= nil, "status and level chips are visible");
+local levelText = levelChip:GetText();
+assert(levelText == "× " .. window.strings.filterlevel .. " 121–130",
+	"the level chip keeps its full text: " .. levelText);
+assert(string.find(levelText, "…", 1, true) == nil, "the level chip carries no ellipsis");
+assert(levelChip:GetWidth() == window:TextWidth(levelText, "body") + 16,
+	"the chip is its measured text plus 16 px: " .. tostring(levelChip:GetWidth()));
+assert(levelChip.label:GetWidth() >= window:TextWidth(levelText, "body"),
+	"the chip label holds the whole text, the × included");
+local oldWidth, oldHeight = window:GetWidth(), window:GetHeight();
+window:SetSize(300, 600);
+window:Layout();
+local firstTop, wrapped = nil, false;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() then
+		if firstTop == nil then firstTop = chip:GetTop();
+		elseif chip:GetTop() > firstTop then wrapped = true; end
+	end
+end
+assert(wrapped, "the chip row wraps instead of running past the right edge");
+window:SetSize(oldWidth, oldHeight);
+window:ClearFilters();
+window:Layout();
+print('PASS: the level chip "' .. levelText .. '" is ' .. tostring(window:TextWidth(levelText, "body") + 16)
+	.. ' px wide and fully visible; a narrow window wraps the chip row');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
