@@ -142,7 +142,6 @@ local BODY_CHAR_WIDTH, SMALL_CHAR_WIDTH = 8, 7;
 -- Docked tabs on the left edge: tall enough to read, attached to the window.
 local TAB_WIDTH = 150;
 local TAB_HEIGHT = 34;
-local TAB_PAD = 5;
 
 -- The four states the window shows. Requirements are a filter setting, not a state.
 local STATUSES = { "open", "running", "done", "all" };
@@ -162,6 +161,19 @@ local MARKER_WIDTH = 18;
 --- Characters, not bytes: a cut byte would break an umlaut in half.
 local function textCharacters(text)
 	return select(2, string.gsub(tostring(text or ""), "[^\128-\191]", ""));
+end
+
+--- Byte offset of every character, so a cut prefix never breaks an umlaut in
+--- half. Shared by the one-line cut and the line-limited cut.
+local function characterStarts(text)
+	text = tostring(text or "");
+	local starts, index = {}, 1;
+	while index <= #text do
+		starts[#starts + 1] = index;
+		local byte = string.byte(text, index);
+		index = index + ((byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1);
+	end
+	return starts;
 end
 
 --- Docked tab: icon and label, no right edge so it reads as attached to the frame.
@@ -1863,12 +1875,7 @@ function Window:FitText(text, width, which)
 	if limit <= 0 then return "…"; end
 	-- Characters, not bytes: a cut byte would break an umlaut in half. The list
 	-- holds the byte offset of every character, so a prefix can be cut cleanly.
-	local starts, index = {}, 1;
-	while index <= #text do
-		starts[#starts + 1] = index;
-		local byte = string.byte(text, index);
-		index = index + ((byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1);
-	end
+	local starts = characterStarts(text);
 	local function prefix(count)
 		if count >= #starts then return text; end
 		return string.sub(text, 1, starts[count + 1] - 1);
@@ -1891,12 +1898,7 @@ function Window:FitLines(text, width, lines)
 	local maxHeight = math.max(1, math.floor(tonumber(lines) or 1)) * self:LineHeight();
 	if self:RowHeight(text, width) <= maxHeight then return text; end
 	-- Characters, not bytes: a cut byte would break an umlaut in half.
-	local starts, index = {}, 1;
-	while index <= #text do
-		starts[#starts + 1] = index;
-		local byte = string.byte(text, index);
-		index = index + ((byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1);
-	end
+	local starts = characterStarts(text);
 	local function prefix(count)
 		if count >= #starts then return text; end
 		return string.sub(text, 1, starts[count + 1] - 1);
