@@ -3017,6 +3017,94 @@ window:ClearFilters();
 window:Layout();
 print('PASS: the level chip "' .. levelText .. '" is ' .. tostring(window:TextWidth(levelText, "body") + 16)
 	.. ' px wide and fully visible; a narrow window wraps the chip row');
+
+-- 21. One column arithmetic for every list row. The numbers below are the
+-- layout that stood before the refactor; the callers must still deliver them
+-- exactly. A deliberate difference stays a visible parameter.
+window:ClearFilters();
+window:ClearDetail();
+window.detailWidth = 320;
+window.treeCounterChars = 0;
+window.tree:SetSize(230, 400);
+local treeAgain = measuredRow("1042/4170", "Name", 0);
+local treeColumns = window:Columns({ width = 230 - 12 - 8, marker = true, counterText = "1042/4170" });
+assert(treeAgain:GetWidth() == 210 and treeColumns.width == 210,
+	"tree row 210 px before and after: " .. tostring(treeAgain:GetWidth()));
+assert(treeAgain.count:GetWidth() == 66 and treeColumns.counterWidth == 66,
+	"counter column 66 px before and after: " .. tostring(treeAgain.count:GetWidth()));
+assert(treeAgain.count:GetLeft() == 136 and treeColumns.counterLeft == 136,
+	"the counter starts at 136 px");
+assert(treeAgain.label:GetLeft() == 18 and treeAgain.label:GetWidth() == 110,
+	"the name starts at 18 px with 110 px room");
+assert(treeAgain.marker:GetLeft() == 3 and treeColumns.markerLeft == 3,
+	"the arrow keeps its 3 px mark inside the 18 px strip");
+local twelve = measuredRow("123456789012", "Name", 0);
+local twelveColumns = window:Columns({ width = 210, marker = true, counterText = "123456789012" });
+assert(twelve.count:GetWidth() == 76 and twelveColumns.counterWidth == 76,
+	"a 12-character counter takes 76 px before and after");
+assert(twelve.count:GetLeft() == 126 and twelve.label:GetWidth() == 100,
+	"the wider counter narrows the name by exactly 10 px");
+window.treeCounterChars = 12;
+local twelveView = measuredRow("1/2", "Name", 0);
+assert(twelveView.count:GetWidth() == 76,
+	"a short counter still takes the view's 12-character column");
+window.treeCounterChars = 0;
+
+local detailColumns = window:Columns({ width = 280, left = 0, labelFixed = 84, gap = 4, floor = 40 });
+local detailRow = window:AddDetailRow("Stufe", "1042/4170");
+assert(window:DetailTextWidth() == 280, "a 320 px detail pane keeps 280 px of text width");
+assert(detailRow.key:GetLeft() == 0 and detailRow.key:GetWidth() == 84,
+	"the detail label keeps its fixed 84 px column: left=" .. tostring(detailRow.key:GetLeft())
+	.. " width=" .. tostring(detailRow.key:GetWidth()));
+assert(detailRow.value:GetLeft() == 88 and detailRow.value:GetWidth() == 192,
+	"the detail value starts at 88 px with 192 px room at 320 px");
+assert(detailColumns.labelWidth == 84 and detailColumns.valueLeft == 88
+	and detailColumns.valueWidth == 192, "the shared pass returns the same detail rectangles");
+
+window.detailList:ClearItems();
+local stepColumns = window:Columns({ width = 280, markerLeft = 4, markerWidth = 12, left = 20,
+	counterWidth = 60, inset = 4, gap = 8, floor = 40, counterLeftFloor = 20 });
+local stepRow = window:AddDetailStep("Sammle zwölf Blumen", "12/12", false);
+assert(stepRow.label:GetLeft() == 20 and stepRow.label:GetWidth() == 188,
+	"the step text starts at 20 px with 188 px room at 320 px");
+assert(stepRow.value:GetLeft() == 216 and stepRow.value:GetWidth() == 60,
+	"the step counter keeps 60 px 4 px from the end");
+assert(stepRow.mark:GetLeft() == 4 and stepColumns.markerLeft == 4,
+	"the step mark starts at 4 px");
+assert(stepColumns.labelWidth == 188 and stepColumns.counterLeft == 216
+	and stepColumns.counterWidth == 60, "the shared pass returns the same step rectangles");
+
+window.results:SetSize(300, 400);
+window.results:ClearItems();
+window.resultActions = {};
+window.query = "";
+local headerRecords = {
+	{ id = "70000201", name = "Kurzer Name eins", section = "Draugard-Handwerkskunst", l = 100 },
+	{ id = "70000202", name = "Kurzer Name zwei", section = "Draugard-Handwerkskunst", l = 100 },
+};
+window:AddEntries(headerRecords, 2, "X", true);
+local headerAgain = window.results:GetItem(1);
+local headerColumns = window:Columns({ width = 300 - 16, left = 2, counterWidth = 30, inset = 4, gap = 6 });
+assert(headerAgain.textLabel:GetLeft() == 2 and headerAgain.textLabel:GetWidth() == 242,
+	"the section text keeps 242 px at a 300 px list");
+assert(headerAgain.number:GetLeft() == 250 and headerAgain.number:GetWidth() == 30,
+	"the section count keeps its fixed 30 px column 4 px from the end");
+assert(headerAgain.number:GetText() == "2", "the section header names its hit count");
+assert(headerColumns.labelWidth == 242 and headerColumns.counterLeft == 250,
+	"the shared pass returns the same header rectangles");
+
+local chipText = "× " .. window.strings.filterlevel .. " 121–130";
+local chipColumns = window:Columns({ text = chipText, font = "body", padding = 16 });
+assert(chipColumns.width == 151, "the chip is 151 px before and after: " .. tostring(chipColumns.width));
+assert(chipColumns.width == window:TextWidth(chipText, "body") + 16,
+	"the chip is still its measured text plus 16 px");
+
+window.detailWidth = 320;
+window:ClearDetail();
+window:ClearFilters();
+window:Layout();
+print('PASS: one column pass returns the old rectangles: tree 210/66/136, 12 chars 76/126/100, '
+	.. 'detail 280/84/88/192, step 20/188/216/60, header 242/250/30, chip 151');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

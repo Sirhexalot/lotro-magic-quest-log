@@ -1251,9 +1251,10 @@ function Window:AddEntries(records, limit, prefix, sectioned)
 					counts = counts + 1;
 				end
 				-- Header: wrapping text gets the room beside a right-aligned count.
-				local width = math.max(80, self.results:GetWidth() - 16);
-				local numberWidth = 30;
-				local textWidth = math.max(20, width - numberWidth - 12);
+				-- The count is a fixed 30 px column, 4 px from the row end.
+				local width = math.max(80, self.results:GetWidth() - 2 * ROW_INSET);
+				local columns = self:Columns({ width = width, left = 2, counterWidth = 30, inset = 4, gap = 6 });
+				local textWidth, numberWidth = columns.labelWidth, columns.counterWidth;
 				local title = section ~= "" and section or self.strings.general;
 				local height = math.max(26, self:RowHeight(title, textWidth));
 				local header = Turbine.UI.Control();
@@ -1266,11 +1267,11 @@ function Window:AddEntries(records, limit, prefix, sectioned)
 				line:SetSize(width, 1);
 				local label = makeLabel(header, self.body, self.trim, title);
 				label:SetMultiline(true);
-				label:SetPosition(2, 0);
+				label:SetPosition(columns.labelLeft, 0);
 				label:SetSize(textWidth, height);
 				local count = makeLabel(header, self.small, self.dim, tostring(counts));
 				count:SetMultiline(false);
-				count:SetPosition(width - numberWidth - 4, 0);
+				count:SetPosition(columns.counterLeft, 0);
 				count:SetSize(numberWidth, LINE);
 				count:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 				header.textLabel, header.number = label, count;
@@ -1611,7 +1612,7 @@ function Window:Layout()
 		for _, chip in ipairs(chipList) do
 			-- The chip is as wide as its measured text plus 16 px, never wider than
 			-- the row it stands on. The text already carries its own "×".
-			local chipWidth = self:TextWidth(chip:GetText(), "body") + 16;
+			local chipWidth = self:Columns({ text = chip:GetText(), font = "body", padding = 16 }).width;
 			if left + chipWidth > chipLimit and left > chipStart then
 				chipRows = chipRows + 1;
 				left = chipStart;
@@ -1940,6 +1941,96 @@ function Window:TextHeight(text, width, maxHeight)
 	return math.min(height, maxHeight);
 end
 
+--- The one column arithmetic of every list row. It takes a row width and what
+--- the row carries and returns all horizontal edges, so no caller repeats a
+--- formula. Defaults are the tree and result row; every deliberate difference
+--- stays a visible parameter (the 30 px section count, the fixed 84 px detail
+--- label, the 60 px step counter). Heights stay with RowHeight/TextHeight.
+---   width        row width in px (always)
+---   text         measure one block instead: its width plus `padding`
+---   depth        tree depth; each level adds 14 px
+---   marker       the row carries an expand arrow
+---   markerLeft   x of the arrow/mark (default 3 + indent)
+---   markerWidth  width of the arrow/mark strip
+---   left         label/text start (default 18 with marker, 4 without)
+---   counterText  the row's counter text; nil means no counter column
+---   counterChars widest counter in the view, widens the column like text
+---   counterWidth fixed counter width (section 30, step 60)
+---   counterFloor counter floor in px (66 for the tree)
+---   counterFont  font used to measure the counter (small)
+---   counterLeft  fixed left edge of the counter
+---   counterLeftFloor smallest left edge of the counter (step 20)
+---   inset        distance from the counter's right edge to the row end (8)
+---   gap          gap between label and counter (8)
+---   labelFixed   fixed label width (84 in the detail row)
+---   floor        minimum label width (20, 40 in the detail pane)
+---   rightPad     room right of a label without a counter (4)
+---   level        the row draws the right-hand level column
+---   levelWidth / levelInset   width and right inset of that column (60 / 6)
+---   nameLeft / nameGap / nameRightPad   result name start, gap to the level,
+---                and right pad without a level (20 / 8 / 12)
+function Window:Columns(spec)
+	spec = spec or {};
+	local columns = { indent = (tonumber(spec.depth) or 0) * 14 };
+	if spec.text ~= nil then
+		-- A single measured block, such as a filter chip: its text plus padding.
+		columns.width = self:TextWidth(spec.text, spec.font or "body")
+			+ (tonumber(spec.padding) or 16);
+		return columns;
+	end
+	local width = math.max(20, tonumber(spec.width) or 80);
+	columns.width, columns.right = width, width;
+	local marker = spec.marker == true;
+	if marker or spec.markerLeft ~= nil then
+		columns.markerLeft = tonumber(spec.markerLeft) or (3 + columns.indent);
+		columns.markerWidth = tonumber(spec.markerWidth) or MARKER_WIDTH;
+	end
+	columns.labelLeft = tonumber(spec.left) or ((marker and MARKER_WIDTH or 4) + columns.indent);
+	local floor = tonumber(spec.floor) or 20;
+	local gap = tonumber(spec.gap) or COUNTER_GAP;
+	local counterWidth = tonumber(spec.counterWidth);
+	if counterWidth == nil and spec.counterText ~= nil then
+		local longest = textCharacters(spec.counterText);
+		if spec.counterChars ~= nil then longest = math.max(longest, tonumber(spec.counterChars) or 0); end
+		longest = math.max(COUNTER_MIN_CHARS, math.min(COUNTER_MAX_CHARS, longest));
+		counterWidth = math.max(tonumber(spec.counterFloor) or COUNTER,
+			self:TextWidth(string.rep("0", longest), spec.counterFont or "small"));
+	end
+	if counterWidth ~= nil then
+		columns.counterWidth = counterWidth;
+		columns.counterLeft = tonumber(spec.counterLeft)
+			or (width - (tonumber(spec.inset) or ROW_INSET) - counterWidth);
+		if spec.counterLeftFloor ~= nil then
+			columns.counterLeft = math.max(tonumber(spec.counterLeftFloor) or 0, columns.counterLeft);
+		end
+	end
+	local labelWidth = tonumber(spec.labelFixed);
+	if labelWidth == nil then
+		if columns.counterLeft ~= nil then
+			labelWidth = columns.counterLeft - gap - columns.labelLeft;
+		else
+			labelWidth = width - columns.labelLeft - (tonumber(spec.rightPad) or 4);
+		end
+	end
+	columns.labelWidth = math.max(floor, labelWidth);
+	columns.valueLeft = columns.labelLeft + columns.labelWidth + gap;
+	columns.valueWidth = math.max(floor, width - columns.valueLeft);
+	if spec.level ~= nil then
+		local levelWidth = tonumber(spec.levelWidth) or 60;
+		columns.levelWidth = levelWidth;
+		columns.levelLeft = width - levelWidth - (tonumber(spec.levelInset) or 6);
+		columns.nameLeft = tonumber(spec.nameLeft) or 20;
+		if spec.level == true then
+			columns.nameWidth = math.max(floor,
+				columns.levelLeft - (tonumber(spec.nameGap) or 8) - columns.nameLeft);
+		else
+			columns.nameWidth = math.max(floor,
+				width - columns.nameLeft - (tonumber(spec.nameRightPad) or 12));
+		end
+	end
+	return columns;
+end
+
 function Window:Sizes(control, list)
 	-- Older callers pass a depth instead of the list; numbers mean the tree.
 	if type(list) == "number" then
@@ -1951,7 +2042,7 @@ function Window:Sizes(control, list)
 	-- have their own inset; it already keeps them clear of their scroll bar.
 	local width;
 	if list == self.results then
-		width = math.max(80, list:GetWidth() - 16);
+		width = math.max(80, list:GetWidth() - 2 * ROW_INSET);
 	else
 		width = math.max(80, list:GetWidth() - SCROLLBAR_WIDTH - ROW_INSET);
 	end
@@ -1965,37 +2056,25 @@ function Window:Sizes(control, list)
 	local statusControl = rawget(control, "status");
 	local bar = rawget(control, "bar");
 	local node = rawget(control, "node");
-	local indent = (tonumber(rawget(control, "depth")) or 0) * 14;
-	-- The counter column is as wide as the longest counter in the current view,
-	-- kept between 5 and 12 characters. It ends 8 px before the row end; the
-	-- name ends 8 px before the counter, so neither can run into the other.
-	local counterWidth = 0;
-	if type(countControl) == "table" then
-		local longest = textCharacters(countControl:GetText());
-		if list == self.tree then longest = math.max(longest, self.treeCounterChars or 0); end
-		longest = math.max(COUNTER_MIN_CHARS, math.min(COUNTER_MAX_CHARS, longest));
-		counterWidth = math.max(COUNTER, self:TextWidth(string.rep("0", longest), "small"));
-	end
-	local left = (type(marker) == "table" and MARKER_WIDTH or 4) + indent;
-	local labelWidth;
-	if type(countControl) == "table" then
-		local counterLeft = width - ROW_INSET - counterWidth;
-		labelWidth = math.max(20, counterLeft - COUNTER_GAP - left);
-	else
-		labelWidth = math.max(20, width - left - 4);
-	end
 	local height = control:GetHeight();
 	local line = self:LineHeight();
-	if type(labelControl) == "table" then
-		height = self:RowHeight(labelControl:GetText(), labelWidth);
-	end
-	-- Result rows: the level keeps its own right-hand column, never over the
-	-- name. Too narrow a list drops it instead of overlapping.
+	-- One column pass for every row: marker strip, label/name width, the counter
+	-- column and, on result rows, the right-hand level column.
 	local levelVisible = type(levelControl) == "table" and levelControl:IsVisible() ~= false;
-	local nameWidth = math.max(20, width - 20 - (levelVisible and 74 or 12));
+	local columns = self:Columns({
+		width = width,
+		depth = rawget(control, "depth"),
+		marker = type(marker) == "table",
+		counterText = type(countControl) == "table" and countControl:GetText() or nil,
+		counterChars = list == self.tree and (self.treeCounterChars or 0) or nil,
+		level = levelVisible,
+	});
+	if type(labelControl) == "table" then
+		height = self:RowHeight(labelControl:GetText(), columns.labelWidth);
+	end
 	local textHeight = nil;
 	if type(textControl) == "table" then
-		textHeight = self:RowHeight(textControl:GetText(), nameWidth);
+		textHeight = self:RowHeight(textControl:GetText(), columns.nameWidth);
 		height = textHeight;
 		-- Wrapped names get 4 px of air, so the next row is visibly apart.
 		if textHeight > line then height = textHeight + 4; end
@@ -2003,29 +2082,29 @@ function Window:Sizes(control, list)
 	if type(bar) == "table" then height = height + 5; end
 	control:SetSize(width, height);
 	if type(marker) == "table" then
-		marker:SetPosition(3 + indent, 5);
+		marker:SetPosition(columns.markerLeft, 5);
 	end
 	if type(labelControl) == "table" then
-		labelControl:SetPosition(left, 0);
-		labelControl:SetSize(labelWidth, height - (type(bar) == "table" and 5 or 0));
+		labelControl:SetPosition(columns.labelLeft, 0);
+		labelControl:SetSize(columns.labelWidth, height - (type(bar) == "table" and 5 or 0));
 	end
 	if type(countControl) == "table" then
 		countControl:SetMultiline(false);
-		countControl:SetPosition(width - ROW_INSET - counterWidth, 0);
-		countControl:SetSize(counterWidth, height - 4);
+		countControl:SetPosition(columns.counterLeft, 0);
+		countControl:SetSize(columns.counterWidth, height - 4);
 		countControl:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
 		countControl:SetForeColor((node ~= nil and (node.total or 0) > 0 and (node.done or 0) >= node.total)
 			and Theme.Done or Theme.Weak);
 	end
 	if type(textControl) == "table" then
-		textControl:SetPosition(20, 0);
-		textControl:SetSize(nameWidth, textHeight or height);
+		textControl:SetPosition(columns.nameLeft, 0);
+		textControl:SetSize(columns.nameWidth, textHeight or height);
 	end
 	if type(levelControl) == "table" then
 		levelControl:SetMultiline(false);
 		levelControl:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-		levelControl:SetPosition(width - 66, 0);
-		levelControl:SetSize(60, line);
+		levelControl:SetPosition(columns.levelLeft, 0);
+		levelControl:SetSize(columns.levelWidth, line);
 	end
 	if type(statusControl) == "table" then
 		-- The mark belongs to the first name line, also when the name wraps.
@@ -2178,19 +2257,22 @@ end
 
 function Window:AddDetailRow(labelText, valueText)
 	local total = self:DetailTextWidth();
-	local width = math.max(40, total - 88);
+	-- The label column is deliberately fixed at 84 px; the value starts at 88.
+	local columns = self:Columns({ width = total, left = 0, labelFixed = 84, gap = 4, floor = 40 });
+	local width = columns.valueWidth;
 	local height = math.max(22, self:RowHeight(tostring(valueText or ""), width));
 	local row = Turbine.UI.Control();
 	row:SetSize(total, height);
 	row:SetBackColor(Theme.Surface);
 	row:SetMouseVisible(false);
 	local key = makeLabel(row, self.small, self.dim, labelText);
-	key:SetPosition(0, 2);
-	key:SetSize(84, height - 2);
+	key:SetPosition(columns.labelLeft, 2);
+	key:SetSize(columns.labelWidth, height - 2);
 	local value = makeLabel(row, self.body, self.trim, valueText);
 	value:SetMultiline(true);
-	value:SetPosition(88, 0);
+	value:SetPosition(columns.valueLeft, 0);
 	value:SetSize(width, height);
+	row.key, row.value = key, value;
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = labelText .. ": " .. tostring(valueText);
 	return row
@@ -2198,7 +2280,10 @@ end
 
 function Window:AddDetailStep(text, counter, done)
 	local total = self:DetailTextWidth();
-	local width = math.max(40, total - 20 - 72);
+	-- A 12 px mark at 4 px, text at 20 px, a fixed 60 px counter 4 px from the end.
+	local columns = self:Columns({ width = total, markerLeft = 4, markerWidth = 12, left = 20,
+		counterWidth = 60, inset = 4, gap = 8, floor = 40, counterLeftFloor = 20 });
+	local width = columns.labelWidth;
 	local row = Turbine.UI.Control();
 	row:SetSize(total, 22);
 	-- The goal list is the Inset surface; its rows are not framed.
@@ -2207,23 +2292,24 @@ function Window:AddDetailStep(text, counter, done)
 	local mark = makeStatusMark(row, 12);
 	mark:SetDone(done == true);
 	-- At least 4 px to the edge, with the same gap between mark and text.
-	mark:SetPosition(4, 5);
+	mark:SetPosition(columns.markerLeft, 5);
 	row.mark = mark;
 	local label = makeLabel(row, self.body, done and self.dim or self.trim, text);
 	label:SetMultiline(true);
-	label:SetPosition(20, 0);
+	label:SetPosition(columns.labelLeft, 0);
 	label:SetSize(width, 22);
 	local value = makeLabel(row, self.small, self.dim, counter or "");
 	value:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
-	value:SetPosition(math.max(20, total - 64), 0);
-	value:SetSize(60, 22);
+	value:SetPosition(columns.counterLeft, 0);
+	value:SetSize(columns.counterWidth, 22);
+	row.label, row.value = label, value;
 	self:AddDetailItem(row);
 	self.detailStrings[#self.detailStrings + 1] = "- " .. text .. (counter and ("  [" .. counter .. "]") or "");
 	local height = math.max(22, self:TextHeight(text, width, 400));
 	row:SetSize(total, height);
 	label:SetSize(width, height);
-	mark:SetPosition(4, math.max(0, math.floor(height / 2) - 6));
-	value:SetSize(60, height);
+	mark:SetPosition(columns.markerLeft, math.max(0, math.floor(height / 2) - 6));
+	value:SetSize(columns.counterWidth, height);
 	return row
 end
 
