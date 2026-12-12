@@ -134,6 +134,10 @@ local TITLEBAR = 30;
 local ROW = TITLEBAR + 6;
 local FOOTER = 26;
 local LINE = 20;
+-- Character widths of the client's own fonts, only used when no ruler can
+-- measure: TitanBar reads Verdana14 at 8 px and Verdana12 at 7 px per character
+-- (main.lua). There is no value between them to guess with.
+local BODY_CHAR_WIDTH, SMALL_CHAR_WIDTH = 8, 7;
 
 -- Docked tabs on the left edge: tall enough to read, attached to the window.
 local TAB_WIDTH = 150;
@@ -322,7 +326,9 @@ function Window:Constructor(strings, catalogs)
 	self.pendingLevel = false;
 	self.pendingLevelAt = 0;
 	self.rulerWorks = "unknown";
+	self.rulerSmallWorks = "unknown";
 	self.lineHeight = "unknown";
+	self.widths = {};
 	self.detailStrings = {};
 	self.rewardSlots = {};
 
@@ -349,23 +355,38 @@ function Window:Constructor(strings, catalogs)
 	self.accent = Theme.Accent;
 	self.selectedBack = Theme.Selection;
 
-	-- Ruler for wrapped text. A label reports no text metrics, but a label bound to
-	-- a vertical scroll bar reports overflow: the bar is visible only while the
-	-- text is taller than the label. Nothing is estimated unless that turns out to
-	-- be unavailable, and the field is a string so an unset value cannot look like
-	-- a working ruler.
-	self.ruler = makeLabel(self, self.body, self.trim);
-	self.ruler:SetMultiline(true);
-	self.ruler:SetPosition(0, 0);
-	self.ruler:SetSize(LINE, LINE);
-	self.ruler:SetOpacity(0);
-	self.rulerBar = Turbine.UI.Lotro.ScrollBar();
-	self.rulerBar:SetOrientation(Turbine.UI.Orientation.Vertical);
-	self.rulerBar:SetParent(self);
-	self.rulerBar:SetSize(12, LINE);
-	self.rulerBar:SetPosition(0, 0);
-	self.rulerBar:SetOpacity(0);
-	self.ruler:SetVerticalScrollBar(self.rulerBar);
+	-- Rulers for text metrics. A label reports no text metrics, but a label bound
+	-- to a scroll bar reports overflow: the horizontal bar is visible only while
+	-- the text is wider than the label, the vertical bar only while it is taller.
+	-- Garan's FontMetric proves the method (AltInventory, MoorMap, TerrainMap):
+	-- one label per type size, both bars, and it works without a visible window
+	-- (AltInventory/Main.lua measures with no parent at all). Nothing is estimated
+	-- unless that turns out to be unavailable; the fields are strings so an unset
+	-- value cannot look like a working ruler.
+	local function makeRuler(font)
+		local ruler = makeLabel(self, font, self.trim);
+		ruler:SetMultiline(true);
+		ruler:SetPosition(0, 0);
+		ruler:SetSize(LINE, LINE);
+		ruler:SetOpacity(0);
+		local vbar = Turbine.UI.Lotro.ScrollBar();
+		vbar:SetOrientation(Turbine.UI.Orientation.Vertical);
+		vbar:SetParent(self);
+		vbar:SetSize(12, LINE);
+		vbar:SetPosition(0, 0);
+		vbar:SetOpacity(0);
+		ruler:SetVerticalScrollBar(vbar);
+		local hbar = Turbine.UI.Lotro.ScrollBar();
+		hbar:SetOrientation(Turbine.UI.Orientation.Horizontal);
+		hbar:SetParent(self);
+		hbar:SetSize(LINE, 12);
+		hbar:SetPosition(0, 0);
+		hbar:SetOpacity(0);
+		ruler:SetHorizontalScrollBar(hbar);
+		return ruler, vbar, hbar;
+	end
+	self.ruler, self.rulerBar, self.rulerHBar = makeRuler(self.body);
+	self.rulerSmall, self.rulerSmallBar, self.rulerSmallHBar = makeRuler(self.small);
 
 	-- The default window, never wider than the room beside the docked tabs. A
 	-- window that ran past the screen edge used to cut the detail column.
@@ -788,17 +809,21 @@ function Window:Constructor(strings, catalogs)
 			Tooltip:Clear();
 			local dialog = rawget(self, "questFilterWindow");
 			if dialog then dialog:SetVisible(false); end
-		elseif not self.measuredVisible then
-			self.measuredVisible = true;
-			self.heights = {};
-			self.rowCache = {};
-			-- A stored position or size from another monitor is clamped before
-			-- anything is measured, so the first look is already complete.
-			self:FitToScreen();
-			self:Rebuild();
-		elseif self.stale then
-			self.stale = false;
-			self:Rebuild();
+		else
+			-- The ruler may have failed while the window was hidden; ask it again.
+			self:PrepareRuler();
+			if not self.measuredVisible then
+				self.measuredVisible = true;
+				self.heights = {};
+				self.rowCache = {};
+				-- A stored position or size from another monitor is clamped before
+				-- anything is measured, so the first look is already complete.
+				self:FitToScreen();
+				self:Rebuild();
+			elseif self.stale then
+				self.stale = false;
+				self:Rebuild();
+			end
 		end
 		if self:IsVisible() and self.Shown then self.Shown(); end
 	end;
@@ -930,6 +955,8 @@ function Window:Rebuild(force)
 	local started = perf.Now();
 	perf.Frame("Rebuild");
 	self.perfRulerCount, self.perfRulerSeconds = 0, 0;
+	-- A ruler that failed while the window was hidden is asked again on a rebuild.
+	self:PrepareRuler();
 	if self:IsVisible() then self.measuredVisible = true; end
 	local deedKey = "";
 	if self.kind == "deeds" then
@@ -1790,16 +1817,9 @@ function Window:Layout()
 	-- At most two lines of title; the full text stays in the tooltip.
 	local fullTitle = self.detailTitleFull;
 	if type(fullTitle) == "string" then
-		local perLine = math.max(8, math.floor(textWidth / 9));
-		local limit = perLine * 2 - 1;
-		local needed = self:RowHeight(fullTitle, textWidth);
-		if needed > 2 * self:LineHeight() or #fullTitle > limit then
-			self.detailTitle:SetText(string.sub(fullTitle, 1, math.max(1, limit)) .. "…");
-			self.detailTitleTruncated = true;
-		else
-			self.detailTitle:SetText(fullTitle);
-			self.detailTitleTruncated = false;
-		end
+		local cut = self:FitLines(fullTitle, textWidth, 2);
+		self.detailTitle:SetText(cut);
+		self.detailTitleTruncated = cut ~= fullTitle;
 	end
 	local widthChanged = self.detailWidth ~= nil and self.detailWidth ~= detailWidth;
 	self.detailWidth = detailWidth;
@@ -1830,54 +1850,198 @@ end
 
 --- Cut a one-line text to a pixel width with an ellipsis. The meta line never
 --- wraps: a long property list would otherwise push into the status column.
+--- The cut itself is measured, so a string of wide letters is cut earlier than
+--- a string of narrow ones; the binary search keeps the number of ruler calls
+--- small, and every prefix is cached like any other text.
 function Window:FitText(text, width, which)
 	text = tostring(text or "");
-	local factor = (which == "small") and 6.3 or 7.5;
-	-- Characters, not bytes: a cut byte would break an umlaut in half.
-	local count = select(2, string.gsub(text, "[^\128-\191]", ""));
-	local allowed = math.max(4, math.floor(math.max(1, width) / factor));
-	if count <= allowed then return text; end
-	local index, seen = 1, 0;
-	while index <= #text and seen < allowed - 1 do
+	width = math.max(1, tonumber(width) or 1);
+	if text == "" then return text; end
+	if self:TextWidth(text, which) <= width then return text; end
+	local ellipsis = self:TextWidth("…", which);
+	local limit = width - ellipsis;
+	if limit <= 0 then return "…"; end
+	-- Characters, not bytes: a cut byte would break an umlaut in half. The list
+	-- holds the byte offset of every character, so a prefix can be cut cleanly.
+	local starts, index = {}, 1;
+	while index <= #text do
+		starts[#starts + 1] = index;
 		local byte = string.byte(text, index);
-		local length = (byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1;
-		seen = seen + 1;
-		index = index + length;
+		index = index + ((byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1);
 	end
-	return string.sub(text, 1, index - 1) .. "…";
+	local function prefix(count)
+		if count >= #starts then return text; end
+		return string.sub(text, 1, starts[count + 1] - 1);
+	end
+	-- Largest character count whose prefix still fits beside the ellipsis.
+	local low, high = 0, #starts;
+	while low < high do
+		local middle = math.floor((low + high + 1) / 2);
+		if self:TextWidth(prefix(middle), which) <= limit then low = middle else high = middle - 1; end
+	end
+	if low == 0 then return "…"; end
+	return prefix(low) .. "…";
+end
+
+--- Cut a wrapped text to at most `lines` lines at a width. The same measurement
+--- as FitText decides how far the first lines reach, so the cut title really
+--- ends inside two lines instead of at a guessed character count.
+function Window:FitLines(text, width, lines)
+	text = tostring(text or "");
+	local maxHeight = math.max(1, math.floor(tonumber(lines) or 1)) * self:LineHeight();
+	if self:RowHeight(text, width) <= maxHeight then return text; end
+	-- Characters, not bytes: a cut byte would break an umlaut in half.
+	local starts, index = {}, 1;
+	while index <= #text do
+		starts[#starts + 1] = index;
+		local byte = string.byte(text, index);
+		index = index + ((byte >= 240 and 4) or (byte >= 224 and 3) or (byte >= 192 and 2) or 1);
+	end
+	local function prefix(count)
+		if count >= #starts then return text; end
+		return string.sub(text, 1, starts[count + 1] - 1);
+	end
+	local low, high = 0, #starts - 1;
+	while low < high do
+		local middle = math.floor((low + high + 1) / 2);
+		if self:RowHeight(prefix(middle), width) <= maxHeight then low = middle else high = middle - 1; end
+	end
+	if low == 0 then return "…"; end
+	return prefix(low) .. "…";
 end
 
 function Window:TextWidth(text, which)
 	text = tostring(text or "");
-	local factor = (which == "small") and 6.3 or 7.5;
-	return math.ceil(#text * factor);
+	local font = (which == "small") and "small" or "body";
+	local key = font .. "\1" .. text;
+	local known = self.widths[key];
+	if known ~= nil then return known; end
+	local width = self:MeasureWidth(text, font);
+	if width == nil then
+		-- No ruler: the client's own font widths, character by character.
+		width = textCharacters(text) * ((font == "small") and SMALL_CHAR_WIDTH or BODY_CHAR_WIDTH);
+	end
+	self.widths[key] = width;
+	return width;
 end
 
 -- ------------------------------------------------------------- row measurement
 
-function Window:RulerWorks()
-	if self.rulerWorks ~= "unknown" then return self.rulerWorks == true; end
-	if not self:IsVisible() then return false; end
-	self.ruler:SetWidth(40);
-	self.ruler:SetHeight(LINE);
-	self.ruler:SetText(string.rep("Schatzsuche ", 8));
-	self.rulerWorks = self.rulerBar:IsVisible() == true;
-	self.ruler:SetText("");
-	return self.rulerWorks;
+--- The label and its two bars for one type size. The small ruler is a second
+--- label because a label holds one font at a time.
+function Window:Ruler(which)
+	if which == "small" then return self.rulerSmall, self.rulerSmallBar, self.rulerSmallHBar; end
+	return self.ruler, self.rulerBar, self.rulerHBar;
+end
+
+--- Forget what was measured without a ruler. A working ruler stays known: a
+--- layout cannot stop working, so only a failed probe is asked again. The
+--- visibility change and every rebuild call this, as the client may only lay
+--- out labels once the window is on screen.
+function Window:ResetRuler()
+	self.rulerWorks = (self.rulerWorks == true) and true or "unknown";
+	self.rulerSmallWorks = (self.rulerSmallWorks == true) and true or "unknown";
+end
+
+--- Probe both rulers before a build. Estimates cached while no ruler worked
+--- are dropped the moment a ruler starts to work, never the other way round:
+--- then a rebuild costs one label pass, not a fresh measurement of every row.
+function Window:PrepareRuler()
+	local bodyWas, smallWas = self.rulerWorks == true, self.rulerSmallWorks == true;
+	self:ResetRuler();
+	local body, small = self:RulerWorks("body"), self:RulerWorks("small");
+	if (body and not bodyWas) or (small and not smallWas) then
+		self.heights = {};
+		self.widths = {};
+		self.lineHeight = "unknown";
+	end
+end
+
+--- Probe one ruler: a long text in a narrow, one-line label must show its
+--- horizontal bar. A bar that never shows means the client does not lay this
+--- label out, and the estimates take over. No visibility check: the label is
+--- measured while hidden too (AltInventory measures without any parent).
+function Window:RulerWorks(which)
+	local state = (which == "small") and self.rulerSmallWorks or self.rulerWorks;
+	if state ~= "unknown" then return state == true; end
+	local ruler, vbar, hbar = self:Ruler(which);
+	ruler:SetMultiline(false);
+	ruler:SetText(string.rep("Schatzsuche ", 8));
+	ruler:SetWidth(40);
+	ruler:SetHeight(LINE);
+	local works = hbar:IsVisible() == true and vbar:IsVisible() ~= true;
+	ruler:SetText("");
+	if which == "small" then self.rulerSmallWorks = works; else self.rulerWorks = works; end
+	return works;
+end
+
+--- The smallest width at which the horizontal bar disappears. Garam's method:
+--- one line, start at string.len, grow one pixel at a time. Returns nil when the
+--- bar never clears, so a broken ruler never turns into an endless loop.
+function Window:MeasureWidth(text, which)
+	if text == "" then return 0; end
+	if not self:RulerWorks(which) then return nil; end
+	local ruler, _, hbar = self:Ruler(which);
+	local started = MagicQuestLog.Perf.Now();
+	ruler:SetMultiline(false);
+	ruler:SetText(text);
+	local width = #text;
+	ruler:SetWidth(width);
+	local limit = #text * 16 + 64;
+	while hbar:IsVisible() and width < limit do
+		width = width + 1;
+		ruler:SetWidth(width);
+	end
+	local overflow = hbar:IsVisible();
+	ruler:SetText("");
+	self.perfRulerCount = (self.perfRulerCount or 0) + 1;
+	self.perfRulerSeconds = (self.perfRulerSeconds or 0) + (MagicQuestLog.Perf.Now() - started);
+	if overflow then return nil; end
+	return width;
+end
+
+--- The shortest height at which both bars disappear, grown one pixel at a time
+--- from the line height. The bar can lag one frame behind the layout; Garan's
+--- PopUpDialog resets the text for exactly this reason, so it is done here too
+--- while the text still overflows. Returns nil when the ruler cannot tell.
+function Window:MeasureHeight(text, width, maxHeight)
+	if not self:RulerWorks("body") then return nil; end
+	local ruler, vbar, hbar = self:Ruler("body");
+	local started = MagicQuestLog.Perf.Now();
+	local limit = math.max(self:LineHeight(), tonumber(maxHeight) or self:LineHeight());
+	ruler:SetMultiline(true);
+	ruler:SetWidth(math.max(1, math.floor(width)));
+	ruler:SetText(text);
+	local height = math.min(limit, self:LineHeight());
+	ruler:SetHeight(height);
+	while (vbar:IsVisible() or hbar:IsVisible()) and height < limit do
+		height = height + 1;
+		ruler:SetHeight(height);
+		ruler:SetText(text);
+	end
+	local overflow = vbar:IsVisible() or hbar:IsVisible();
+	ruler:SetText("");
+	self.perfRulerCount = (self.perfRulerCount or 0) + 1;
+	self.perfRulerSeconds = (self.perfRulerSeconds or 0) + (MagicQuestLog.Perf.Now() - started);
+	if overflow then return nil; end
+	return height;
 end
 
 function Window:LineHeight()
 	if self.lineHeight ~= "unknown" then return self.lineHeight; end
-	if not self:RulerWorks() then return LINE; end
-	self.ruler:SetWidth(400);
-	self.ruler:SetText("Agarnaith");
+	if not self:RulerWorks("body") then return LINE; end
+	local ruler, vbar, hbar = self:Ruler("body");
+	ruler:SetMultiline(true);
+	ruler:SetWidth(400);
+	ruler:SetText("Agarnaith");
 	local height = LINE;
-	for candidate = 8, 80, 2 do
+	for candidate = 8, 4 * LINE do
 		height = candidate;
-		self.ruler:SetHeight(candidate);
-		if not self.rulerBar:IsVisible() then break; end
+		ruler:SetHeight(candidate);
+		if not (vbar:IsVisible() or hbar:IsVisible()) then break; end
 	end
-	self.ruler:SetText("");
+	ruler:SetText("");
+	-- A row never gets shorter than LINE, whatever the font's own box reports.
 	self.lineHeight = math.max(LINE, height);
 	return self.lineHeight;
 end
@@ -1885,30 +2049,25 @@ end
 function Window:RowHeight(text, width)
 	text = tostring(text or "");
 	width = math.max(LINE, tonumber(width) or LINE);
-	local key = text .. "\1" .. tostring(width);
+	local key = "R\1" .. text .. "\1" .. tostring(width);
 	local known = self.heights[key];
 	if known ~= nil then return known; end
 	local base = self:LineHeight();
-	local height = base;
-	local characters = select(2, string.gsub(text, "[^\128-\191]", ""));
-	if characters < math.floor(width / 9) and not string.find(text, "\n", 1, true) then
+	local characters = textCharacters(text);
+	-- Eight pixels per character is the widest the client's body font gets, so a
+	-- text that fits by that count needs no ruler at all.
+	if characters < math.floor(width / BODY_CHAR_WIDTH) and not string.find(text, "\n", 1, true) then
 		self.heights[key] = base;
 		return base;
 	end
-	if self:RulerWorks() then
-		self.ruler:SetWidth(width);
-		self.ruler:SetText(text);
-		for step = 0, 3 do
-			height = base + step * LINE;
-			self.ruler:SetHeight(height);
-			if not self.rulerBar:IsVisible() then break; end
-		end
-		self.ruler:SetText("");
-	else
-		local perLine = math.max(8, math.floor(width / 9));
+	-- At most four lines, as before: a longer name is clipped rather than
+	-- pushing its neighbours off the list.
+	local height = self:MeasureHeight(text, width, base + 3 * LINE);
+	if height == nil then
+		local perLine = math.max(8, math.floor(width / BODY_CHAR_WIDTH));
 		local lines = 0;
 		for part in string.gmatch(text .. "\n", "([^\n]*)\n") do
-			lines = lines + math.max(1, math.ceil(#part / perLine));
+			lines = lines + math.max(1, math.ceil(textCharacters(part) / perLine));
 		end
 		lines = math.min(4, math.max(1, lines));
 		height = base + (lines - 1) * LINE;
@@ -1919,26 +2078,24 @@ end
 
 function Window:TextHeight(text, width, maxHeight)
 	text = tostring(text or "");
+	width = math.max(1, tonumber(width) or 1);
 	local base = self:LineHeight();
 	maxHeight = math.max(base, tonumber(maxHeight) or base);
-	if not self:RulerWorks() then
-		local perLine = math.max(8, math.floor(width / 9));
+	local key = "H\1" .. text .. "\1" .. tostring(width) .. "\1" .. tostring(maxHeight);
+	local known = self.heights[key];
+	if known ~= nil then return known; end
+	local height = self:MeasureHeight(text, width, maxHeight);
+	if height == nil then
+		local perLine = math.max(8, math.floor(width / BODY_CHAR_WIDTH));
 		local lines = 1;
 		for part in string.gmatch(text .. "\n", "([^\n]*)\n") do
-			lines = lines + math.max(0, math.ceil(#part / perLine) - 1);
+			lines = lines + math.max(0, math.ceil(textCharacters(part) / perLine) - 1);
 		end
-		return math.min(maxHeight, base * math.max(1, lines));
+		height = math.min(maxHeight, base * math.max(1, lines));
 	end
-	self.ruler:SetWidth(width);
-	self.ruler:SetText(text);
-	local height = base;
-	for candidate = base, maxHeight, LINE do
-		height = candidate;
-		self.ruler:SetHeight(candidate);
-		if not self.rulerBar:IsVisible() then break; end
-	end
-	self.ruler:SetText("");
-	return math.min(height, maxHeight);
+	height = math.min(height, maxHeight);
+	self.heights[key] = height;
+	return height;
 end
 
 --- The one column arithmetic of every list row. It takes a row width and what

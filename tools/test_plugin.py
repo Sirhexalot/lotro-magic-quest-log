@@ -57,6 +57,7 @@ local function controlFactory()
 			s.value = tonumber(v)
 		end end
 		if key == "SetVerticalScrollBar" then return function(s, v) s.scrollbar = v end end
+		if key == "SetHorizontalScrollBar" then return function(s, v) s.hscrollbar = v end end
 		if key == "GetValue" then return function(s) return s.value or 0 end end
 		if key == "SetVisible" then return function(s, v) s.visible = v end end
 		if key == "SetEnabled" then return function(s, v) s.enabled = v end end
@@ -71,7 +72,7 @@ Turbine = {};
 gameTime = 0;
 Turbine.Engine = { GetGameTime = function() return gameTime end };
 Turbine.DataScope = { Character = 3 };
-Turbine.UI = { Orientation = { Vertical = 1 } };
+Turbine.UI = { Orientation = { Vertical = 1, Horizontal = 2 } };
 Turbine.UI.Color = function(...) return { ... } end;
 Turbine.Shell = {};
 languageCommand = "hilfe";
@@ -2080,7 +2081,18 @@ assert(window.detailStatus:GetTop() >= title:GetTop() + 44,
 	"the status sits in the meta line, never on the title line");
 assert(window.detailStatusText:GetTop() == window.detailStatus:GetTop() - 4,
 	"the status text shares the meta line");
-assert(window.detailTitleTruncated == true, "the longest title is cut to two lines");
+assert(window.detailTitleTruncated == false,
+	"the longest catalog title still fits two lines at this pane width");
+-- A title that needs a third line is cut, and the full text stays for the tooltip.
+local huge = {};
+for key, value in pairs(shortTitle) do huge[key] = value; end
+huge.displayName = string.rep("Ein sehr langer Titel ", 10);
+window:ShowDetails(huge);
+window:Layout();
+assert(window.detailTitleTruncated == true, "a three-line title is cut");
+assert(window.detailTitleFull == huge.displayName, "the full title stays for the tooltip");
+window:ShowDetails(longest);
+window:Layout();
 assert(window.detailHeader:IsVisible(), "the header has its own opaque surface");
 -- A one-line title is not truncated and still uses the same 88 px header.
 window:ShowDetails(shortTitle);
@@ -3040,13 +3052,13 @@ assert(treeAgain.marker:GetLeft() == 3 and treeColumns.markerLeft == 3,
 	"the arrow keeps its 3 px mark inside the 18 px strip");
 local twelve = measuredRow("123456789012", "Name", 0);
 local twelveColumns = window:Columns({ width = 210, marker = true, counterText = "123456789012" });
-assert(twelve.count:GetWidth() == 76 and twelveColumns.counterWidth == 76,
-	"a 12-character counter takes 76 px before and after");
-assert(twelve.count:GetLeft() == 126 and twelve.label:GetWidth() == 100,
+assert(twelve.count:GetWidth() == 84 and twelveColumns.counterWidth == 84,
+	"a 12-character counter takes 84 px before and after");
+assert(twelve.count:GetLeft() == 118 and twelve.label:GetWidth() == 92,
 	"the wider counter narrows the name by exactly 10 px");
 window.treeCounterChars = 12;
 local twelveView = measuredRow("1/2", "Name", 0);
-assert(twelveView.count:GetWidth() == 76,
+assert(twelveView.count:GetWidth() == 84,
 	"a short counter still takes the view's 12-character column");
 window.treeCounterChars = 0;
 
@@ -3095,7 +3107,8 @@ assert(headerColumns.labelWidth == 242 and headerColumns.counterLeft == 250,
 
 local chipText = "× " .. window.strings.filterlevel .. " 121–130";
 local chipColumns = window:Columns({ text = chipText, font = "body", padding = 16 });
-assert(chipColumns.width == 151, "the chip is 151 px before and after: " .. tostring(chipColumns.width));
+-- No ruler in this stub: 8 px per character, counted in characters, not bytes.
+assert(chipColumns.width == 136, "the chip is 136 px before and after: " .. tostring(chipColumns.width));
 assert(chipColumns.width == window:TextWidth(chipText, "body") + 16,
 	"the chip is still its measured text plus 16 px");
 
@@ -3103,8 +3116,147 @@ window.detailWidth = 320;
 window:ClearDetail();
 window:ClearFilters();
 window:Layout();
-print('PASS: one column pass returns the old rectangles: tree 210/66/136, 12 chars 76/126/100, '
-	.. 'detail 280/84/88/192, step 20/188/216/60, header 242/250/30, chip 151');
+print('PASS: one column pass returns the old rectangles: tree 210/66/136, 12 chars 84/118/92, '
+	.. 'detail 280/84/88/192, step 20/188/216/60, header 242/250/30, chip 136');
+
+-- 22. Real text metrics. A label cannot report its text size, but one bound to
+-- both scroll bars reports overflow, and that is measurable. The stub below is
+-- the client: the bars show while a text overflows, one line is 20 px and each
+-- further line 14. Garan's FontMetric measures this way (AltInventory/MoorMap/
+-- TerrainMap), also without a visible window.
+local function characterCount(text)
+	local _, count = string.gsub(text or "", "[^\128-\191]", "");
+	return count;
+end
+local function linesOf(text, width, factor)
+	local perLine = math.max(1, math.floor(width / factor));
+	local lines = 1;
+	for part in string.gmatch((text or "") .. "\n", "([^\n]*)\n") do
+		lines = lines + math.max(0, math.ceil(characterCount(part) / perLine) - 1);
+	end
+	return math.max(1, lines);
+end
+local function installMetrics(win, bodyFactor, smallFactor, gate)
+	local function longestWord(text)
+		local longest = 0;
+		for word in string.gmatch(text or "", "%S+") do
+			if characterCount(word) > longest then longest = characterCount(word); end
+		end
+		return longest;
+	end
+	local function bind(ruler, vbar, hbar, factor)
+		hbar.IsVisible = function()
+			if gate ~= nil and gate.on ~= true then return false; end
+			if ruler.multiline == true then return longestWord(ruler.text) * factor > ruler.width; end
+			return characterCount(ruler.text) * factor > ruler.width;
+		end
+		vbar.IsVisible = function()
+			if gate ~= nil and gate.on ~= true then return false; end
+			local line = 20;
+			if ruler.multiline == true then line = 20 + (linesOf(ruler.text, ruler.width, factor) - 1) * 14; end
+			return ruler.height < line;
+		end
+	end
+	bind(win.ruler, win.rulerBar, win.rulerHBar, bodyFactor);
+	bind(win.rulerSmall, win.rulerSmallBar, win.rulerSmallHBar, smallFactor);
+end
+local function dropMetrics(win)
+	win.rulerWorks, win.rulerSmallWorks = "unknown", "unknown";
+	win.lineHeight = "unknown";
+	win.heights, win.widths = {}, {};
+	win.perfRulerCount = 0;
+end
+
+-- (c) No usable ruler: 8 px per character in Verdana14, 7 px in Verdana12, and
+-- the character count is UTF-8 aware so an umlaut stays one character.
+dropMetrics(window);
+window.rulerWorks, window.rulerSmallWorks = false, false;
+assert(window:TextWidth("Äbc", "body") == 24, "fallback body width must be 8 px per character: "
+	.. tostring(window:TextWidth("Äbc", "body")));
+assert(window:TextWidth("Äbc", "small") == 21, "fallback small width must be 7 px per character: "
+	.. tostring(window:TextWidth("Äbc", "small")));
+assert(window:TextWidth("Äbc", "body") == 3 * 8, "an umlaut is one character, not two bytes");
+print('PASS: without a ruler a character is 8 px in Verdana14 and 7 px in Verdana12 ("Äbc" = '
+	.. tostring(window:TextWidth("Äbc", "body")) .. '/' .. tostring(window:TextWidth("Äbc", "small")) .. ' px)');
+
+-- (a) A working ruler gives the exact width for both sizes and the result is
+-- cached per text and font: a second call never measures again.
+dropMetrics(window);
+installMetrics(window, 8, 7, nil);
+assert(window:TextWidth("Abc", "body") == 24, "measured body width: " .. tostring(window:TextWidth("Abc", "body")));
+assert(window.perfRulerCount == 1, "one measurement, got " .. tostring(window.perfRulerCount));
+assert(window:TextWidth("Abc", "body") == 24 and window.perfRulerCount == 1, "a second call is cached");
+assert(window:TextWidth("Abc", "small") == 21, "measured small width: " .. tostring(window:TextWidth("Abc", "small")));
+assert(window.perfRulerCount == 2, "the small font measures once: " .. tostring(window.perfRulerCount));
+assert(window:TextWidth("Abc", "small") == 21 and window.perfRulerCount == 2, "the small width is cached too");
+print('PASS: a working ruler measures exactly (Verdana14 "Abc" 24 px, Verdana12 21 px) and caches per text and font');
+
+-- (e) Heights are pixel-precise, not a ladder of 20 px steps: the same ruler
+-- reports the true line count, and four lines need 20 + 3 * 14 = 62 px.
+dropMetrics(window);
+installMetrics(window, 8, 7, nil);
+local wrapped = string.rep("Wort ", 20);
+assert(window:RowHeight(wrapped, 200) == 62, "four lines must be 62 px, got " .. tostring(window:RowHeight(wrapped, 200)));
+assert(window:RowHeight(wrapped, 200) == 62 and window.perfRulerCount == 1, "a row height is cached");
+assert(window:RowHeight(string.rep("Wort ", 10), 200) == 34, "two lines must be 34 px: "
+	.. tostring(window:RowHeight(string.rep("Wort ", 10), 200)));
+assert(window:TextHeight(wrapped, 200, 400) == 62, "TextHeight measures the same 62 px");
+print('PASS: heights grow pixel by pixel (4 wrapped lines = 62 px, not the old 80 px ladder) and are cached');
+
+-- (d) A chip is its measured text plus 16 px: the ruler feeds the chip width, so
+-- a narrower font gives a narrower chip. The row still wraps at a narrow window.
+dropMetrics(window);
+installMetrics(window, 6, 6, nil);
+window.minLevel, window.maxLevel = 121, 130;
+window:SetFilter("available");
+window:RenderChips();
+local levelChip = nil;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() and string.find(chip:GetText(), "121", 1, true) ~= nil then levelChip = chip; end
+end
+assert(levelChip ~= nil, "the level chip must be visible");
+local chipText = levelChip:GetText();
+local expectedChip = characterCount(chipText) * 6 + 16;
+assert(window:TextWidth(chipText, "body") == characterCount(chipText) * 6,
+	"the chip text is measured, not guessed: " .. tostring(window:TextWidth(chipText, "body")));
+assert(levelChip:GetWidth() == expectedChip,
+	"the chip follows its measured width: " .. tostring(levelChip:GetWidth()) .. " vs " .. tostring(expectedChip));
+assert(levelChip:GetWidth() ~= characterCount(chipText) * 8 + 16, "the chip is not the fallback width");
+local oldW, oldH = window:GetWidth(), window:GetHeight();
+window:SetSize(300, 600);
+window:Layout();
+local tops, fits = {}, true;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() then
+		tops[chip:GetTop()] = true;
+		if chip:GetLeft() + chip:GetWidth() > window:GetWidth() - 14 then fits = false; end
+	end
+end
+local rows = 0;
+for _ in pairs(tops) do rows = rows + 1; end
+assert(fits, "no chip runs past the right edge");
+assert(rows > 1, "the wider chips still wrap: " .. tostring(rows) .. " rows");
+window:SetSize(oldW, oldH);
+window:ClearFilters();
+window:Layout();
+print('PASS: a measured chip "' .. chipText .. '" is ' .. tostring(expectedChip)
+	.. ' px wide and wraps inside the window at 300 px');
+
+-- (b) A ruler that is only laid out after the window changed visibility must be
+-- used from then on: a failed probe is never cached for good.
+dropMetrics(window);
+local gate = { on = false };
+installMetrics(window, 5, 5, gate);
+assert(window:TextWidth("Abc", "body") == 24, "a ruler that reports nothing falls back");
+assert(window.rulerWorks == false, "the failed probe is remembered only for this build");
+gate.on = true;
+window.stale = false;
+window:VisibleChanged(window);
+assert(window.rulerWorks ~= false, "VisibleChanged must ask the ruler again");
+assert(window:TextWidth("Abc", "body") == 15, "after VisibleChanged the measured 15 px win: "
+	.. tostring(window:TextWidth("Abc", "body")));
+dropMetrics(window);
+print('PASS: a ruler that works only after VisibleChanged is used from then on; a failed probe is not permanent');
 ''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
