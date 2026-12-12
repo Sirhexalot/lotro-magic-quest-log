@@ -1,7 +1,12 @@
 # Lokaler Projektumzug – 9. November 2026
 
+> Nachtrag 12.12.2026: Der aktive Ordner liegt inzwischen unter
+> `/Users/adrian/Developer/Lotro/MagicQuestLog`; das iCloud-Original unter
+> `Documents` ist nur noch Archiv. Die Angaben unten beschreiben den Stand vom
+> 9. November 2026.
+
 - Quelle bleibt unverändert: `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLog`.
-- Aktiver Projektordner: `/Users/adrian/Developer/MagicQuestLog`.
+- Aktiver Projektordner (damals): `/Users/adrian/Developer/MagicQuestLog`.
 - OpenChamber-Projekt `MagicQuestLog` wurde mit diesem lokalen Pfad registriert. Der bisherige übergeordnete Projekteindruck `as-lotro` bleibt für Spielunterlagen erhalten; alle anderen Projekteinstellungen wurden unverändert übernommen.
 - Diese Session `ses_e44def771ffexZmNU5Lrlnh5lL` wurde ausdrücklich mit `session_move` auf den lokalen Ordner umgestellt. Andere Sessions wurden nicht verschoben.
 

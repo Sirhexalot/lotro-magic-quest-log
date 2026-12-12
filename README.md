@@ -5,7 +5,8 @@ English and French; the plugin follows the client language and falls back to
 English.
 
 The repository contains the plugin, the tools and the icons. The generated
-catalog (~102 MB) is **not** in the repository — it ships as a release archive.
+catalog (~113 MB unpacked) is **not** in the repository — it ships as a release
+archive (about 17 MB).
 Your progress never enters it: it lives in the game's own `PluginData` folder.
 
 **Companion site:** the same quests as a map, with your progress, at
@@ -250,8 +251,8 @@ is therefore stated twice: in `build_icons.py` and in `ICON_SIZE` in
 
 ## Installing
 
-The catalog ships as a release archive because it is about 102 MB and thus not in
-the repository. The archive is ready to install:
+The catalog ships as a release archive because it is about 113 MB unpacked and
+thus not in the repository. The archive is ready to install:
 
 ```sh
 # unpack into the game's Plugins folder, then /mql in game
@@ -404,7 +405,7 @@ by the dataset manifest is used. The script verifies, writes, runs
 and installs into `PLUGINS_DIR`. A character's own `Data/Progress.lua` is kept;
 only files with the generator header are replaced.
 
-Result: 15,118 quests and 5,528 deeds per language, identical ids and identical
+Result: 15,128 quests and 5,530 deeds per language, identical ids and identical
 tree structure in all three languages (verified). 574 test/developer quests are
 hidden (91 of them placeholders) and 6 deeds.
 
@@ -569,8 +570,8 @@ over as an opaque blob.
   `geoAreas.parentId` is unusable for that: it hangs Gondor and Mordor off
   Rhovanion.
 - A position is placed on a game map only when the map's region matches and its
-  bounds hold the position (see "Where the catalog comes from"); 15,111 of the
-  15,118 quests have at least one evidenced position. The map button appears
+  bounds hold the position (see "Where the catalog comes from"); 12,842 of the
+  15,128 quests have at least one evidenced position. The map button appears
   only where the generated map index carries a frame for that map.
 - Positions come from the original coordinates of objectives and bestowers.
   They are not always the start of the quest.
@@ -587,10 +588,17 @@ in [`packaging/lotrointerface.md`](packaging/lotrointerface.md).
 
 ## Checks
 
+The plugin's files and what each one does are listed in
+[`docs/struktur.md`](docs/struktur.md) (German).
+
 ```sh
-.venv/bin/python tools/verify_catalog.py   # ids, tree and flags identical in en/de/fr
-.venv/bin/python tools/test_plugin.py      # plugin logic in Lua 5.1 on the real catalog
-.venv/bin/python tools/test_icons.py       # shipped textures: 32-bit Targa, alpha, mark
+.venv/bin/python tools/verify_catalog.py          # ids, tree and flags identical in en/de/fr
+.venv/bin/python tools/test_plugin.py             # plugin logic in Lua 5.1 on the real catalog
+.venv/bin/python tools/test_map.py                # map window, frames, markers, entrance
+.venv/bin/python tools/test_features.py           # search, filters, detail blocks, counters
+.venv/bin/python tools/test_struktur.py           # tree and epic order
+.venv/bin/python tools/test_character_import.py   # Companion import per character
+.venv/bin/python tools/test_icons.py              # shipped textures: 32-bit Targa, alpha, mark
 ```
 
 The plugin test drives the real window code against stubbed client classes:
