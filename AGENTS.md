@@ -1,7 +1,7 @@
 # Magic Quest Log
 
 Aktiver lokaler Projektordner: `/Users/adrian/Developer/Lotro/MagicQuestLog`.
-Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLog` ist ab 05.12.2026 nur noch Archiv und wird nicht weiterbearbeitet. Die DAT-Exporte liegen lokal unter `/Users/adrian/Developer/Lotro/lotro-data`; iCloud bleibt unangetastet.
+Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLog` ist ab 05.12.2026 nur noch Archiv und wird nicht weiterbearbeitet. Die DAT-Exporte liegen lokal unter `/Users/adrian/Developer/Lotro/lotro-data` (`MQL_DATA`); iCloud ist nur Archiv und bleibt unangetastet.
 
 ## Umfang und Schutz persönlicher Daten
 
@@ -27,7 +27,11 @@ Der bisherige Ordner unter `/Users/adrian/Documents/07_Hobbys/Lotro/MagicQuestLo
 
 ## Quellen und Bau
 
-README und `packaging/publish-notes.md` vor Build oder Veröffentlichung lesen. Die DAT-Exporte liegen unter `/Users/adrian/Developer/Lotro/lotro-data` (`MQL_DATA`); iCloud ist nur Archiv. Companion-Lore liegt weiterhin unter `~/Applications/LOTRO-Companion-Test`. Ein Spieltest darf nicht aus einem Stub-Test abgeleitet werden.
+README und `packaging/publish-notes.md` vor Build oder Veröffentlichung lesen. Companion-Lore liegt weiterhin unter `~/Applications/LOTRO-Companion-Test`. Ein Spieltest darf nicht aus einem Stub-Test abgeleitet werden.
 
 Für einen Plugin-Bau wird kein DAT-Export gelesen: `tools/rebuild-from-catalogue.command` nimmt den veröffentlichten neutralen Katalog aus dem lokalen Checkout `../lotro-data-catalogue` (sonst https://raw.githubusercontent.com/Sirhexalot/lotro-data-catalogue/main), prüft jede Datei gegen die Größe und SHA-256 im Build-Manifest, entpackt sie nach `~/.cache/llb-plugin` und schreibt daraus mit `llb/writers/lua_writer.py` aus `../lotro-dat-exporter` die Lua-Dateien. Nur wer den Katalog selbst neu erzeugen will, braucht den Client-Export und `python3 -m llb.catalogue` (siehe `docs/catalogue-format.md`).
+
+## Installation
+
+Installation immer ohne `rsync --delete` gegen ein `git archive`: `Data/` liegt nicht in git. `Data/` ausnehmen und getrennt aus `plugin/MagicQuestLog/Data` spiegeln; `Data/Progress.lua` dabei nie überschreiben und den sha256 vor und nach dem Lauf vergleichen. Danach müssen `Data/MapIndex.lua` und die Katalogdateien vollständig sein — Dateiliste und Anzahl gegen den Data-Ordner des Repos prüfen. Am 11.12.2026 löschte `rsync --delete` dabei 57 Katalogdateien und `Data/MapIndex.lua` im Spielordner; sie kamen aus `plugin/MagicQuestLog/Data` zurück, `Data/Progress.lua` blieb unverändert.
 
