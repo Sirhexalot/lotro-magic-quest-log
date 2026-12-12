@@ -60,22 +60,26 @@ def main():
                 continue
             archive.write(path, arcname=str(Path('MagicQuestLog') / relative))
             count += 1
-        archive.write(ROOT / 'README.md', arcname='MagicQuestLog/README.md')
-        # The README shows the screenshots, so an offline copy needs the files too.
+        extras = [(ROOT / 'README.md', Path('MagicQuestLog/README.md')),
+                  (ROOT / 'docs/struktur.md', Path('MagicQuestLog/docs/struktur.md')),
+                  (ROOT / 'LICENSE', Path('MagicQuestLog/LICENSE.txt')),
+                  (ROOT / 'icon-sources/NOTICE', Path('MagicQuestLog/icons-NOTICE.txt'))]
+        # The README shows the screenshots and links the file map, so an offline
+        # copy needs both too.
         for path in sorted((ROOT / 'docs/screenshots').glob('*')):
             if path.is_file():
-                archive.write(path, arcname=str(Path('MagicQuestLog/docs/screenshots') / path.name))
-                count += 1
-        archive.write(ROOT / 'LICENSE', arcname='MagicQuestLog/LICENSE.txt')
-        archive.write(ROOT / 'icon-sources/NOTICE', arcname='MagicQuestLog/icons-NOTICE.txt')
+                extras.append((path, Path('MagicQuestLog/docs/screenshots') / path.name))
+        for path, name in extras:
+            archive.write(path, arcname=str(name))
+            count += 1
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     print('%s  %d files  %.1f MiB'
-          % (target, count + 2, target.stat().st_size / 1024 / 1024))
+          % (target, count, target.stat().st_size / 1024 / 1024))
     if skipped:
         print('left out on purpose: ' + ', '.join(skipped))
     print('sha256 ' + digest)
     (DIST / 'release.json').write_text(
-        json.dumps({'version': stamp, 'archive': target.name, 'files': count + 2,
+        json.dumps({'version': stamp, 'archive': target.name, 'files': count,
                     'bytes': target.stat().st_size, 'sha256': digest,
                     'left_out': skipped}, indent=2) + '\n',
         encoding='utf-8')
