@@ -16,7 +16,9 @@ Its **Progress** page also brings your older progress into the plugin (see below
 ## What the plugin does
 
 - **Quests and deeds as docks.** The active tab is a frameless strip on the left
-  edge of the window; it moves with the window and stays on screen.
+  edge of the window; it moves with the window and stays on screen. **Deeds are
+  temporarily hidden from the interface in 0.7.1** (the deed code, filters and
+  catalogue stay in place) and return once their area assignment is right.
 - Three panes: **areas** with progress bars on the left, the area's entries or
   the search hits in the middle, the selected entry on the right. Without a
   selection and without a search the middle pane only explains what to do.
@@ -77,9 +79,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
   ("finished (known)"), because a live session cannot know older history — never
   an invented full count.
 - **Several characters:** the plugin reads one import per character of this
-  server, and the window shows the logged-in character's progress. The toolbar
-  carries no character switch; live completions only ever come in for the
-  logged-in character.
+  server, and the window shows the logged-in character's progress. With more than
+  one imported character, a compact character switch sits in the 26 px header
+  row: it names the shown character, opens the list of names and switches the
+  progress, tree and counters to the chosen character; live completions only ever
+  come in for the logged-in character.
 - **A map of its own.** The **Show on map** button in "who and where" opens the
   client's own map texture for the entry's game map, with a pin on the quest
   giver and numbered rings on its objectives. One switch toggles the rings; a
@@ -614,6 +618,13 @@ down to the plugin's own loader. What a headless test cannot judge — row heigh
 how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.7.1** — the Deeds view is temporarily hidden so the quest tree stays clear
+(deed code, filters and catalogue remain; the view returns once deed areas are
+assigned properly). A compact character switch in the header row appears when
+more than one character has been imported and switches the shown progress. The
+window has one docked tab while deeds are hidden. Only the quests catalogue is
+counted in the quests view.
 
 **0.7.0** — docked Quests and Deeds tabs, separate panes for areas, results and
 details, status counts and level bounds in the quick-filter bar, and the game's

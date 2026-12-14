@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 12.12.2026, Version 0.7.0. Diese Seite sagt, welche Datei wofür
+Stand: 14.12.2026, Version 0.7.1. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -8,7 +8,7 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 | Datei | Aufgabe |
 |---|---|
 | `Main.lua` | Start, Client-Sprache, Katalogimport, `/mql`, Start-Icon, Fensteraufbau |
-| `Window.lua` | Fenster, Reiter, Baum, Suche, Filterleiste, Trefferliste, Detailbereich, Textmessung |
+| `Window.lua` | Fenster, Reiter (Taten derzeit hinter `SHOW_DEEDS = false` ausgeblendet), Baum, Suche, Filterleiste, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
 | `Model.lua` | Katalogmodell: Baumaufbau, Suche, Filter, epische Reihenfolge, Detailblöcke |
 | `Map.lua` | eigenes Kartenfenster: Client-Textur, Kartenrahmen, Markierungen, Eingangsbogen |
 | `Frame.lua` | gemeinsamer Fensterrahmen und flache Bedienelemente |
@@ -40,6 +40,15 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 veröffentlichten neutralen Katalog neu. `tools/make_release.py` baut daraus das
 ZIP. Die sieben Suiten stehen im README unter „Checks“; sie brauchen die
 `lupa`-Umgebung unter `.venv/`.
+
+## Vorübergehend in 0.7.1
+
+- Der Reiter „Taten“ ist über `SHOW_DEEDS = false` in `Window.lua` ausgeblendet;
+  die Tab-Leiste hat einen Aufgaben-Reiter, das Fenster startet auf Aufgaben.
+  `SetKind("deeds")` und der Taten-Code bleiben vollständig erhalten.
+- Bei mehr als einem bekannten Charakter erscheint im 26-px-Kopf der
+  Charakter-Umschalter; die Liste markiert den aktuellen Charakter und meldet die
+  Auswahl über `ShowCharacterRequest` an `Main.lua` (`ShowCharacter`).
 
 ## Release-Layout
 
