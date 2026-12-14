@@ -3258,6 +3258,104 @@ assert(window:TextWidth("Abc", "body") == 15, "after VisibleChanged the measured
 dropMetrics(window);
 print('PASS: a ruler that works only after VisibleChanged is used from then on; a failed probe is not permanent');
 ''')
+    lua.execute(r'''
+-- 0.7.1: the deed tab is hidden, the strip holds only the quest tab, and the
+-- window always starts on quests. SetKind("deeds") still works for the tests.
+local MQL = MagicQuestLog;
+local window = MQL.window;
+local fresh = MQL.Window(MQL.strings, MQL.catalogs);
+assert(fresh.kind == "quests", "a fresh window starts on quests");
+assert(not fresh.tabQuest:IsVisible() == false, "the quest tab stays visible");
+assert(fresh.tabDeed:IsVisible() == false, "the deed tab is hidden");
+assert(fresh.tabs:GetHeight() == fresh.tabQuest.root:GetHeight(),
+	"the tab strip is one tab high: " .. tostring(fresh.tabs:GetHeight()));
+assert(fresh.tabPlate:GetHeight() == fresh.tabQuest.root:GetHeight(),
+	"the plate matches the one-tab strip");
+assert(fresh.tabPlateEdge:GetHeight() == fresh.tabQuest.root:GetHeight(),
+	"the plate edge matches the one-tab strip");
+assert(fresh.tabDeed.root.mouseVisible == false, "the hidden deed tab takes no mouse");
+local beforeClick = fresh.kind;
+fresh.tabDeed.Click();
+assert(fresh.kind == beforeClick, "the hidden deed tab cannot switch the kind");
+window:SetKind("quests");
+assert(not window.tabDeed:IsVisible(), "the deed tab stays hidden in the real window");
+assert(window.tabs:GetHeight() == window.tabQuest.root:GetHeight()
+	and window.tabPlate:GetHeight() == window.tabs:GetHeight(),
+	"the live tab strip stays one tab high");
+local questCount = window.root.catalogTotal or window.root.total;
+window:SetKind("deeds");
+assert(window.kind == "deeds" and window.root.catalogTotal ~= questCount,
+	"SetKind deeds still builds the deed tree directly");
+assert(window.root.byId ~= nil and window.root.total > 0, "the deed tree has entries");
+window:SetKind("quests");
+assert(window.kind == "quests", "back to quests");
+print('PASS: deed tab hidden without deleting it, one-tab strip, start kind quests, direct SetKind("deeds") still works');
+
+-- 0.7.1: character switch in the 26 px header row.
+assert(type(rawget(window, "ShowCharacterRequest")) == "function", "Main wires the character request");
+window:SetCharacter("Feldobar", nil, true, 1, false, { "Feldobar" });
+assert(window.characterButton:IsVisible() == false, "one character: no switch in the header");
+window:SetCharacter("Feldobar", nil, true, 2, false, { "Feldobar", "Meriadoc" });
+assert(window.characterButton:IsVisible() == true, "two characters: the switch appears");
+assert(string.find(window.characterButton:GetText(), "Feldobar", 1, true) ~= nil,
+	"the switch names the shown character: " .. tostring(window.characterButton:GetText()));
+assert(string.find(window.characterButton:GetText(), MQL.strings.character, 1, true) ~= nil,
+	"the switch carries the localized character label");
+assert(window.characterButton:GetHeight() == 26
+	and window.characterButton:GetTop() == window.searchBox:GetTop(),
+	"the switch shares the 26 px header row");
+assert(window.characterButton:GetLeft() >= window.searchBox:GetLeft() + window.searchBox:GetWidth(),
+	"the switch never overlaps the search field");
+assert(window.characterButton:GetLeft() + window.characterButton:GetWidth() <= window.clearButton:GetLeft(),
+	"the switch never overlaps the clear button");
+local requests = {};
+local requested = nil;
+window.ShowCharacterRequest = function(name) requested = name; end;
+window.characterButton.Click();
+local listDialog = rawget(window, "characterListWindow");
+assert(listDialog ~= nil and listDialog:IsVisible(), "clicking opens the character list");
+local listRows = rawget(window, "characterListRows");
+assert(listRows["Feldobar"] ~= nil and listRows["Meriadoc"] ~= nil, "the list holds both names");
+assert(listRows["Feldobar"]:IsVisible() and listRows["Meriadoc"]:IsVisible(), "both rows are visible");
+assert(listRows["Feldobar"]:IsActive() == true, "the current character is marked");
+assert(listRows["Meriadoc"]:IsActive() == false, "the other character is not marked");
+assert(listDialog.titleLabel:GetText() == MQL.strings.characterchoose,
+	"the popup has its localized title: " .. tostring(listDialog.titleLabel:GetText()));
+listRows["Meriadoc"].Click();
+assert(requested == "Meriadoc", "selection calls ShowCharacterRequest with the name");
+assert(not listDialog:IsVisible(), "selection closes the list");
+window:SetCharacter("Meriadoc", nil, false, 2, false, { "Feldobar", "Meriadoc" });
+assert(string.find(window.characterButton:GetText(), "Meriadoc", 1, true) ~= nil
+	and string.find(window.characterButton:GetText(), "Feldobar", 1, true) == nil,
+	"the header name follows SetCharacter: " .. tostring(window.characterButton:GetText()));
+window.characterButton.Click();
+assert(listRows["Meriadoc"]:IsActive() == true and listRows["Feldobar"]:IsActive() == false,
+	"the marker follows the shown character");
+listRows["Feldobar"].Click();
+assert(requested == "Feldobar", "second selection reaches the callback");
+-- A long name is cut with an ellipsis and still leaves both neighbours alone.
+local longName = "Sehrlangercharakternamemitsehrvielenbuchstabenohneende";
+window:SetCharacter(longName, nil, false, 2, false, { longName, "Feldobar" });
+window:Layout();
+local longText = window.characterButton:GetText();
+assert(longText ~= (MQL.strings.character .. ": " .. longName .. " ▾"), "a long name is shortened");
+assert(string.find(longText, "…", 1, true) ~= nil, "a long name ends with an ellipsis: " .. tostring(longText));
+assert(window.characterButton:GetWidth() <= 210, "the switch width is capped: " .. tostring(window.characterButton:GetWidth()));
+assert(window.characterButton:GetLeft() >= window.searchBox:GetLeft() + window.searchBox:GetWidth(),
+	"a long name still leaves the search field free");
+assert(window.characterButton:GetLeft() + window.characterButton:GetWidth() <= window.clearButton:GetLeft(),
+	"a long name still ends before Clear");
+assert(window.searchBox:GetLeft() + window.searchBox:GetWidth() >= window.searchBox:GetLeft() + 80,
+	"the search field keeps usable width");
+-- A refreshed list with one character hides the switch again.
+window:SetCharacter("Feldobar", nil, true, 1, false, { "Feldobar" });
+assert(window.characterButton:IsVisible() == false, "back to one character hides the switch");
+window.ShowCharacterRequest = nil;
+assert(window.characterButton.mouseVisible ~= false, "the switch stays clickable when visible");
+window:SetCharacter("Feldobar", nil, true, 2, false, { "Feldobar", "Meriadoc" });
+assert(window.characterButton:IsVisible() == true, "a refreshed multi-character list shows it again");
+print('PASS: character switch appears only with two characters, lists names with current marked, requests ShowCharacter and cuts long names without overlap');
+''')
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
     print('PASS: header sits below the title bar, search is labelled "%s"' % values['searchLabelText'])

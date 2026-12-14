@@ -143,6 +143,11 @@ local BODY_CHAR_WIDTH, SMALL_CHAR_WIDTH = 8, 7;
 local TAB_WIDTH = 150;
 local TAB_HEIGHT = 34;
 
+-- Deeds stay in the catalog, the tree and the filters; only the way into the
+-- deed view is temporarily hidden until deed areas are assigned properly.
+-- Set to true to bring the deed tab back without touching anything else.
+local SHOW_DEEDS = false;
+
 -- The four states the window shows. Requirements are a filter setting, not a state.
 local STATUSES = { "open", "running", "done", "all" };
 -- Entries are added in pages; the rest arrives on request instead of on startup.
@@ -344,6 +349,9 @@ function Window:Constructor(strings, catalogs)
 	self.detailStrings = {};
 	self.rewardSlots = {};
 
+	-- Start always in quests: a stored kind is deliberately ignored while the
+	-- deed tab is hidden.
+	self.kind = "quests";
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
 	self.onlyHits = stored.onlyHits ~= false;
@@ -428,15 +436,16 @@ function Window:Constructor(strings, catalogs)
 	MagicQuestLog.Frame.Layout(self);
 
 	-- Docked tabs: their own small window so they can sit outside the frame while
-	-- still moving with it.
+	-- still moving with it. With deeds hidden the tab strip is one tab high.
+	local tabCount = SHOW_DEEDS and 2 or 1;
 	self.tabs = Tabs();
-	self.tabs:SetSize(TAB_WIDTH, TAB_HEIGHT * 2);
+	self.tabs:SetSize(TAB_WIDTH, TAB_HEIGHT * tabCount);
 	self.tabs:SetMouseVisible(false);
 	self.tabPlate = Solid(self.tabs, Theme.Background);
-	self.tabPlate:SetSize(TAB_WIDTH, TAB_HEIGHT * 2);
+	self.tabPlate:SetSize(TAB_WIDTH, TAB_HEIGHT * tabCount);
 	local plateEdge = Solid(self.tabPlate, Theme.EdgeDark);
 	plateEdge:SetPosition(0, 0);
-	plateEdge:SetSize(1, TAB_HEIGHT * 2);
+	plateEdge:SetSize(1, TAB_HEIGHT * tabCount);
 	self.tabPlateEdge = plateEdge;
 	self.tabQuest = makeTab(self.tabs, strings.quests, "quests");
 	self.tabDeed = makeTab(self.tabs, strings.deeds, "deeds");
@@ -447,7 +456,13 @@ function Window:Constructor(strings, catalogs)
 	self.kindQuestIcon = self.tabQuest.image;
 	self.kindDeedIcon = self.tabDeed.image;
 	self.tabQuest.Click = function() self:SetKind("quests"); end;
-	self.tabDeed.Click = function() self:SetKind("deeds"); end;
+	self.tabDeed.Click = function()
+		if SHOW_DEEDS then self:SetKind("deeds"); end
+	end;
+	if not SHOW_DEEDS then
+		self.tabDeed:SetVisible(false);
+		self.tabDeed.root:SetMouseVisible(false);
+	end
 	self:SyncTabs();
 
 	-- Header: one surface for the search row, the filter row and the chips row.
@@ -484,6 +499,18 @@ function Window:Constructor(strings, catalogs)
 		self:Search("");
 	end
 	self.clearIcon = makeImage(self, "clear");
+
+	-- Character switch in the 26 px header row, shown only when more than one
+	-- character is known. The click opens a small list of names.
+	self.characterButton = FlatButton(strings.character or "Character");
+	self.characterButton:SetParent(self);
+	self.characterButton:SetSize(140, 26);
+	self.characterButton:SetFont(self.small);
+	self.characterButton:SetVisible(false);
+	self.characterButton.Click = function() self:ToggleCharacterList(); end;
+	self.characterNames = {};
+	self.characterCount = 0;
+	self.characterName = false;
 
 	-- Quick states: one click, no dialog, count on the button.
 	self.filterButtons = {};
@@ -821,6 +848,8 @@ function Window:Constructor(strings, catalogs)
 			Tooltip:Clear();
 			local dialog = rawget(self, "questFilterWindow");
 			if dialog then dialog:SetVisible(false); end
+			local list = rawget(self, "characterListWindow");
+			if list then list:SetVisible(false); end
 		else
 			-- The ruler may have failed while the window was hidden; ask it again.
 			self:PrepareRuler();
@@ -852,10 +881,22 @@ end
 --- Keep the docked tabs beside the window, never off screen.
 function Window:SyncTabs()
 	local left, top = self:GetLeft(), self:GetTop();
+	local tabCount = SHOW_DEEDS and 2 or 1;
+	local height = TAB_HEIGHT * tabCount;
+	self.tabs:SetSize(TAB_WIDTH, height);
+	self.tabPlate:SetSize(TAB_WIDTH, height);
+	self.tabPlateEdge:SetSize(1, height);
 	self.tabs:SetPosition(math.max(0, left - TAB_WIDTH + 1), top + ROW - 6);
 	self.tabs:SetVisible(self:IsVisible());
 	self.tabQuest:SetActive(self.kind == "quests");
 	self.tabDeed:SetActive(self.kind == "deeds");
+	if SHOW_DEEDS then
+		self.tabDeed:SetVisible(true);
+		self.tabDeed.root:SetMouseVisible(true);
+	else
+		self.tabDeed:SetVisible(false);
+		self.tabDeed.root:SetMouseVisible(false);
+	end
 end
 
 -- ---------------------------------------------------------------- quick filters
@@ -1674,11 +1715,33 @@ function Window:Layout()
 	self.searchLabel:SetSize(190, BAR_H);
 	self.searchLabel:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
 	local boxLeft = MARGIN + 216;
-	self.clearButton:SetPosition(width - MARGIN - 80, ROW);
+	local clearLeft = width - MARGIN - 80;
+	self.clearButton:SetPosition(clearLeft, ROW);
 	self.clearButton:SetSize(80, BAR_H);
 	self.clearIcon:SetPosition(width - MARGIN - 72, ROW + math.floor((BAR_H - ICON_SIZE.clear) / 2));
+	local boxRight = width - MARGIN - 88;
+	-- The character switch sits between the search field and Clear, is fitted
+	-- to its text and never overlaps either control. One character: hidden.
+	if self.characterCount > 1 and self.characterName then
+		local text = self:CharacterButtonText();
+		local wanted = math.max(88, self:TextWidth(text, "small") + 24);
+		local available = clearLeft - 16 - boxLeft - 80;
+		local charWidth = math.floor(math.min(210, wanted, available));
+		if charWidth >= 48 then
+			local charLeft = clearLeft - 8 - charWidth;
+			self.characterButton:SetSize(charWidth, BAR_H);
+			self.characterButton:SetPosition(charLeft, ROW);
+			self.characterButton:SetText(self:FitText(text, math.max(20, charWidth - 14), "small"));
+			self.characterButton:SetVisible(true);
+			boxRight = charLeft - 8;
+		else
+			self.characterButton:SetVisible(false);
+		end
+	else
+		self.characterButton:SetVisible(false);
+	end
 	self.searchBox:SetPosition(boxLeft, ROW);
-	self.searchBox:SetSize(math.max(80, width - MARGIN - 88 - boxLeft), BAR_H);
+	self.searchBox:SetSize(math.max(80, boxRight - boxLeft), BAR_H);
 
 	local filterWidth = 96;
 	local levelWidth = 250;
@@ -2991,13 +3054,116 @@ function Window:SetProgress(completed, exact, running, level)
 	end
 end
 
---- Kept for callers that track whose progress is shown. The window has no
---- character switch of its own any more; a name is not worth a toolbar button.
-function Window:SetCharacter(name, date, current, count, missing)
+--- The visible text of the character switch. The small downward triangle marks
+--- it as a list opener without adding another texture.
+function Window:CharacterButtonText()
+	if not self.characterName then return ""; end
+	return tostring(self.strings.character or "Character") .. ": " .. tostring(self.characterName) .. " ▾";
+end
+
+--- Name of the shown character plus the known list; the switch is visible only
+--- while more than one character is known. Refresh passes the new list each time.
+function Window:SetCharacter(name, date, current, count, missing, names)
 	self.characterName = name or false;
 	self.characterDate = date or false;
 	self.characterCurrent = current == true;
 	self.characterMissing = missing == true;
+	self.characterCount = tonumber(count) or 0;
+	if type(names) == "table" then
+		local list = {};
+		for _, entry in ipairs(names) do
+			if type(entry) == "string" and entry ~= "" then list[#list + 1] = entry; end
+		end
+		self.characterNames = list;
+	elseif type(rawget(self, "characterNames")) ~= "table" then
+		self.characterNames = self.characterName and { self.characterName } or {};
+	end
+	if self.characterButton ~= nil then self:Layout(); end
+	local list = rawget(self, "characterListWindow");
+	if list ~= nil and list:IsVisible() then
+		self:FillCharacterList();
+	end
+end
+
+function Window:BuildCharacterList()
+	local dialog = MagicQuestLog.Frame(self.strings.characterchoose or self.strings.character);
+	dialog:SetSize(240, 140);
+	dialog:SetOpacity(1);
+	dialog:SetMouseVisible(true);
+	dialog:SetZOrder(320);
+	dialog:SetVisible(false);
+	self.characterListWindow = dialog;
+	self.characterListRows = {};
+	self.characterListOrder = {};
+end
+
+--- Fill the popup with one row per known name; the current one is marked.
+function Window:FillCharacterList()
+	if rawget(self, "characterListWindow") == nil then self:BuildCharacterList(); end
+	local dialog = rawget(self, "characterListWindow");
+	local names = {};
+	for _, entry in ipairs(rawget(self, "characterNames") or {}) do names[#names + 1] = entry; end
+	if #names == 0 and self.characterName then names[1] = self.characterName; end
+	local rowHeight, gap, top = 24, 4, 34;
+	dialog:SetSize(240, top + #names * (rowHeight + gap) + 8);
+	local rows = rawget(self, "characterListRows");
+	local used = {};
+	for index, name in ipairs(names) do
+		local row = rows[name];
+		if row == nil then
+			row = FlatButton(name);
+			row:SetParent(dialog);
+			row:SetFont(self.body);
+			row:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+			row.Click = function()
+				self:CloseCharacterList();
+				local request = rawget(self, "ShowCharacterRequest");
+				if type(request) == "function" then request(name); end
+			end;
+			rows[name] = row;
+		end
+		used[name] = true;
+		row:SetText(name);
+		row:SetSize(212, rowHeight);
+		row:SetPosition(14, top + (index - 1) * (rowHeight + gap));
+		row:SetActive(name == self.characterName);
+		row:SetVisible(true);
+	end
+	for name, row in pairs(rows) do
+		if not used[name] then row:SetVisible(false); end
+	end
+	self.characterListOrder = names;
+end
+
+function Window:OpenCharacterList()
+	if self.characterCount <= 1 or not self.characterName then return; end
+	self:FillCharacterList();
+	local dialog = rawget(self, "characterListWindow");
+	local display = Turbine.UI.Display;
+	local left = self:GetLeft() + self.characterButton:GetLeft() + self.characterButton:GetWidth() - dialog:GetWidth();
+	local top = self:GetTop() + ROW + 26 + 4;
+	if display ~= nil and display.GetWidth ~= nil then
+		left = math.min(left, display:GetWidth() - dialog:GetWidth() - 10);
+		top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
+	end
+	left = math.max(10, left);
+	dialog:SetPosition(left, top);
+	dialog:SetVisible(true);
+	pcall(function() dialog:Activate(); end);
+end
+
+function Window:CloseCharacterList()
+	local list = rawget(self, "characterListWindow");
+	if list ~= nil then list:SetVisible(false); end
+end
+
+function Window:ToggleCharacterList()
+	local list = rawget(self, "characterListWindow");
+	if list ~= nil and list:IsVisible() then
+		self:CloseCharacterList();
+	else
+		self:OpenCharacterList();
+	end
 end
 
 function Window:SetContext(context)

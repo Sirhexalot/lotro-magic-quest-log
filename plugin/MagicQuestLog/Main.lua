@@ -118,7 +118,7 @@ function MagicQuestLog.ShowCharacter(name)
 	MagicQuestLog.shown = name;
 	MagicQuestLog.importStamp = imported and imported.stamp or false;
 	window:SetCharacter(name, imported and imported.date or nil, name == current,
-		#(MagicQuestLog.characters or {}), missing);
+		#(MagicQuestLog.characters or {}), missing, MagicQuestLog.characters);
 	-- Level: live for the logged-in character, from the import for any other.
 	local level = imported and imported.level or nil;
 	if name == current then
@@ -196,6 +196,8 @@ function MagicQuestLog.Unload()
 		window.pendingWork, window.pendingQuery, window.pendingLevel = false, false, false;
 		window:SetWantsUpdates(false);
 		if window.questFilterWindow ~= nil then window.questFilterWindow:SetVisible(false); end
+		local list = rawget(window, "characterListWindow");
+		if list ~= nil then list:SetVisible(false); end
 		window:SetVisible(false);
 	end);
 	quiet(function()
@@ -283,6 +285,7 @@ function MagicQuestLog.Load(plugin)
 	MagicQuestLog.live = live;
 	MagicQuestLog.characters = Characters.List(context.name);
 	MagicQuestLog.window.CharacterClicked = function() MagicQuestLog.NextCharacter(); end;
+	MagicQuestLog.window.ShowCharacterRequest = function(name) MagicQuestLog.ShowCharacter(name); end;
 	MagicQuestLog.window.Shown = function() MagicQuestLog.Refresh(); end;
 	MagicQuestLog.ShowCharacter(context.name);
 	MagicQuestLog.tracker = MagicQuestLog.Live.New({
