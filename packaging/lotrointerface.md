@@ -5,12 +5,14 @@ Author-only notes live in [publish-notes.md](publish-notes.md).
 
 The formatted text for 0.8.3 is [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode);
 the current copy to paste is [lotrointerface.bbcode](lotrointerface.bbcode).
-The prepared BBCode is deliberately compact and upload-safe: pure ASCII, about
-4.8 KB / 43 lines, simple tags only (no [center], no [list=1]); the English
-main description is complete, the German ASCII summary is shorter.
+The prepared 0.8.3 BBCode follows the formatting style of 0.6.0: centered
+headers, yellow section headings, [list] bullets and [list=1] installation,
+in three clearly separated language blocks (English, Deutsch, Français), each
+with compact changelog. It is 12,780 bytes / 149 lines and fits Latin-1
+(ISO-8859-1): normal German umlauts/ß and French accents are used, with no
+characters outside Latin-1, no em dashes or typographic quotes.
 Older releases keep their own files (`lotrointerface-0.6.0.bbcode`,
-`lotrointerface-0.5.5.bbcode`, ...). The 0.8.3 BBCode contains the English
-description first and the German description below it.
+`lotrointerface-0.5.5.bbcode`, ...).
 
 ## Fields
 
