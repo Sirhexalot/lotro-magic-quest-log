@@ -847,6 +847,12 @@ function M.Build(records, query, strings, completed, context, options)
 		if f == nil or f.scopeKey == nil then return true; end
 		local scopeKey = tostring(f.scopeKey);
 		local head = string.match(scopeKey, "^(%w+):");
+		-- Epic rows live in the epic story branch, never under a geographic
+		-- region, zone or area in the tree or list, so a geographic scope must
+		-- not count them either.
+		if (head == "region" or head == "zone" or head == "area") and record.epic then
+			return false;
+		end
 		if head == "region" then
 			for _, regionKey in ipairs(record.rg or {}) do if regionKey == scopeKey then return true; end end
 			for _, zoneKey in ipairs(record.zn or {}) do if parents[zoneKey] == scopeKey then return true; end end

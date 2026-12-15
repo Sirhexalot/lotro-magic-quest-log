@@ -927,7 +927,9 @@ function Window:ApplyLevel(from, to)
 	settings.minLevel, settings.maxLevel = low or nil, high or nil;
 	MagicQuestLog.Settings.Save();
 	self:SyncLevel();
+	self:SyncFilterDialogLevel();
 	self:Rebuild(true);
+	self:RefreshOpenFilterCounts();
 end
 
 --- Search is a literal name-part search and ignores case and accents. A single
@@ -945,6 +947,7 @@ function Window:Search(text)
 	self.searchExpanded = {};
 	self.visibleResults = PAGE;
 	self:Rebuild();
+	self:RefreshOpenFilterCounts();
 end
 
 --- Show the busy line before the frame ends, then run the heavy pass: a client that
@@ -954,6 +957,7 @@ function Window:RequestRebuild()
 		self.stale = true;
 		return;
 	end
+	self:RefreshOpenFilterCounts();
 	self.busyLabel:SetVisible(true);
 	self.pendingWork = function() self:Rebuild(true); end;
 	self.pendingWorkAt = Turbine.Engine.GetGameTime();
@@ -974,6 +978,7 @@ function Window:SetFilter(filter)
 	self:RenderResults();
 	self:RenderFooter();
 	self:Layout();
+	self:RefreshOpenFilterCounts();
 end
 
 function Window:SetKind(kind)
@@ -1398,8 +1403,10 @@ function Window:ClearFilters()
 	MagicQuestLog.Settings.Save();
 	self:UpdateFilterButton();
 	self:SyncLevel();
+	self:SyncFilterDialogLevel();
 	self.treeCacheKey = false;
 	self:Rebuild(true);
+	self:RefreshOpenFilterCounts();
 end
 
 function Window:AddResultRow(control, action)
@@ -1649,6 +1656,7 @@ function Window:AddNode(node, depth, parentPath)
 		self:ShowArea(node);
 		self:RenderResults();
 		self:Layout();
+		self:RefreshOpenFilterCounts();
 		self.rowClicking = false;
 		-- Time from the click to the drawn tree.
 		MagicQuestLog.Perf.Record("Ast " .. (open and "zu" or "auf"), started,
@@ -1723,6 +1731,7 @@ function Window:ShowAllAreas()
 	self:RenderFooter();
 	self:ShowDetails(nil);
 	self:Layout();
+	self:RefreshOpenFilterCounts();
 	return true;
 end
 
@@ -3258,6 +3267,7 @@ function Window:SetProgress(completed, exact, running, level)
 	if self:IsVisible() then
 		self.stale = false;
 		self:Rebuild();
+		self:RefreshOpenFilterCounts();
 	else
 		self.stale = true;
 	end
@@ -3378,6 +3388,7 @@ end
 function Window:SetContext(context)
 	self.context = context or {};
 	self.treeCacheKey = false;
+	self:RefreshOpenFilterCounts();
 end
 
 -- ------------------------------------------------------------------ filter UI
@@ -3844,6 +3855,38 @@ function Window:DialogState()
 	return state;
 end
 
+--- True while the filter dialog is visible. Outer state changes (status,
+--- search, level, area, chips) refresh its live numbers from the draft controls,
+--- so pending choices survive and the counts always match the current lens.
+function Window:FilterDialogOpen()
+	local dialog = rawget(self, "questFilterWindow");
+	return dialog ~= nil and dialog:IsVisible() == true;
+end
+
+function Window:RefreshOpenFilterCounts()
+	if not self:FilterDialogOpen() then return; end
+	if self.filterPreparing or self.filterDialogPreparing then return; end
+	self:UpdateFilterCounts();
+end
+
+--- Keep the dialog's level draft in line with an outer level change unless the
+--- player edited those fields to a pending value.
+function Window:SyncFilterDialogLevel()
+	local low, high = self:LevelBounds(
+		self.filterLevelFrom ~= nil and self.filterLevelFrom:GetText() or "",
+		self.filterLevelTo ~= nil and self.filterLevelTo:GetText() or "");
+	local baseLow = self.filterDialogLevelBaseLow or false;
+	local baseHigh = self.filterDialogLevelBaseHigh or false;
+	if self:FilterDialogOpen() and low == baseLow and high == baseHigh then
+		self.filterLevelSyncing = true;
+		self.filterLevelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
+		self.filterLevelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
+		self.filterLevelSyncing = false;
+	end
+	self.filterDialogLevelBaseLow = self.minLevel or false;
+	self.filterDialogLevelBaseHigh = self.maxLevel or false;
+end
+
 --- Recalculate the facet hit numbers from the dialog's draft without touching
 --- the tree or the middle list; only "Apply" rebuilds.
 function Window:UpdateFilterCounts(changedGroup)
@@ -3922,6 +3965,8 @@ function Window:PrepareFilterDialog()
 	self.filterLevelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
 	self.filterLevelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
 	self.filterLevelSyncing = false;
+	self.filterDialogLevelBaseLow = self.minLevel or false;
+	self.filterDialogLevelBaseHigh = self.maxLevel or false;
 
 	self.filterFacetRows = {};
 	self.filterRows = { topic = {}, type = {}, class = {} };

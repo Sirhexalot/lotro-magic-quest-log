@@ -315,7 +315,30 @@ assert(aliasNode ~= nil and aliasNode.items[1].id == "70004002", "old area key r
 local colonZone = miniRoot.children["region:R"].children["zone:Tales of Yore: Azanulbizar"];
 assert(colonZone ~= nil and colonZone.children["area:Tales of Yore: Azanulbizar:Sub"] ~= nil,
 	"zone and area key containing a colon stays intact");
-assert(M.CanonicalPlaceKey("area:Old:A", miniStructure.aliases) == "area:Zone:A", "canonical key helper");
+assert(M.CanonicalPlaceKey("area:Old:A", miniStructure.aliases) == "area:Zone:A", "canonical key helper")
+-- 0.8.3: a geographic facet scope counts only rows the tree puts in that place;
+-- epic rows live in the epic story branch even when they name the zone.
+local scopeRecords = {
+	{ id = "70004101", name = "geo", l = "10", ty = "explorer",
+		p = { { k = "region:R", n = "R" }, { k = "zone:Zone", n = "Zone" } },
+		rg = { "region:R" }, zn = { "zone:Zone" }, ar = {} },
+	{ id = "70004102", name = "epic in zone", l = "10", ty = "slayer",
+		p = { { k = "theme:epic", n = "@themeEpic" }, { k = "volume:I", n = "Band I" } },
+		rg = { "region:R" }, zn = { "zone:Zone" }, ar = {} },
+};
+local scopeRoot = M.Build(scopeRecords, "", S, nil, {}, { kind = "deeds", structure = miniStructure,
+	capture = true, navigation = true });
+assert(scopeRoot.children["theme:epic"] ~= nil, "epic branch built");
+local zoneItems = scopeRoot.children["region:R"].children["zone:Zone"].items;
+assert(#zoneItems == 1 and zoneItems[1].id == "70004101", "tree zone keeps only geographic row");
+local zoneFacet, regionFacet = {}, {};
+M.Build(scopeRecords, "", S, nil, {}, { kind = "deeds", structure = miniStructure,
+	facet = { skip = "types", field = "ty", counts = zoneFacet, scopeKey = "zone:Zone" } });
+M.Build(scopeRecords, "", S, nil, {}, { kind = "deeds", structure = miniStructure,
+	facet = { skip = "types", field = "ty", counts = regionFacet, scopeKey = "region:R" } });
+assert(zoneFacet.explorer == 1 and zoneFacet.slayer == nil, "zone facet excludes epic row: "
+	.. tostring(zoneFacet.explorer) .. "/" .. tostring(zoneFacet.slayer));
+assert(regionFacet.explorer == 1 and regionFacet.slayer == nil, "region facet excludes epic row");
 print("PASS: schema 2 hidden/alias/colon keys in Model.Build")
 print("PASS: filter (" .. avail.total .. " available of " .. all.total .. "), area search, level range "
 	.. bree.range .. ", requirements, spoiler-free details, counter 44/75, chain, daily, LOTRO points, three tree levels with list sections, unknown requirements left out, area summary")

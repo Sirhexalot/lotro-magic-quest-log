@@ -1610,6 +1610,35 @@ assert(MagicQuestLog.strings.quests == "Quests", "fallback strings");
 assert(MagicQuestLog.Data["quests_en"] ~= nil, "English catalog must be present for the fallback");
 assert(MagicQuestLog.Data["quests_de"] ~= nil, "German catalog stays loaded and is simply not chosen");
 assert(MagicQuestLog.window.countLabel:GetText() ~= nil and MagicQuestLog.window.countLabel:GetText() ~= "", "empty count");
+-- 0.8.3 in the English fallback window: outer chip removal refreshes the open
+-- filter dialog counts just the same (labels and strings come from the catalog).
+local enWindow = MagicQuestLog.window;
+local enStrings = MagicQuestLog.strings;
+assert(enStrings.filteropen == "Not started", "English Not started label");
+enWindow:SetKind("quests");
+enWindow:ClearFilters();
+enWindow.areaPath = false;
+enWindow:Rebuild(true);
+enWindow:SetFilter("open");
+enWindow.questFilterButton.Click();
+assert(enWindow.questFilterWindow:IsVisible(), "English filter dialog open");
+local enTopicRow = enWindow.filterRows.topic.regional;
+assert(enTopicRow ~= nil);
+local enBefore = enTopicRow:GetCount();
+local enChip = nil;
+for _, chip in ipairs(enWindow.chipButtons) do
+	if chip:IsVisible() and chip:GetText() == "× " .. enStrings.filteropen then enChip = chip; end
+end
+assert(enChip ~= nil, "English outer status chip visible");
+enChip.Click();
+assert(enWindow.filter == "all", "English outer status chip clears");
+local enOracle = enWindow:FacetCounts("topics", "tp", enWindow:DialogState());
+assert(enTopicRow:GetCount() == (enOracle.regional or 0), "English dialog counts refresh after chip: "
+	.. tostring(enTopicRow:GetCount()) .. " vs " .. tostring(enOracle.regional or 0));
+assert(enTopicRow:GetCount() ~= enBefore, "English counts changed after chip removal");
+enWindow.questFilterWindow:SetVisible(false);
+enWindow:ClearFilters();
+enWindow:SetFilter("all");
 -- Then a locale that exists must be used as-is: with the French catalog present,
 -- a French client gets French.
 MagicQuestLog.Load(nil);
@@ -3908,6 +3937,464 @@ for _, language in ipairs({ "de", "en", "fr" }) do
 end
 assert(rawget(window, "onlyHits") == nil and rawget(window, "onlyHitsButton") == nil
 	and rawget(window, "SetOnlyHits") == nil, "no Hits-only toggle");
+-- 0.8.3: outer changes while the filter dialog is open refresh its live counts,
+-- keep pending dialog choices and match the list that Apply would build.
+local function closeFilterDialog()
+	local dialog = rawget(window, "questFilterWindow");
+	if dialog ~= nil then dialog:SetVisible(false); end
+end
+local function openFilterDialog()
+	closeFilterDialog();
+	window.questFilterButton.Click();
+	assert(window.questFilterWindow ~= nil and window.questFilterWindow:IsVisible(),
+		"the filter dialog must be open");
+end
+local function sumDialogCounts(group)
+	local sum = 0;
+	for _, row in ipairs(window.filterFacetRows or {}) do
+		if group == nil or row.group == group then sum = sum + row:GetCount(); end
+	end
+	return sum;
+end
+local function assertDialogCounts(label)
+	assert(window:FilterDialogOpen(), label .. ": dialog must be open");
+	local state = window:DialogState();
+	if window.kind == "quests" then
+		local expected = window:FacetCounts("topics", "tp", state);
+		for _, row in ipairs(window.filterFacetRows) do
+			assert(row.group == "topic", label .. ": unexpected row group");
+			local want = expected[row.key] or 0;
+			assert(row:GetCount() == want, label .. " topic " .. tostring(row.key) .. ": "
+				.. tostring(row:GetCount()) .. " vs " .. tostring(want));
+		end
+	else
+		local expectedType = window:FacetCounts("types", "ty", state);
+		local expectedClass = window:FacetCounts("classes", "cl", state);
+		for _, row in ipairs(window.filterFacetRows) do
+			local want;
+			if row.group == "type" then want = expectedType[row.key] or 0;
+			elseif row.group == "class" then want = expectedClass[row.key] or 0; end
+			assert(want ~= nil, label .. ": unexpected row group " .. tostring(row.group));
+			assert(row:GetCount() == want, label .. " " .. tostring(row.group) .. " "
+				.. tostring(row.key) .. ": " .. tostring(row:GetCount()) .. " vs " .. tostring(want));
+		end
+	end
+end
+local function treeRowWithPath(path)
+	for _, rowData in ipairs(window.rows) do
+		if rowData.control.path == path then return rowData.control; end
+	end
+end
+
+-- Exact reported flow: quests, status Not started, area Bree-land, dialog open,
+-- remove the outer status chip -> immediate counts and Apply list agree.
+window:ClearFilters();
+window:SetKind("quests");
+closeFilterDialog();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window:Rebuild(true);
+local breeZonePath = "|0/region:Eriador1/zone:Bree-land";
+assert(window.root.children["region:Eriador"] ~= nil
+	and window.root.children["region:Eriador"].children["zone:Bree-land"] ~= nil,
+	"Bree-land zone needed for the reported filter flow");
+window.areaPath = breeZonePath;
+window.expanded["|0/region:Eriador"] = true;
+window:Rebuild(true);
+window.areaPath = breeZonePath;
+window:SetFilter("open");
+openFilterDialog();
+assertDialogCounts("quest open+Bree opened");
+assert(sumDialogCounts() == window.areaNodes[breeZonePath].hits.open,
+	"quest topic counts sum equals area hits for Not started: "
+	.. tostring(sumDialogCounts()) .. " vs " .. tostring(window.areaNodes[breeZonePath].hits.open));
+local openSum = sumDialogCounts();
+local outerStatusChip = chipNamed(S.filteropen);
+assert(outerStatusChip ~= nil and outerStatusChip:IsVisible(), "Not started chip must be visible");
+outerStatusChip.Click();
+assert(window.filter == "all", "outer status chip clears the status");
+assertDialogCounts("quest after outer status chip removed");
+assert(sumDialogCounts() == window.areaNodes[breeZonePath].hits.all,
+	"quest counts after chip match area hits for All: "
+	.. tostring(sumDialogCounts()) .. " vs " .. tostring(window.areaNodes[breeZonePath].hits.all));
+assert(sumDialogCounts() ~= openSum, "counts must change when the outer status is removed");
+local afterChipSum = sumDialogCounts();
+window.filterApply.Click();
+waitRebuild();
+assert(not window.questFilterWindow:IsVisible(), "Apply closes the dialog");
+assert(window.shownResults == afterChipSum, "Apply list equals current topic counts sum: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(afterChipSum));
+
+-- Pending topic choice survives the outer chip change and its count matches Apply.
+window:SetFilter("open");
+openFilterDialog();
+local questTaskRow = window.filterRows.topic.task;
+assert(questTaskRow ~= nil);
+questTaskRow.Click();
+assert(questTaskRow:IsChecked(), "pending topic selected");
+local outerStatusChip2 = chipNamed(S.filteropen);
+assert(outerStatusChip2 ~= nil);
+outerStatusChip2.Click();
+assert(window.filter == "all");
+assert(questTaskRow:IsChecked(), "pending topic survives removing the outer status chip");
+assertDialogCounts("quest pending topic after outer chip");
+local pendingTaskCount = questTaskRow:GetCount();
+window.filterApply.Click();
+waitRebuild();
+assert(window.questTopics.task == true, "pending topic applied");
+assert(window.shownResults == pendingTaskCount, "Apply list equals pending topic count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(pendingTaskCount));
+
+-- Closing without Apply discards the pending draft; reopening follows the applied lens.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("open");
+window:Rebuild(true);
+openFilterDialog();
+local draftTaskRow = window.filterRows.topic.task;
+draftTaskRow.Click();
+assert(draftTaskRow:IsChecked(), "draft topic checked before closing");
+closeFilterDialog();
+window:SetFilter("all");
+openFilterDialog();
+draftTaskRow = window.filterRows.topic.task;
+assert(not draftTaskRow:IsChecked(), "closing without Apply drops the pending topic draft");
+assertDialogCounts("reopened after close");
+assert(sumDialogCounts() == (window.root.hits.all or 0), "reopened counts match applied All status");
+
+-- Status quick switches while the dialog is open, all four states.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:Rebuild(true);
+openFilterDialog();
+for _, status in ipairs({ "open", "running", "done", "all" }) do
+	window:SetFilter(status);
+	assertDialogCounts("quest status switch " .. status);
+	assert(sumDialogCounts() == (window.root.hits[status] or 0),
+		"counts sum equals root hits for status " .. status .. ": "
+		.. tostring(sumDialogCounts()) .. " vs " .. tostring(window.root.hits[status] or 0));
+end
+
+-- Outer level Apply updates open dialog counts; pending level draft is preserved.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+openFilterDialog();
+questTaskRow = window.filterRows.topic.task;
+questTaskRow.Click();
+window.levelFrom:SetText("1");
+window.levelTo:SetText("50");
+window.levelFrom.KeyDown(nil, { Action = Turbine.UI.Lotro.Action.EnterKey });
+assert(window.minLevel == 1 and window.maxLevel == 50, "outer level applied");
+assert(window.filterLevelFrom:GetText() == "1" and window.filterLevelTo:GetText() == "50",
+	"untouched dialog level follows the outer level: "
+	.. tostring(window.filterLevelFrom:GetText()) .. "/" .. tostring(window.filterLevelTo:GetText()));
+assert(questTaskRow:IsChecked(), "pending topic survives outer level apply");
+assertDialogCounts("quest after outer level apply");
+window.filterLevelFrom:SetText("60");
+window.filterLevelTo:SetText("70");
+window:UpdateFilterCounts();
+assertDialogCounts("quest pending level draft");
+local pendingLevelCount = questTaskRow:GetCount();
+window:ApplyLevel("10", "20");
+assert(window.minLevel == 10 and window.maxLevel == 20, "new outer level applied");
+assert(window.filterLevelFrom:GetText() == "60" and window.filterLevelTo:GetText() == "70",
+	"pending dialog level is not overwritten by an outer level change");
+assert(questTaskRow:IsChecked(), "pending topic survives the second outer level change");
+assertDialogCounts("quest pending level after outer apply");
+assert(questTaskRow:GetCount() == pendingLevelCount, "pending level count stays exact");
+window.filterApply.Click();
+waitRebuild();
+assert(window.minLevel == 60 and window.maxLevel == 70, "Apply keeps the pending level draft");
+assert(window.shownResults == pendingLevelCount, "Apply list equals pending level count");
+
+-- Search change and clear while the dialog is open.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+openFilterDialog();
+questTaskRow = window.filterRows.topic.task;
+questTaskRow.Click();
+window.searchBox:SetText("bree");
+window:Search("bree");
+assert(window.query == "bree");
+assert(questTaskRow:IsChecked(), "pending topic survives a search change");
+assertDialogCounts("quest after search change");
+assert(sumDialogCounts() == (window.root.hits.all or 0), "search counts sum equals search hits");
+local searchCount = questTaskRow:GetCount();
+window:Search("");
+assert(window.query == "");
+assert(questTaskRow:IsChecked(), "pending topic survives clearing the search");
+assertDialogCounts("quest after clearing search");
+window:Search("bree");
+window.filterApply.Click();
+waitRebuild();
+assert(window.shownResults == searchCount, "Apply list equals search pending count");
+
+-- Area selection in the tree and All areas while the dialog is open.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window:SetFilter("all");
+window:Rebuild(true);
+openFilterDialog();
+questTaskRow = window.filterRows.topic.task;
+questTaskRow.Click();
+local regionRow = treeRowWithPath("|0/region:Eriador");
+assert(regionRow ~= nil, "Eriador root row must be visible");
+gameTime = gameTime + 0.5;
+regionRow.click();
+assert(window.areaPath == "|0/region:Eriador", "tree click selects the region: " .. tostring(window.areaPath));
+assert(questTaskRow:IsChecked(), "pending topic survives an area click");
+assertDialogCounts("quest after tree area click");
+assert(sumDialogCounts() == (window.areaNodes["|0/region:Eriador"].hits.all or 0),
+	"counts match region hits after tree click");
+local regionPendingCount = questTaskRow:GetCount();
+window:ShowAllAreas();
+assert(window.areaPath == false);
+assert(questTaskRow:IsChecked(), "pending topic survives All areas");
+assertDialogCounts("quest after ShowAllAreas");
+assert(sumDialogCounts() == (window.root.hits.all or 0), "counts match global hits after All areas");
+local globalPendingCount = questTaskRow:GetCount();
+assert(globalPendingCount ~= regionPendingCount, "area change changes the counts");
+window.filterApply.Click();
+waitRebuild();
+assert(window.shownResults == globalPendingCount, "Apply list equals global pending count");
+
+-- Outer Clear filters with pending choices open: pending stays, counts refresh.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("open");
+window:ApplyLevel("10", "50");
+window:Search("bree");
+window:Rebuild(true);
+openFilterDialog();
+questTaskRow = window.filterRows.topic.task;
+questTaskRow.Click();
+window:ClearFilters();
+assert(window.query == "" and window.filter == "all"
+	and window.minLevel == false and window.maxLevel == false, "outer Clear filters resets outer lens");
+assert(questTaskRow:IsChecked(), "pending topic survives outer Clear filters");
+assert(window.filterLevelFrom:GetText() == "" and window.filterLevelTo:GetText() == "",
+	"untouched dialog level is cleared with outer Clear filters");
+assertDialogCounts("quest after outer Clear filters");
+local clearedPendingCount = questTaskRow:GetCount();
+window.filterApply.Click();
+waitRebuild();
+assert(window.questTopics.task == true, "pending topic still applies after outer Clear filters");
+assert(window.shownResults == clearedPendingCount, "Apply list equals cleared-out pending count");
+
+-- Pending group choice survives an outer status switch and matches Apply.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+openFilterDialog();
+local groupNoneRow = window.questFilterChecks.groupNone;
+groupNoneRow:SetChecked(true);
+assert(groupNoneRow:IsChecked(), "pending group choice selected");
+window:SetFilter("open");
+assert(groupNoneRow:IsChecked(), "pending group choice survives outer status switch");
+assertDialogCounts("quest pending group after outer status");
+local groupPendingSum = sumDialogCounts();
+window.filterApply.Click();
+waitRebuild();
+assert(window.questFilters.groupNone == true, "pending group choice applied");
+assert(window.shownResults == groupPendingSum, "Apply list equals pending group counts sum: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(groupPendingSum));
+
+-- Deeds analogue: type/class counts with pending selections and outer changes.
+window:ClearFilters();
+closeFilterDialog();
+window:SetKind("deeds");
+window:ClearFilters();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+local eriadorPath = "|0/region:Eriador";
+window.areaPath = eriadorPath;
+window.expanded["|0/region:Eriador"] = true;
+window:Rebuild(true);
+window.areaPath = eriadorPath;
+window:SetFilter("open");
+openFilterDialog();
+assertDialogCounts("deeds open+Eriador opened");
+assert(sumDialogCounts("type") == window.areaNodes[eriadorPath].hits.open,
+	"deed type counts sum equals area open hits");
+local deedTypeRow = window.filterRows.type["class"];
+local deedClassRow = window.filterRows.class.Hunter;
+assert(deedTypeRow ~= nil and deedClassRow ~= nil);
+deedTypeRow.Click();
+deedClassRow.Click();
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(), "pending deed type and class selected");
+assertDialogCounts("deeds pending type+class");
+local deedStatusChip = chipNamed(S.filteropen);
+assert(deedStatusChip ~= nil);
+deedStatusChip.Click();
+assert(window.filter == "all");
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(),
+	"pending deed type and class survive removing the outer status chip");
+assertDialogCounts("deeds after outer status chip with pending");
+local deedTypeOracle = window:FacetCounts("types", "ty", window:DialogState());
+local deedTypeOracleSum = 0;
+for _, count in pairs(deedTypeOracle) do deedTypeOracleSum = deedTypeOracleSum + count; end
+assert(sumDialogCounts("type") == deedTypeOracleSum,
+	"deed type counts with pending class match oracle after chip");
+local pendingDeedTypeCount = deedTypeRow:GetCount();
+window.filterApply.Click();
+waitRebuild();
+assert(window.deedFilters.types["class"] == true and window.deedFilters.classes.Hunter == true,
+	"pending deed facets applied");
+assert(window.shownResults == pendingDeedTypeCount, "deed Apply list equals pending type row count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(pendingDeedTypeCount));
+
+-- Deeds: outer status quick switches, level apply and outer Clear filters.
+openFilterDialog();
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(), "reopened deed dialog shows applied pending");
+window:SetFilter("open");
+assertDialogCounts("deeds status open");
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(), "deed pending survives status switch");
+window:ApplyLevel("1", "80");
+assertDialogCounts("deeds after outer level apply");
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(), "deed pending survives outer level apply");
+assert(window.filterLevelFrom:GetText() == "1" and window.filterLevelTo:GetText() == "80",
+	"deed dialog level follows outer apply");
+local deedLevelCount = deedTypeRow:GetCount();
+window:ClearFilters();
+assert(deedTypeRow:IsChecked() and deedClassRow:IsChecked(), "deed pending survives outer Clear filters");
+assertDialogCounts("deeds after outer Clear filters");
+assert(window.filterLevelFrom:GetText() == "" and window.filterLevelTo:GetText() == "",
+	"deed dialog level cleared with outer Clear filters");
+local deedClearedCount = deedTypeRow:GetCount();
+window.filterApply.Click();
+waitRebuild();
+assert(window.deedFilters.types["class"] == true and window.deedFilters.classes.Hunter == true,
+	"deed pending applied after outer Clear filters");
+assert(window.shownResults == deedClearedCount, "deed Apply list equals cleared-out pending count");
+
+-- Pending reward choice survives an outer status switch and matches Apply.
+window:ClearFilters();
+closeFilterDialog();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+openFilterDialog();
+local rewardRow = window.rewardChecks.i;
+rewardRow:SetChecked(true);
+assert(rewardRow:IsChecked(), "pending reward choice selected");
+window:SetFilter("open");
+assert(rewardRow:IsChecked(), "pending reward choice survives outer status switch");
+assertDialogCounts("deeds pending reward after outer status");
+local rewardPendingSum = sumDialogCounts("type");
+window.filterApply.Click();
+waitRebuild();
+assert(window.deedFilters.rewards.i == true, "pending reward choice applied");
+assert(window.shownResults == rewardPendingSum, "deed Apply list equals pending reward counts sum: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(rewardPendingSum));
+
+-- 0.8.3 outer-change budget: one lightweight facet pass per change, no extra
+-- tree pass (or exactly one tree pass when the outer change rebuilds the tree).
+window:ClearFilters();
+closeFilterDialog();
+window:SetKind("quests");
+window:ClearFilters();
+window.areaPath = false;
+window:SetFilter("all");
+window:Rebuild(true);
+local outerCalls, outerTree, outerFacet = 0, 0, 0;
+local realBuild = MQL.Model.Build;
+MQL.Model.Build = function(records, query, strings, completed, context, options)
+	outerCalls = outerCalls + 1;
+	if options ~= nil and (options.capture or options.navigation) then outerTree = outerTree + 1; end
+	if options ~= nil and options.facets ~= nil then outerFacet = outerFacet + 1; end
+	return realBuild(records, query, strings, completed, context, options);
+end;
+local function resetOuterBuilds() outerCalls, outerTree, outerFacet = 0, 0, 0; end
+openFilterDialog();
+resetOuterBuilds();
+window:SetFilter("open");
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"outer status switch refresh: one facet pass, no tree pass");
+resetOuterBuilds();
+window:SetFilter("all");
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"second outer status switch refresh: one facet pass, no tree pass");
+resetOuterBuilds();
+window:ApplyLevel("10", "20");
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"outer level apply refresh: one facet pass plus one tree build");
+resetOuterBuilds();
+window:ApplyLevel("", "");
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"outer level clear refresh stays one facet pass plus one tree build");
+resetOuterBuilds();
+window:Search("bree");
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"outer search refresh stays one facet pass plus one tree build");
+resetOuterBuilds();
+window:Search("");
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"clearing search refresh stays one facet pass plus one tree build");
+resetOuterBuilds();
+window:ClearFilters();
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"outer Clear filters refresh stays one facet pass plus one tree build");
+local areaBudgetRow = treeRowWithPath("|0/region:Eriador");
+assert(areaBudgetRow ~= nil);
+resetOuterBuilds();
+gameTime = gameTime + 0.5;
+areaBudgetRow.click();
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"tree area click refresh: one facet pass, no tree pass");
+resetOuterBuilds();
+window:ShowAllAreas();
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"All areas refresh: one facet pass, no tree pass");
+-- Facet chip: counts update immediately, the deferred tree build adds no second count pass.
+window.questFilterWindow:SetVisible(false);
+window.questTopics.task = true;
+window.treeCacheKey = false;
+window:Rebuild(true);
+window.questFilterWindow:SetVisible(false);
+openFilterDialog();
+local topicChip = chipNamed((S.topicNames or {}).task or "task");
+assert(topicChip ~= nil and topicChip:IsVisible(), "applied topic chip must be visible");
+resetOuterBuilds();
+topicChip.Click();
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"outer facet chip refresh: one facet pass immediately, deferred tree build pending");
+waitRebuild();
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"deferred tree build after chip adds only its tree pass, no second facet pass");
+-- Deeds outer changes use one combined facet pass for type and class together.
+window.questFilterWindow:SetVisible(false);
+window:SetKind("deeds");
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+window:SetFilter("all");
+openFilterDialog();
+resetOuterBuilds();
+window:SetFilter("open");
+assert(outerFacet == 1 and outerTree == 0 and outerCalls == 1,
+	"deed outer status refresh: one combined facet pass");
+resetOuterBuilds();
+window:ApplyLevel("1", "50");
+assert(outerFacet == 1 and outerTree == 1 and outerCalls == 2,
+	"deed outer level refresh: one combined facet pass plus one tree build");
+MQL.Model.Build = realBuild;
+closeFilterDialog();
 window:ClearFilters();
 window:SetKind("quests");
 -- Schema 2 in the window: hidden areas never draw a node; persisted old area
@@ -3950,6 +4437,8 @@ window.expanded = {};
 window:ClearFilters();
 print('PASS: one filter opener; one dialog holds topics/deed types/classes with live FacetCounts, Apply/Reset/chips, and localized labels');
 print('PASS: 0.8.2 filter budget: open/controls at most one lightweight facet scan, topic toggle none, Apply one tree build; combined counts equal single FacetCounts exactly');
+print('PASS: 0.8.3 outer changes (chip/status/level/search/area/clear) refresh open dialog counts exactly, preserve pending choices, and match the Apply list');
+print('PASS: 0.8.3 outer-change budget: one lightweight facet pass per change, one tree build only where the outer action rebuilds the tree; deeds use one combined pass');
 print('PASS: filtered deed tree (Class: Hunter) keeps only branches with hits; zero regions hidden; no Hits-only toggle');
 print('PASS: schema 2 window state resolves old area paths through aliases and never draws hidden area nodes');
 """)
