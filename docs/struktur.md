@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 15.12.2026, Version 0.7.1. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.8.0. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -8,7 +8,7 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 | Datei | Aufgabe |
 |---|---|
 | `Main.lua` | Start, Client-Sprache, Katalogimport, `/mql`, Start-Icon, Fensteraufbau |
-| `Window.lua` | Fenster, Reiter (Taten derzeit hinter `SHOW_DEEDS = false` ausgeblendet), Baum, Suche, Filterleiste mit Thema-/Taten-Typ-Popup und Chips, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
+| `Window.lua` | Fenster, Reiter Aufgaben und Taten (`SHOW_DEEDS = true`), Baum, Suche, Filterleiste mit Thema-/Taten-Typ-Popup und Chips, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
 | `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, epische Reihenfolge, Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg` |
 | `Map.lua` | eigenes Kartenfenster: Client-Textur, Kartenrahmen, Markierungen, Eingangsbogen |
 | `Frame.lua` | gemeinsamer Fensterrahmen und flache Bedienelemente |
@@ -42,11 +42,13 @@ veröffentlichten neutralen Katalog neu und erzeugt dabei auch `Structure.lua`. 
 ZIP. Die sieben Suiten stehen im README unter „Checks“; sie brauchen die
 `lupa`-Umgebung unter `.venv/`.
 
-## Vorübergehend in 0.7.1
+## Taten und Charakter-Umschalter (0.8.0)
 
-- Der Reiter „Taten“ ist über `SHOW_DEEDS = false` in `Window.lua` ausgeblendet;
-  die Tab-Leiste hat einen Aufgaben-Reiter, das Fenster startet auf Aufgaben.
-  `SetKind("deeds")` und der Taten-Code bleiben vollständig erhalten.
+- Der Reiter „Taten“ ist über `SHOW_DEEDS = true` in `Window.lua` sichtbar;
+  die Tab-Leiste hält Aufgaben- und Taten-Reiter, das Fenster startet auf
+  Aufgaben. Der Wechsel baut den Taten-Baum aus `rg`/`zn`/`ar` und `ty`/`cl`
+  und schaltet die Filterleiste auf Taten-Typ und Klassen um; `SetKind("deeds")`
+  und der Taten-Code bleiben vollständig erhalten.
 - Bei mehr als einem bekannten Charakter erscheint im 26-px-Kopf der
   Charakter-Umschalter; die Liste markiert den aktuellen Charakter und meldet die
   Auswahl über `ShowCharacterRequest` an `Main.lua` (`ShowCharacter`).

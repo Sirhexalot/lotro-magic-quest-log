@@ -5,7 +5,7 @@ English and French; the plugin follows the client language and falls back to
 English.
 
 The repository contains the plugin, the tools and the icons. The generated
-catalog (~113 MB unpacked) is **not** in the repository — it ships as a release
+catalog (~119 MB unpacked) is **not** in the repository — it ships as a release
 archive (about 17 MB).
 Your progress never enters it: it lives in the game's own `PluginData` folder.
 
@@ -16,9 +16,8 @@ Its **Progress** page also brings your older progress into the plugin (see below
 ## What the plugin does
 
 - **Quests and deeds as docks.** The active tab is a frameless strip on the left
-  edge of the window; it moves with the window and stays on screen. **Deeds are
-  temporarily hidden from the interface in 0.7.1** (the deed code, filters and
-  catalogue stay in place) and return once their area assignment is right.
+  edge of the window; it moves with the window and stays on screen. Quests and
+  deeds each have their own docked tab, tree, filters and counters.
 - Three panes: **areas** with progress bars on the left, the area's entries or
   the search hits in the middle, the selected entry on the right. Without a
   selection and without a search the middle pane only explains what to do.
@@ -312,20 +311,21 @@ and is not affected by it.
 
 ### The tree
 
-Three levels, ordered like the game:
+The geography comes from the catalogue's explicit `regions`/`zones`/`areas`:
 
 ```
 Eriador · Rhovanion · Rohan · Gondor · Mordor · Haradwaith · Rhûn
   (then regions the game does not name, alphabetically)
-Weitere Inhalte
-  Epische Geschichte · Feste und Ereignisse · Handwerk ·
-  Instanzen und Schlachten · Missionen · Weitere Aufgaben
+Epische Geschichte
+Weitere Aufgaben · Weitere Taten
+  (flat entries without a zone)
 ```
 
-Landscapes come first because that is what a player looks for; "Weitere Inhalte"
-is last. Inside a region the areas are alphabetical, and a third level carries
-the groups and sub-areas (e.g. "Nachbar" or "Auftrag") with their own counters.
-Inside the epic story the volumes, the separate starting epic "Vor dem Schatten"
+Inside a region the zones are alphabetical and an optional area forms the third
+level; every entry of a place is listed flat below its node. A multi-zone entry
+appears in each affected zone and counts once per id. Category nodes such as
+Task, Introduction or Festival are not tree levels; quest `topic` and deed
+`type`/`class` are filters instead. Inside the epic story the volumes, the separate starting epic "Vor dem Schatten"
 and the flat story arcs form the second level, the book the third. The order is
 the one LOTRO Log Book lists (`tools/build_epik.py`, `web/epik-kapitel.js`):
 Prolog before chapter 1, books and chapters numerically ("Kapitel 2.2" before
@@ -627,6 +627,16 @@ down to the plugin's own loader. What a headless test cannot judge — row heigh
 how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.8.0** — the Deeds tab is visible again. Tree, filters and detail blocks use
+the catalogue's explicit structure fields (`regions`/`zones`/`areas`, deed
+`type`/`min_level`, quest `topic`/`event`): region → zone → optional area, with
+epic story in its own branch and flat "Other quests"/"Other deeds" branches;
+category nodes such as Task, Introduction or Festival are no longer tree
+levels. A compact Topic / Deed type button opens a multi-select popup with
+current counts; active choices appear as removable chips. Catalogue rebuilt from
+the published 2026-12-15 build (15,128 quests, 5,530 deeds per language). The
+character switch in the 26 px header row stays.
 
 **0.7.1** — the Deeds view is temporarily hidden so the quest tree stays clear
 (deed code, filters and catalogue remain; the view returns once deed areas are
