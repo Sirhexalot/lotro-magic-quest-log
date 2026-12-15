@@ -29,12 +29,22 @@ def lua_string(value: str) -> str:
 
 def build(catalogue_dir: Path) -> str:
     catalogue = json.loads((catalogue_dir / 'catalogue.json').read_text(encoding='utf-8'))
+    schema = catalogue.get('schema')
+    if schema not in (1, 2):
+        raise ValueError('unsupported catalogue schema: %r' % (schema,))
     tree = catalogue.get('area_tree') or []
     parents = {}
+    hidden = {}
     labels = {locale: {} for locale in LOCALES}
     for entry in tree:
         key = entry.get('key')
         if not isinstance(key, str) or ':' not in key:
+            continue
+        # Hidden client test/placeholder nodes are not part of the plugin tree
+        # or its label/parent index. Records may still name them; Model.lua
+        # filters them through this set instead of drawing a node.
+        if entry.get('hidden') is True:
+            hidden[key] = True
             continue
         parent = entry.get('parent')
         if parent:
@@ -44,11 +54,21 @@ def build(catalogue_dir: Path) -> str:
             value = text.get(locale) or text.get('en')
             if value:
                 labels[locale][key] = value
+    aliases = {}
+    for old, new in sorted((catalogue.get('area_aliases') or {}).items()):
+        if isinstance(old, str) and isinstance(new, str) and old != new:
+            aliases[old] = new
     lines = [MARKER, 'MagicQuestLog = MagicQuestLog or {};\n',
              'MagicQuestLog.Data = MagicQuestLog.Data or {};\n',
              'MagicQuestLog.Data.structure = {\n', '\tparents = {\n']
     for key in sorted(parents):
         lines.append('\t\t[%s]=%s;\n' % (lua_string(key), lua_string(parents[key])))
+    lines.append('\t},\n\thidden = {\n')
+    for key in sorted(hidden):
+        lines.append('\t\t[%s]=true;\n' % lua_string(key))
+    lines.append('\t},\n\taliases = {\n')
+    for old in sorted(aliases):
+        lines.append('\t\t[%s]=%s;\n' % (lua_string(old), lua_string(aliases[old])))
     lines.append('\t},\n\tlabels = {\n')
     for locale in LOCALES:
         lines.append('\t\t%s = {\n' % locale)

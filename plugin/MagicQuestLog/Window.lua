@@ -351,7 +351,6 @@ function Window:Constructor(strings, catalogs)
 
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
-	self.onlyHits = stored.onlyHits ~= false;
 	-- True while the middle pane shows all areas although none is chosen; the
 	-- start hint is only for a fresh window.
 	self.allAreas = false;
@@ -514,21 +513,27 @@ function Window:Constructor(strings, catalogs)
 	self.characterCount = 0;
 	self.characterName = false;
 
-	-- Quick states: one click, no dialog, count on the button.
+	-- Quick states: one click, no dialog, count on the button. They form one
+	-- compact segmented group and switch to short labels on a narrow window.
 	self.filterButtons = {};
+	self.statusCompact = false;
 	for _, name in ipairs(STATUSES) do
 		local button = FlatButton(strings["filter" .. name]);
 		button:SetParent(self);
 		button:SetSize(120, 26);
-		button:SetFont(self.body);
+		button:SetFont(self.small);
+		button.statusCount = nil;
+		button.statusKnown = name == "all" or name == "running";
 		button.Click = function() self:SetFilter(name); end;
 		self.filterButtons[name] = button;
 	end
 
 	-- Level band, typed; it applies when the fields are left or after a pause.
+	-- In the header it reads "Stufe [ ]–[ ]" without the from/to words.
 	self.levelLabel = makeLabel(self, self.small, self.dim, strings.filterlevel);
-	self.levelFromLabel = makeLabel(self, self.small, self.dim, strings.filterlevelfrom);
-	self.levelToLabel = makeLabel(self, self.small, self.dim, strings.filterlevelto);
+	self.levelOpen = makeLabel(self, self.small, self.dim, "[");
+	self.levelSep = makeLabel(self, self.small, self.dim, "]–[");
+	self.levelClose = makeLabel(self, self.small, self.dim, "]");
 	self.levelFrom = Turbine.UI.Lotro.TextBox();
 	self.levelTo = Turbine.UI.Lotro.TextBox();
 	for _, field in ipairs({ self.levelFrom, self.levelTo }) do
@@ -550,31 +555,14 @@ function Window:Constructor(strings, catalogs)
 			end
 		end;
 	end
+	-- The one filter opener in the header. The dialog holds every narrowing
+	-- filter (including topics, deed types and classes); its label names how
+	-- many dialog-controlled filters are active.
 	self.questFilterButton = FlatButton(strings.questfilter);
 	self.questFilterButton:SetParent(self);
 	self.questFilterButton:SetSize(96, 26);
 	self.questFilterButton:SetFont(self.body);
 	self.questFilterButton.Click = function() self:OpenQuestFilter(); end;
-
-	-- Header facet opener: "Thema: Alle ▾" for quests, "Taten-Typ: Alle ▾" for
-	-- deeds. It opens a small multi-select popup with current counts; active
-	-- choices appear as chips below the header like every other narrowing filter.
-	self.topicButton = FlatButton(strings.topiclabel .. ": " .. strings.filterall .. " ▾");
-	self.topicButton:SetParent(self);
-	self.topicButton:SetSize(150, 26);
-	self.topicButton:SetFont(self.body);
-	self.topicButton.Click = function() self:ToggleTopicPopup(); end;
-	self.topicPopupWindow = nil;
-	self.topicRows = {};
-	self.topicRowKeys = {};
-
-	-- Right beside the filter switch: hit-only branches, remembered between
-	-- sessions. Off keeps empty branches visible but dimmed.
-	self.onlyHitsButton = FlatButton(strings.onlyhits);
-	self.onlyHitsButton:SetParent(self);
-	self.onlyHitsButton:SetSize(120, 26);
-	self.onlyHitsButton:SetFont(self.body);
-	self.onlyHitsButton.Click = function() self:SetOnlyHits(not self.onlyHits); end;
 
 	-- Active filters, one row with its own surface and a label, so a chip never
 	-- hangs in the air between the header and the list.
@@ -862,8 +850,6 @@ function Window:Constructor(strings, catalogs)
 			Tooltip:Clear();
 			local dialog = rawget(self, "questFilterWindow");
 			if dialog then dialog:SetVisible(false); end
-			local popup = rawget(self, "topicPopupWindow");
-			if popup then popup:SetVisible(false); end
 			local list = rawget(self, "characterListWindow");
 			if list then list:SetVisible(false); end
 		else
@@ -995,11 +981,11 @@ function Window:SetKind(kind)
 	self.kind = kind;
 	self.areaPath = false;
 	self.allAreas = false;
-	local popup = rawget(self, "topicPopupWindow");
-	if popup then popup:SetVisible(false); end
+	local dialog = rawget(self, "questFilterWindow");
+	if dialog then dialog:SetVisible(false); end
 	if self.filter == "available" and kind ~= "quests" then self.filter = "all"; end
 	self.expanded = {};
-	self:UpdateTopicButton();
+	self:UpdateFilterButton();
 	self:ShowDetails(nil);
 	self:SyncTabs();
 	self:Rebuild(true);
@@ -1019,10 +1005,67 @@ local function facetKey(filters)
 	return table.concat(keys, ",");
 end
 
+--- Resolve persisted old area keys (selection, expanded paths) through the
+--- catalogue's area_aliases. Paths are rebuilt from the canonical key's parent
+--- chain; key names are never split at a colon.
+function Window:ResolveStateAliases()
+	local structure = MagicQuestLog.Data and MagicQuestLog.Data.structure or {};
+	local aliases = structure.aliases or {};
+	if next(aliases) == nil then return; end
+	local parents = structure.parents or {};
+	local function canonical(key)
+		local seen = 0;
+		while type(key) == "string" and aliases[key] ~= nil and seen < 16 do
+			key = aliases[key];
+			seen = seen + 1;
+		end
+		return key;
+	end
+	local function canonicalPath(path)
+		if type(path) ~= "string" then return path; end
+		if string.sub(path, 1, 1) ~= "|" then
+			local key = canonical(path);
+			if key == path then return path; end
+			return key;
+		end
+		local matchedOld = nil;
+		for old in pairs(aliases) do
+			if #path > #old and string.sub(path, -#old) == old
+				and string.sub(path, #path - #old, #path - #old) == "/" then
+				if matchedOld == nil or #old > #matchedOld then matchedOld = old; end
+			end
+		end
+		if matchedOld == nil then return path; end
+		local newKey = canonical(matchedOld);
+		local zone = parents[newKey];
+		local region = zone and parents[zone];
+		if string.sub(newKey, 1, 5) == "area:" and zone ~= nil and region ~= nil then
+			return "|0/" .. region .. "1/" .. zone .. "2/" .. newKey;
+		end
+		return string.sub(path, 1, #path - #matchedOld) .. newKey;
+	end
+	if type(self.areaPath) == "string" then
+		self.areaPath = canonicalPath(self.areaPath);
+	end
+	for _, field in ipairs({ "expanded", "searchExpanded" }) do
+		local current = self[field];
+		if type(current) == "table" then
+			local mapped, changed = {}, false;
+			for path, value in pairs(current) do
+				local resolved = canonicalPath(path);
+				if resolved ~= path then changed = true; end
+				mapped[resolved] = mapped[resolved] or value;
+			end
+			if changed then self[field] = mapped; end
+		end
+	end
+end
+
 function Window:Rebuild(force)
 	-- A direct rebuild makes a queued one redundant; it must not run a second
 	-- catalog pass after this one.
 	self.pendingWork = false;
+	self:ResolveStateAliases();
 	local perf = MagicQuestLog.Perf;
 	local started = perf.Now();
 	perf.Frame("Rebuild");
@@ -1095,9 +1138,36 @@ function Window:RenderStatusButtons(node)
 		local known = name == "all" or name == "running"
 			or ((name == "open" or name == "done") and self.completed ~= false);
 		local count = known and hits[name] or nil;
-		button:SetText(self.strings["filter" .. name] .. (count ~= nil and ("  " .. tostring(count)) or ""));
+		button.statusCount = count;
+		button.statusKnown = known;
 		button:SetActive(name == self.filter);
 		button:SetEnabled(known);
+	end
+	self:FormatStatusButtons();
+end
+
+--- Label of one status segment: long wording at 1080, short wording when the
+--- window is narrow, with the hit count in the small font beside it.
+function Window:StatusLabel(name, compact)
+	local label;
+	if compact then
+		label = name == "all" and self.strings.filterall
+			or self.strings["status" .. name] or self.strings["filter" .. name];
+	else
+		label = self.strings["filter" .. name];
+	end
+	return label or "";
+end
+
+function Window:FormatStatusButtons()
+	local compact = self.statusCompact == true;
+	for _, name in ipairs(STATUSES) do
+		local button = self.filterButtons[name];
+		local count = button.statusCount;
+		local text = self:StatusLabel(name, compact)
+			.. (count ~= nil and ((compact and " " or "  ") .. tostring(count)) or "");
+		button:SetText(text);
+		button:SetFont(self.small);
 	end
 end
 
@@ -1326,7 +1396,7 @@ function Window:ClearFilters()
 	settingsNow.questTopics = self.questTopics;
 	settingsNow.deedFilters = self.deedFilters;
 	MagicQuestLog.Settings.Save();
-	self:UpdateTopicButton();
+	self:UpdateFilterButton();
 	self:SyncLevel();
 	self.treeCacheKey = false;
 	self:Rebuild(true);
@@ -1495,7 +1565,6 @@ function Window:AddNode(node, depth, parentPath)
 	local hits = (node.hits ~= nil and node.hits[self:HitStatus()]) or 0;
 	local dimmed = narrowing and hits == 0;
 	local keep = self:KeepsPath(path);
-	if narrowing and self.onlyHits and dimmed and not keep then return; end
 	self.areaNodes[path] = node;
 	-- An empty branch is collapsed; only a branch with content opens on a click.
 	local open = false;
@@ -1655,19 +1724,6 @@ function Window:ShowAllAreas()
 	return true;
 end
 
---- Hit-only branches, right beside the filter switch. Only the tree changes;
---- the catalog pass and the middle list stay as they are.
-function Window:SetOnlyHits(value)
-	self.onlyHits = value == true;
-	local settingsNow = MagicQuestLog.Settings.Get();
-	settingsNow.onlyHits = self.onlyHits;
-	MagicQuestLog.Settings.Save();
-	self.onlyHitsButton:SetActive(self.onlyHits);
-	self:RenderTree();
-	self:RenderFooter();
-	self:Layout();
-end
-
 function Window:RenderFooter()
 	local node = self.areaPath and self.areaNodes[self.areaPath] or nil;
 	if node ~= nil then
@@ -1700,19 +1756,160 @@ end
 
 function Window:Layout()
 	local width, height = self:GetWidth(), self:GetHeight();
-	self:UpdateTopicButton();
-	local compact = width < 1010;
-	-- One row height for the header: the search row and the status buttons share
+	self:UpdateFilterButton();
+	-- One row height for the header: the search row and the filter row share
 	-- 26 px, and every control of a row shares its top edge.
 	local BAR_H = 26;
 	local ROW_GAP = 8;
 	local statusTop = ROW + BAR_H + ROW_GAP;
-	local levelTop = compact and (statusTop + BAR_H + 6) or statusTop;
+	local innerLeft, innerRight = MARGIN, width - MARGIN;
+	local innerWidth = math.max(1, innerRight - innerLeft);
+	-- Narrow windows use the short status words (Offen/Begonnen/Erledigt/Alle)
+	-- so the status group, the level band and the one filter button stay on one
+	-- line. Only an extremely narrow window falls back to a second row.
+	local compact = width < 1010;
+	self.statusCompact = compact;
+	self:FormatStatusButtons();
+
+	local filterWidth = math.max(96, 24 + self:TextWidth(self.questFilterButton:GetText(), "body"));
+	local levelLabelText = self.strings.filterlevel;
+	local levelLabelW = math.max(24, math.ceil(self:TextWidth(levelLabelText, "small")) + 2);
+	local bracketW = math.max(6, math.ceil(self:TextWidth("[", "small")));
+	local sepW = math.max(14, math.ceil(self:TextWidth("]–[", "small")));
+	local fieldW = 42;
+	local function levelWidthFor(field)
+		return levelLabelW + 2 + bracketW + field + sepW + field + bracketW;
+	end
+	local function statusWidthsFor()
+		local natural, minimum = {}, {};
+		local total, minTotal = 0, 0;
+		for _, name in ipairs(STATUSES) do
+			local button = self.filterButtons[name];
+			local textWidth = self:TextWidth(button:GetText(), "small");
+			local width = math.max(56, math.ceil(textWidth) + 16);
+			local minWidth = math.max(40, math.ceil(textWidth) + 10);
+			natural[name], minimum[name] = width, minWidth;
+			total = total + width;
+			minTotal = minTotal + minWidth;
+		end
+		return natural, minimum, total, minTotal;
+	end
+	local statusNatural, statusMin, statusTotal, statusMinTotal = statusWidthsFor();
+	local levelWidth = levelWidthFor(fieldW);
+	local statusAvail = innerWidth - filterWidth - 8 - levelWidth - 8;
+	if statusTotal > statusAvail and not compact then
+		compact = true;
+		self.statusCompact = true;
+		self:FormatStatusButtons();
+		statusNatural, statusMin, statusTotal, statusMinTotal = statusWidthsFor();
+	end
+	local wrap = false;
+	if statusTotal > statusAvail then
+		if statusAvail >= statusMinTotal then
+			local extra = statusAvail - statusMinTotal;
+			local naturalExtra = math.max(1, statusTotal - statusMinTotal);
+			for _, name in ipairs(STATUSES) do
+				local extraRoom = statusNatural[name] - statusMin[name];
+				statusNatural[name] = statusMin[name] + math.floor(extra * extraRoom / naturalExtra);
+			end
+		else
+			wrap = true;
+		end
+	end
+	local headerBottom;
+	local filterTop, levelTop, levelLeft;
+	if not wrap then
+		local left = innerLeft;
+		for _, name in ipairs(STATUSES) do
+			local button = self.filterButtons[name];
+			button:SetSize(statusNatural[name], BAR_H);
+			button:SetPosition(left, statusTop);
+			left = left + statusNatural[name];
+		end
+		levelLeft = left + 8;
+		levelTop = statusTop;
+		self.questFilterButton:SetSize(filterWidth, BAR_H);
+		self.questFilterButton:SetPosition(innerRight - filterWidth, statusTop);
+		headerBottom = statusTop + BAR_H;
+	else
+		-- Only an extremely narrow window: statuses keep their own row, the level
+		-- band and the filter button follow below without overlapping.
+		local widths = {};
+		local sum = 0;
+		for _, name in ipairs(STATUSES) do
+			widths[name] = statusNatural[name];
+			sum = sum + statusNatural[name];
+		end
+		if sum > innerWidth then
+			local scale = innerWidth / math.max(1, sum);
+			for _, name in ipairs(STATUSES) do
+				widths[name] = math.max(24, math.floor(statusMin[name] * scale));
+			end
+			local total = 0;
+			for _, name in ipairs(STATUSES) do total = total + widths[name]; end
+			while total > innerWidth do
+				local widest, widestName = 0, nil;
+				for _, name in ipairs(STATUSES) do
+					if widths[name] > widest then widest, widestName = widths[name], name; end
+				end
+				widths[widestName] = widest - 1;
+				total = total - 1;
+			end
+		end
+		local left = innerLeft;
+		for _, name in ipairs(STATUSES) do
+			local button = self.filterButtons[name];
+			button:SetSize(widths[name], BAR_H);
+			button:SetPosition(left, statusTop);
+			left = left + widths[name];
+		end
+		local secondTop = statusTop + BAR_H + 6;
+		local availableLevel = innerWidth - 8 - filterWidth;
+		local field = fieldW;
+		if levelWidthFor(field) > availableLevel then
+			field = math.max(20, math.floor((availableLevel - (levelLabelW + 2 + bracketW + sepW + bracketW)) / 2));
+			field = math.min(fieldW, field);
+		end
+		local totalLevel = levelWidthFor(field);
+		levelTop = secondTop;
+		if totalLevel + 8 + filterWidth <= innerWidth then
+			levelLeft = innerLeft;
+			self.questFilterButton:SetPosition(innerRight - filterWidth, secondTop);
+			headerBottom = secondTop + BAR_H;
+		else
+			levelLeft = innerLeft;
+			local thirdTop = secondTop + BAR_H + 6;
+			self.questFilterButton:SetPosition(innerRight - filterWidth, thirdTop);
+			headerBottom = thirdTop + BAR_H;
+		end
+		fieldW = field;
+	end
+	-- Place the level band as "Stufe [ ]–[ ]", without the from/to words.
+	local levelX = levelLeft;
+	self.levelLabel:SetPosition(levelX, levelTop);
+	self.levelLabel:SetSize(levelLabelW, BAR_H);
+	levelX = levelX + levelLabelW + 2;
+	self.levelOpen:SetPosition(levelX, levelTop);
+	self.levelOpen:SetSize(bracketW, BAR_H);
+	levelX = levelX + bracketW;
+	self.levelFrom:SetPosition(levelX, levelTop + 1);
+	self.levelFrom:SetSize(fieldW, BAR_H - 2);
+	levelX = levelX + fieldW;
+	self.levelSep:SetPosition(levelX, levelTop);
+	self.levelSep:SetSize(sepW, BAR_H);
+	levelX = levelX + sepW;
+	self.levelTo:SetPosition(levelX, levelTop + 1);
+	self.levelTo:SetSize(fieldW, BAR_H - 2);
+	levelX = levelX + fieldW;
+	self.levelClose:SetPosition(levelX, levelTop);
+	self.levelClose:SetSize(bracketW, BAR_H);
+	self.questFilterButton:SetSize(filterWidth, BAR_H);
+
+	local chipsTop = headerBottom + 6;
 	-- The chips wrap instead of running past the right edge; the body moves down
 	-- by exactly the number of rows the row needs.
 	local chipList = {};
 	for _, chip in ipairs(self.chipButtons) do if chip:IsVisible() then chipList[#chipList + 1] = chip; end; end
-	local chipsTop = levelTop + BAR_H + 6;
 	local chipStart = MARGIN + 60;
 	local chipLimit = width - MARGIN;
 	local chipRows, chipPlan = 0, {};
@@ -1735,7 +1932,7 @@ function Window:Layout()
 	local chipBlock = chipRows > 0 and (chipRows * 26 + 2) or 0;
 	local bodyTop = chipsTop + (chipRows > 0 and (chipBlock + 6) or 8);
 
-	self.toolbarSurface:SetPosition(2, ROW - 5);
+self.toolbarSurface:SetPosition(2, ROW - 5);
 	self.toolbarSurface:SetSize(width - 4, (bodyTop - ROW) + 3);
 	self.toolbarEdge:SetPosition(2, bodyTop - 3);
 	self.toolbarEdge:SetSize(width - 4, 1);
@@ -1772,46 +1969,6 @@ function Window:Layout()
 	end
 	self.searchBox:SetPosition(boxLeft, ROW);
 	self.searchBox:SetSize(math.max(80, boxRight - boxLeft), BAR_H);
-
-	local filterWidth = 96;
-	local levelWidth = 250;
-	local onlyWidth = math.min(180, math.max(120, 24 + self:TextWidth(self.strings.onlyhits, "body")));
-	local topicWidth = math.min(210, math.max(120, 24 + self:TextWidth(self.topicButton:GetText(), "body")));
-	local filterLeft = MARGIN;
-	local statusRoom = compact and (width - MARGIN * 2)
-		or (width - MARGIN * 2 - levelWidth - filterWidth - onlyWidth - topicWidth - 32);
-	local total = 0;
-	for _, name in ipairs(STATUSES) do
-		total = total + math.max(70, 24 + self:TextWidth(self.filterButtons[name]:GetText(), "body"));
-	end
-	total = total + (#STATUSES - 1) * 6;
-	local scale = math.min(1, statusRoom / math.max(1, total));
-	for _, name in ipairs(STATUSES) do
-		local button = self.filterButtons[name];
-		local buttonWidth = math.floor(math.max(70, 24 + self:TextWidth(button:GetText(), "body")) * scale);
-		button:SetSize(buttonWidth, BAR_H);
-		button:SetPosition(filterLeft, statusTop);
-		filterLeft = filterLeft + buttonWidth + 6;
-	end
-	local levelLeft = compact and MARGIN or (filterLeft + 8);
-	self.levelLabel:SetPosition(levelLeft, levelTop);
-	self.levelLabel:SetSize(44, 26);
-	self.levelFromLabel:SetPosition(levelLeft + 46, levelTop);
-	self.levelFromLabel:SetSize(30, 26);
-	self.levelFrom:SetPosition(levelLeft + 78, levelTop + 1);
-	self.levelFrom:SetSize(44, 24);
-	self.levelToLabel:SetPosition(levelLeft + 128, levelTop);
-	self.levelToLabel:SetSize(26, 26);
-	self.levelTo:SetPosition(levelLeft + 156, levelTop + 1);
-	self.levelTo:SetSize(44, 24);
-	self.questFilterButton:SetPosition(width - MARGIN - filterWidth, levelTop);
-	self.questFilterButton:SetSize(filterWidth, 26);
-	-- "Hits only" sits directly beside the filter switch, on the same row.
-	self.onlyHitsButton:SetSize(onlyWidth, 26);
-	self.onlyHitsButton:SetPosition(width - MARGIN - filterWidth - 8 - onlyWidth, levelTop);
-	self.onlyHitsButton:SetActive(self.onlyHits == true);
-	self.topicButton:SetSize(topicWidth, 26);
-	self.topicButton:SetPosition(self.onlyHitsButton:GetLeft() - 8 - topicWidth, levelTop);
 
 	self.chipSurface:SetPosition(MARGIN, chipsTop);
 	self.chipSurface:SetSize(width - MARGIN * 2, math.max(1, chipBlock));
@@ -3223,196 +3380,50 @@ end
 
 -- ------------------------------------------------------------------ filter UI
 
-function Window:BuildFilterWindow()
-	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
-	dialog:SetSize(560, 404);
-	dialog:SetOpacity(1);
-	dialog:SetMouseVisible(true);
-	dialog:SetZOrder(300);
-	dialog:SetVisible(false);
-	self.questFilterWindow = dialog;
-	self.questFilterChecks = {};
-	local TOP = 14;
-
-	local function checkbox(text, left, top, width, parent)
-		local ok, control = pcall(function() return Turbine.UI.Lotro.CheckBox(); end);
-		if not ok then
-			control = Turbine.UI.Control();
-			control.checked = false;
-			control.SetChecked = function(self, value) self.checked = value == true; end;
-			control.IsChecked = function(self) return self.checked == true; end;
-		end
-		control:SetParent(parent or dialog);
-		control:SetPosition(left, top + (parent and 0 or TOP));
-		control:SetSize(width, 22);
-		control:SetFont(self.body);
-		control:SetText(text);
-		control:SetChecked(false);
-		return control;
-	end
-	local function label(text, left, top)
-		local control = makeLabel(dialog, self.small, self.dim, text);
-		control:SetPosition(left, top + TOP);
-		control:SetSize(240, 20);
-		return control;
-	end
-	local requirements = checkbox(self.strings.filteravailable, 18, 18, 240);
-	local groupHeading = label(self.strings.filtergroup, 18, 48);
-	local groups = {
-		{ "groupNone", self.strings.filtergroupnone },
-		{ "groupSmall", self.strings.filtersmall },
-		{ "groupFellowship", self.strings.filterfellowship },
-	};
-	for index, entry in ipairs(groups) do
-		self.questFilterChecks[entry[1]] = checkbox(entry[2], 18 + (index - 1) % 2 * 270,
-			68 + math.floor((index - 1) / 2) * 24, 250);
-	end
-	local meritHeading = label(self.strings.filtermerits, 18, 126);
-	for index, entry in ipairs({
-		{ "mDaily", self.strings.daily }, { "mRepeatable", self.strings.repeatable },
-		{ "mInstance", self.strings.instance }, { "mScaling", self.strings.scaled },
-	}) do
-		self.questFilterChecks[entry[1]] = checkbox(entry[2], 18 + (index - 1) % 2 * 270,
-			144 + math.floor((index - 1) / 2) * 24, 250);
-	end
-	local levelHeading = label(self.strings.filterlevel, 18, 220);
-	self.filterLevelFrom = Turbine.UI.Lotro.TextBox();
-	self.filterLevelFrom:SetParent(dialog);
-	self.filterLevelFrom:SetPosition(18, 240 + TOP);
-	self.filterLevelFrom:SetSize(54, 22);
-	self.filterLevelFrom:SetFont(self.body);
-	self.filterLevelTo = Turbine.UI.Lotro.TextBox();
-	self.filterLevelTo:SetParent(dialog);
-	self.filterLevelTo:SetPosition(110, 240 + TOP);
-	self.filterLevelTo:SetSize(54, 22);
-	self.filterLevelTo:SetFont(self.body);
-	local toLabel = makeLabel(dialog, self.small, self.dim, self.strings.filterlevelto);
-	toLabel:SetPosition(78, 240 + TOP);
-	toLabel:SetSize(30, 22);
-
-	-- Deed-only rewards stay in the dialog; type and class facets live in the
-	-- header popup ("Taten-Typ: Alle ▾"). The old category list is gone.
-	local rewardChecks = {};
-	local rewardHeading = label(self.strings.rewards, 300, 48);
-	for index, entry in ipairs({ { "lp", self.strings.rewardpoints }, { "v", self.strings.virtue },
-		{ "t", self.strings.rewardtitle }, { "i", self.strings.rewarditem } }) do
-		rewardChecks[entry[1]] = checkbox(entry[2], 300 + (index - 1) % 2 * 120,
-			68 + math.floor((index - 1) / 2) * 24, 118);
-	end
-	local reset = FlatButton(self.strings.filterreset);
-	reset:SetParent(dialog);
-	reset:SetSize(110, 24);
-	reset:SetPosition(18, 300);
-	reset:SetFont(self.body);
-	local apply = FlatButton(self.strings.filterapply);
-	apply:SetParent(dialog);
-	apply:SetSize(110, 24);
-	apply:SetPosition(432, 300);
-	apply:SetFont(self.body);
-
-	-- One line about what a filter does: it narrows the whole catalog in one
-	-- pass; the area choice above the list only picks a view, it reloads nothing.
-	local hint = makeLabel(dialog, self.small, self.dim, self.strings.filterhint);
-	hint:SetMultiline(true);
-	hint:SetPosition(18, 330);
-	hint:SetSize(520, 40);
-	self.filterHint = hint;
-
-	local function selected(controls)
-		local values = {};
-		for key, control in pairs(controls) do
-			if control:IsChecked() then values[key] = true; end
-		end
-		return values;
-	end
-	reset.Click = function()
-		requirements:SetChecked(false);
-		for _, control in pairs(self.questFilterChecks) do control:SetChecked(false); end;
-		for _, control in pairs(rewardChecks) do control:SetChecked(false); end;
-		self.filterLevelFrom:SetText("");
-		self.filterLevelTo:SetText("");
-	end;
-	apply.Click = function()
-		local settingsNow = MagicQuestLog.Settings.Get();
-		if self.kind == "quests" then
-			for key, control in pairs(self.questFilterChecks) do
-				self.questFilters[key] = control:IsChecked() == true;
-				settingsNow.questFilters[key] = self.questFilters[key];
-			end
-			if requirements:IsChecked() and self.completed then self.filter = "available";
-			elseif self.filter == "available" then self.filter = "all"; end
-		else
-			self.deedFilters.rewards = selected(rewardChecks);
-			settingsNow.deedFilters = self.deedFilters;
-		end
-		settingsNow.filter = self.filter;
-		self.minLevel, self.maxLevel = self:LevelBounds(self.filterLevelFrom:GetText(), self.filterLevelTo:GetText());
-		settingsNow.minLevel = self.minLevel or nil;
-		settingsNow.maxLevel = self.maxLevel or nil;
-		MagicQuestLog.Settings.Save();
-		self:SyncLevel();
-		dialog:SetVisible(false);
-		self.treeCacheKey = false;
-		self:RequestRebuild();
-	end;
-	dialog.VisibleChanged = function()
-		if not dialog:IsVisible() then return; end
-		local quests = self.kind == "quests";
-		dialog:SetTitle(self.strings.questfiltertitle .. " – " .. self.strings[self.kind]);
-		requirements:SetVisible(quests and self.completed ~= false);
-		requirements:SetChecked(self.filter == "available");
-		groupHeading:SetVisible(quests);
-		meritHeading:SetVisible(quests);
-		levelHeading:SetText(self.strings.filterlevel);
-		for key, control in pairs(self.questFilterChecks) do
-			control:SetVisible(quests);
-			control:SetChecked(self.questFilters[key] == true);
-		end
-		rewardHeading:SetVisible(not quests);
-		for key, control in pairs(rewardChecks) do
-			control:SetVisible(not quests);
-			control:SetChecked(self.deedFilters.rewards[key] == true);
-		end
-		self.filterLevelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
-		self.filterLevelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
-	end;
-end
-
-function Window:OpenQuestFilter()
-	if self.questFilterWindow == nil then self:BuildFilterWindow(); end
-	local dialog = self.questFilterWindow;
-	local display = Turbine.UI.Display;
-	local left = self:GetLeft() + math.floor((self:GetWidth() - dialog:GetWidth()) / 2);
-	local top = self:GetTop() + 52;
-	left = math.max(10, math.min(left, display:GetWidth() - dialog:GetWidth() - 10));
-	top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
-	dialog:SetPosition(left, top);
-	dialog:SetVisible(true);
-	pcall(function() dialog:Activate(); end);
-end
-
--- ------------------------------------------------------- topic / type facets
-
---- Label of the header facet button: "Thema: Alle ▾" for quests, "Taten-Typ:
---- Alle ▾" for deeds, with the number of active choices instead of "Alle".
-function Window:UpdateTopicButton()
-	if self.topicButton == nil then return; end
-	local label = self.kind == "deeds"
-		and (self.strings.deedtypelabel or self.strings.deedtypes or "Type")
-		or (self.strings.topiclabel or "Topic");
+--- How many dialog-controlled filters are active. The quick status switch
+--- (open/running/done/all) is not one of them and never counts.
+function Window:ActiveFilterCount()
 	local count = 0;
-	local groups;
-	if self.kind == "deeds" then
-		groups = { self.deedFilters.types or {}, self.deedFilters.classes or {} };
+	if self.filter == "available" then count = count + 1; end
+	if self.minLevel or self.maxLevel then count = count + 1; end
+	local questFilters = self.questFilters or {};
+	if self.kind == "quests" then
+		for _, key in ipairs({ "groupNone", "groupSmall", "groupFellowship" }) do
+			if questFilters[key] == true then count = count + 1; end
+		end
+		for _, key in ipairs({ "mDaily", "mRepeatable", "mInstance", "mScaling" }) do
+			if questFilters[key] == true then count = count + 1; end
+		end
+		for _, key in ipairs(Model.QuestTopics) do
+			if (self.questTopics or {})[key] == true then count = count + 1; end
+		end
 	else
-		groups = { self.questTopics or {} };
+		local rewards = (self.deedFilters or {}).rewards or {};
+		for _, key in ipairs({ "lp", "v", "t", "i" }) do
+			if rewards[key] == true then count = count + 1; end
+		end
+		for _, key in ipairs(Model.DeedTypes) do
+			if ((self.deedFilters or {}).types or {})[key] == true then count = count + 1; end
+		end
+		for _, key in ipairs(Model.DeedClasses) do
+			if ((self.deedFilters or {}).classes or {})[key] == true then count = count + 1; end
+		end
 	end
-	for _, group in ipairs(groups) do
-		for _, enabled in pairs(group) do if enabled == true then count = count + 1; end end
+	return count;
+end
+
+--- Label of the one header opener: "Filter …" or "Filter (n) …".
+function Window:UpdateFilterButton()
+	local button = rawget(self, "questFilterButton");
+	if button == nil then return; end
+	local count = self:ActiveFilterCount();
+	local text = self.strings.questfilter or "Filter …";
+	if count > 0 then
+		local base = string.gsub(text, "%s*…%s*$", "");
+		text = base .. " (" .. tostring(count) .. ") …";
 	end
-	local value = count == 0 and (self.strings.filterall or "All") or tostring(count);
-	self.topicButton:SetText(label .. ": " .. value .. " ▾");
-	self.topicButton:SetActive(count > 0);
+	button:SetText(text);
+	button:SetActive(count > 0);
 end
 
 function Window:FacetSelected(group, key)
@@ -3446,8 +3457,9 @@ function Window:SaveFacetSettings()
 	MagicQuestLog.Settings.Save();
 end
 
---- Options offered by the popup: every value occurring in the loaded catalog
---- from tp (quests), ty and cl (deeds), each with its localized label.
+--- Options offered by the filter dialog: every value occurring in the loaded
+--- catalog from tp (quests), ty and cl (deeds), each with its localized label
+--- and in the order Model.QuestTopics / DeedTypes / DeedClasses define.
 function Window:FacetOptions()
 	local options = {};
 	local records = self:Catalog();
@@ -3484,139 +3496,566 @@ end
 
 --- Counts for one facet group with every other active filter, status, search
 --- and the selected tree branch applied. The group's own selection is skipped
---- so each option counts the entries it would show.
-function Window:FacetCounts(skip, field)
+--- so each option counts the entries it would show. An optional state table
+--- carries the dialog's draft values for the dialog's live counts; without it
+--- the applied window state is used, exactly as before.
+function Window:FacetCounts(skip, field, state)
+	local state = state or {};
+	local function value(key, fallback)
+		local found = state[key];
+		if found == nil then return fallback; end
+		return found;
+	end
 	local counts = {};
 	local scopeNode = self.areaPath and self.areaNodes[self.areaPath] or nil;
 	local facet = { skip = skip, field = field, counts = counts,
 		scopeKey = scopeNode and scopeNode.key or nil };
-	Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context, {
-		filter = self.filter, level = self.level or nil, running = self.running or nil,
-		minLevel = self.minLevel or nil, maxLevel = self.maxLevel or nil,
-		kind = self.kind,
-		questFilters = self.kind == "quests" and self.questFilters or nil,
-		questTopics = self.kind == "quests" and self.questTopics or nil,
-		deedFilters = self.kind == "deeds" and self.deedFilters or nil,
-		available = self.filter == "available",
+	local kind = value("kind", self.kind);
+	local filter = value("filter", self.filter);
+	local questFilters = value("questFilters", self.kind == "quests" and self.questFilters or nil);
+	local questTopics = value("questTopics", self.kind == "quests" and self.questTopics or nil);
+	local deedFilters = value("deedFilters", self.kind == "deeds" and self.deedFilters or nil);
+	Model.Build(self:Catalog(), value("query", self.query), self.strings,
+		value("completed", self.completed or nil), value("context", self.context), {
+		filter = filter, level = value("level", self.level or nil), running = value("running", self.running or nil),
+		minLevel = value("minLevel", self.minLevel or nil), maxLevel = value("maxLevel", self.maxLevel or nil),
+		kind = kind,
+		questFilters = kind == "quests" and questFilters or nil,
+		questTopics = kind == "quests" and questTopics or nil,
+		deedFilters = kind == "deeds" and deedFilters or nil,
+		available = value("available", filter == "available") == true,
 		facet = facet,
 	});
 	return counts;
 end
 
-function Window:BuildTopicPopup()
-	local title = self.kind == "deeds"
-		and (self.strings.deedtypelabel or self.strings.deedtypes or "Deed type")
-		or (self.strings.topiclabel or "Topic");
-	local dialog = MagicQuestLog.Frame(title);
-	dialog:SetSize(300, 180);
+--- One clickable check row of the filter dialog: a drawn box, the localized
+--- label and, for a facet option, a right-aligned hit count.
+function Window:MakeFilterCheckRow(dialog, text, width, withCount, onChange)
+	local root = Turbine.UI.Control();
+	root:SetParent(dialog);
+	root:SetSize(width, 22);
+	root:SetMouseVisible(true);
+	local box = Solid(root, Theme.EdgeLight);
+	box:SetPosition(0, 4);
+	box:SetSize(13, 13);
+	local fill = Solid(box, Theme.Accent);
+	fill:SetPosition(2, 2);
+	fill:SetSize(9, 9);
+	fill:SetVisible(false);
+	local countWidth = withCount and 52 or 0;
+	local label = makeLabel(root, self.small, Theme.Text, text);
+	label:SetPosition(19, 0);
+	label:SetSize(math.max(20, width - 19 - countWidth), 22);
+	label:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+	label:SetMultiline(false);
+	root.label, root.box, root.boxFill = label, box, fill;
+	root.countWidth = countWidth;
+	if withCount then
+		local count = makeLabel(root, self.small, Theme.Weak, "0");
+		count:SetPosition(width - countWidth, 0);
+		count:SetSize(countWidth, 22);
+		count:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleRight);
+		count:SetMultiline(false);
+		root.count = count;
+	end
+	root.checked = false;
+	local function paint()
+		fill:SetVisible(root.checked == true);
+		label:SetForeColor(root.checked and Theme.Accent or Theme.Text);
+	end
+	function root:SetChecked(checked, silent)
+		self.checked = checked == true;
+		paint();
+		if not silent and onChange ~= nil and not self.filterPreparing then onChange(self); end
+	end
+	function root:IsChecked() return self.checked == true; end
+	function root:SetText(value) label:SetText(value or ""); end
+	function root:GetText()
+		local base = label:GetText();
+		if self.count ~= nil then return base .. "   " .. tostring(self.count:GetText()); end
+		return base;
+	end
+	function root:SetCount(number)
+		number = tonumber(number) or 0;
+		self.countValue = number;
+		if self.count ~= nil then self.count:SetText(tostring(number)); end
+	end
+	function root:GetCount() return self.countValue end
+	root.Click = function() root:SetChecked(not root.checked); end;
+	root.MouseClick = function(_, args)
+		if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return; end;
+		root.Click();
+	end;
+	root.filterPreparing = false;
+	paint();
+	return root;
+end
+
+function Window:BuildFilterWindow()
+	local dialog = MagicQuestLog.Frame(self.strings.questfiltertitle);
+	dialog:SetSize(720, 420);
 	dialog:SetOpacity(1);
 	dialog:SetMouseVisible(true);
-	dialog:SetZOrder(310);
+	dialog:SetZOrder(300);
 	dialog:SetVisible(false);
-	self.topicPopupWindow = dialog;
-	self.topicRows = {};
-	self.topicClearButton = FlatButton(self.strings.allclear or "Clear all");
-	self.topicClearButton:SetParent(dialog);
-	self.topicClearButton:SetSize(140, 24);
-	self.topicClearButton:SetFont(self.body);
-	self.topicClearButton.Click = function() self:ClearFacetChoices(); end;
-end
+	self.questFilterWindow = dialog;
+	self.filterDialog = dialog;
+	self.questFilterChecks = {};
+	self.rewardChecks = {};
+	self.filterFacetRows = {};
+	self.filterFacetRowPool = {};
+	self.filterRows = { topic = {}, type = {}, class = {} };
+	self.filterClearButtons = {};
+	self.filterPreparing = false;
 
-function Window:FillTopicPopup()
-	local dialog = rawget(self, "topicPopupWindow");
-	if dialog == nil then return; end
-	dialog:SetTitle(self.kind == "deeds"
-		and (self.strings.deedtypelabel or self.strings.deedtypes or "Deed type")
-		or (self.strings.topiclabel or "Topic"));
-	local options = self:FacetOptions();
-	local topicCounts, typeCounts, classCounts;
-	if self.kind == "quests" then
-		topicCounts = self:FacetCounts("topics", "tp");
-	else
-		typeCounts = self:FacetCounts("types", "ty");
-		classCounts = self:FacetCounts("classes", "cl");
+	local function heading(text, left, top, width)
+		local control = makeLabel(dialog, self.body, self.trim, text);
+		control:SetPosition(left, top);
+		control:SetSize(width, 20);
+		control:SetMultiline(false);
+		return control;
 	end
-	local width = 300;
-	local rowHeight, gap, top = 24, 2, 34;
-	local height = top + #options * (rowHeight + gap) + 38;
-	dialog:SetSize(width, height);
-	local rows = self.topicRows or {};
-	self.topicRows = rows;
-	for index, option in ipairs(options) do
-		local row = rows[index];
-		if row == nil then
-			row = FlatButton("");
-			row:SetParent(dialog);
-			row:SetFont(self.body);
-			row:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
-			rows[index] = row;
+	local function smallLabel(text, left, top, width)
+		local control = makeLabel(dialog, self.small, self.dim, text);
+		control:SetPosition(left, top);
+		control:SetSize(width, 22);
+		control:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+		control:SetMultiline(false);
+		return control;
+	end
+	local function changed()
+		if self.filterPreparing then return; end
+		self:UpdateFilterCounts();
+	end
+	local function checkRow(text, width)
+		return self:MakeFilterCheckRow(dialog, text, width, false, changed);
+	end
+
+	local LEFT = 18;
+	local LEFT_W = 310;
+	local RIGHT_X = 346;
+	local RIGHT_W = 356;
+	local TOP = 34;
+	self.filterLayout = { left = LEFT, leftWidth = LEFT_W, right = RIGHT_X, rightWidth = RIGHT_W, top = TOP };
+
+	self.filterGeneralHeading = heading(self.strings.general, LEFT, TOP, LEFT_W);
+	self.filterRequirements = checkRow(self.strings.filteravailable, LEFT_W);
+	self.filterGroupHeading = heading(self.strings.filtergroup, LEFT, TOP, LEFT_W);
+	local groups = {
+		{ "groupNone", self.strings.filtergroupnone },
+		{ "groupSmall", self.strings.filtersmall },
+		{ "groupFellowship", self.strings.filterfellowship },
+	};
+	self.filterGroupOrder = {};
+	for _, entry in ipairs(groups) do
+		local row = checkRow(entry[2], LEFT_W);
+		self.questFilterChecks[entry[1]] = row;
+		self.filterGroupOrder[#self.filterGroupOrder + 1] = { key = entry[1], row = row };
+	end
+	self.filterMeritHeading = heading(self.strings.filtermerits, LEFT, TOP, LEFT_W);
+	self.filterMeritOrder = {};
+	for _, entry in ipairs({
+		{ "mDaily", self.strings.daily }, { "mRepeatable", self.strings.repeatable },
+		{ "mInstance", self.strings.instance }, { "mScaling", self.strings.scaled },
+	}) do
+		local row = checkRow(entry[2], LEFT_W);
+		self.questFilterChecks[entry[1]] = row;
+		self.filterMeritOrder[#self.filterMeritOrder + 1] = { key = entry[1], row = row };
+	end
+	self.filterLevelHeading = heading(self.strings.filterlevel, LEFT, TOP, LEFT_W);
+	self.filterLevelFromLabel = smallLabel(self.strings.filterlevelfrom, LEFT, TOP, 32);
+	self.filterLevelFrom = Turbine.UI.Lotro.TextBox();
+	self.filterLevelFrom:SetParent(dialog);
+	self.filterLevelFrom:SetFont(self.body);
+	self.filterLevelFrom:SetMultiline(false);
+	self.filterLevelToLabel = smallLabel(self.strings.filterlevelto, LEFT, TOP, 26);
+	self.filterLevelTo = Turbine.UI.Lotro.TextBox();
+	self.filterLevelTo:SetParent(dialog);
+	self.filterLevelTo:SetFont(self.body);
+	self.filterLevelTo:SetMultiline(false);
+	for _, field in ipairs({ self.filterLevelFrom, self.filterLevelTo }) do
+		field.TextChanged = function()
+			if self.filterPreparing or self.filterLevelSyncing then return; end
+			self:UpdateFilterCounts();
+		end;
+	end
+
+	self.filterRewardHeading = heading(self.strings.rewards, LEFT, TOP, LEFT_W);
+	self.filterRewardOrder = {};
+	for _, entry in ipairs({ { "lp", self.strings.rewardpoints }, { "v", self.strings.virtue },
+		{ "t", self.strings.rewardtitle }, { "i", self.strings.rewarditem } }) do
+		local row = checkRow(entry[2], LEFT_W);
+		self.rewardChecks[entry[1]] = row;
+		self.filterRewardOrder[#self.filterRewardOrder + 1] = { key = entry[1], row = row };
+	end
+
+	self.filterTopicHeading = heading(self.strings.topiclabel, RIGHT_X, TOP, RIGHT_W - 116);
+	self.filterTypeHeading = heading(self.strings.deedtypelabel, RIGHT_X, TOP, RIGHT_W - 116);
+	self.filterClassHeading = heading(self.strings.classlabel, RIGHT_X, TOP, RIGHT_W - 116);
+	for _, group in ipairs({ "topic", "type", "class" }) do
+		local clear = FlatButton(self.strings.allclear or "Clear all");
+		clear:SetParent(dialog);
+		clear:SetSize(110, 22);
+		clear:SetFont(self.small);
+		self.filterClearButtons[group] = clear;
+		clear.Click = function()
+			self.filterPreparing = true;
+			for _, row in ipairs(self.filterFacetRows) do
+				if row.group == group then row:SetChecked(false, true); end
+			end
+			self.filterPreparing = false;
+			self:UpdateFilterCounts();
+		end;
+	end
+
+	self.filterReset = FlatButton(self.strings.filterreset);
+	self.filterReset:SetParent(dialog);
+	self.filterReset:SetSize(110, 24);
+	self.filterReset:SetFont(self.body);
+	self.filterApply = FlatButton(self.strings.filterapply);
+	self.filterApply:SetParent(dialog);
+	self.filterApply:SetSize(110, 24);
+	self.filterApply:SetFont(self.body);
+	self.filterHint = makeLabel(dialog, self.small, self.dim, self.strings.filterhint);
+	self.filterHint:SetMultiline(true);
+
+	self.filterReset.Click = function()
+		self.filterPreparing = true;
+		self.filterRequirements:SetChecked(false, true);
+		for _, control in pairs(self.questFilterChecks) do control:SetChecked(false, true); end
+		for _, control in pairs(self.rewardChecks) do control:SetChecked(false, true); end
+		for _, row in ipairs(self.filterFacetRows) do row:SetChecked(false, true); end
+		self.filterLevelSyncing = true;
+		self.filterLevelFrom:SetText("");
+		self.filterLevelTo:SetText("");
+		self.filterLevelSyncing = false;
+		self.filterPreparing = false;
+		self:UpdateFilterCounts();
+	end;
+	self.filterApply.Click = function()
+		local settingsNow = MagicQuestLog.Settings.Get();
+		if self.kind == "quests" then
+			for key, control in pairs(self.questFilterChecks) do
+				self.questFilters[key] = control:IsChecked() == true;
+				settingsNow.questFilters[key] = self.questFilters[key];
+			end
+			local topics = {};
+			for _, row in ipairs(self.filterFacetRows) do
+				if row.group == "topic" and row:IsChecked() then topics[row.key] = true; end
+			end
+			self.questTopics = topics;
+			settingsNow.questTopics = topics;
+			if self.filterRequirements:IsChecked() and self.completed then self.filter = "available";
+			elseif self.filter == "available" then self.filter = "all"; end
+		else
+			local rewards = {};
+			for key, control in pairs(self.rewardChecks) do
+				if control:IsChecked() then rewards[key] = true; end
+			end
+			self.deedFilters.rewards = rewards;
+			self.deedFilters.types = self:DialogFacetValues("type");
+			self.deedFilters.classes = self:DialogFacetValues("class");
+			settingsNow.deedFilters = self.deedFilters;
 		end
-		local count = 0;
-		if option.group == "topic" then count = topicCounts[option.key] or 0;
-		elseif option.group == "type" then count = typeCounts[option.key] or 0;
-		elseif option.group == "class" then count = classCounts[option.key] or 0; end
-		row.group, row.key = option.group, option.key;
-		row:SetText(option.label .. "   " .. tostring(count));
-		row:SetActive(self:FacetSelected(option.group, option.key));
-		row:SetSize(width - 24, rowHeight);
-		row:SetPosition(12, top + (index - 1) * (rowHeight + gap));
-		row:SetVisible(true);
-		row.Click = function() self:ToggleFacet(row.group, row.key); end;
-	end
-	for index = #options + 1, #rows do rows[index]:SetVisible(false); rows[index].Click = nil; end
-	self.topicClearButton:SetPosition(12, height - 32);
-	self.topicClearButton:SetVisible(#options > 0);
+		settingsNow.filter = self.filter;
+		self.minLevel, self.maxLevel = self:LevelBounds(self.filterLevelFrom:GetText(), self.filterLevelTo:GetText());
+		settingsNow.minLevel = self.minLevel or nil;
+		settingsNow.maxLevel = self.maxLevel or nil;
+		MagicQuestLog.Settings.Save();
+		self:SyncLevel();
+		dialog:SetVisible(false);
+		self.treeCacheKey = false;
+		self:RequestRebuild();
+	end;
+
+	dialog.VisibleChanged = function()
+		if not dialog:IsVisible() then return; end
+		if self.filterDialogPreparing then return; end
+		self:PrepareFilterDialog();
+	end;
 end
 
-function Window:OpenTopicPopup()
-	if rawget(self, "topicPopupWindow") == nil then self:BuildTopicPopup(); end
-	self:FillTopicPopup();
-	local dialog = rawget(self, "topicPopupWindow");
-	local display = Turbine.UI.Display;
-	local left = self:GetLeft() + self.topicButton:GetLeft() + self.topicButton:GetWidth() - dialog:GetWidth();
-	local top = self:GetTop() + ROW + 26 + 4;
-	if display ~= nil and display.GetWidth ~= nil then
-		left = math.min(left, display:GetWidth() - dialog:GetWidth() - 10);
-		top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
+--- Values currently ticked in one dialog facet group.
+function Window:DialogFacetValues(group)
+	local values = {};
+	for _, row in ipairs(self.filterFacetRows or {}) do
+		if row.group == group and row:IsChecked() then values[row.key] = true; end
 	end
-	left = math.max(10, left);
+	return values;
+end
+
+--- The dialog's draft state for live counts: everything the dialog controls
+--- is read from its controls, while search, status, character context and the
+--- selected area stay the applied window state.
+function Window:DialogState()
+	local state = {
+		query = self.query, level = self.level or false, running = self.running or false,
+		completed = self.completed or nil, context = self.context, kind = self.kind,
+	};
+	local requirements = self.filterRequirements ~= nil and self.filterRequirements:IsChecked() == true;
+	local available = self.kind == "quests" and requirements and self.completed ~= false and self.completed ~= nil;
+	local filter = self.filter;
+	if filter == "available" then
+		filter = available and "available" or "all";
+	elseif available then
+		filter = "available";
+	end
+	state.filter = filter;
+	state.available = filter == "available";
+	if self.kind == "quests" then
+		local questFilters = {};
+		for key, flag in pairs(self.questFilters or {}) do questFilters[key] = flag; end
+		for key, control in pairs(self.questFilterChecks or {}) do
+			questFilters[key] = control:IsChecked() == true;
+		end
+		state.questFilters = questFilters;
+		state.questTopics = self:DialogFacetValues("topic");
+		state.deedFilters = nil;
+	else
+		local rewards = {};
+		for key, control in pairs(self.rewardChecks or {}) do
+			if control:IsChecked() then rewards[key] = true; end
+		end
+		state.deedFilters = {
+			types = self:DialogFacetValues("type"),
+			classes = self:DialogFacetValues("class"),
+			rewards = rewards,
+		};
+		state.questFilters = nil;
+		state.questTopics = nil;
+	end
+	local low, high = self:LevelBounds(
+		self.filterLevelFrom ~= nil and self.filterLevelFrom:GetText() or "",
+		self.filterLevelTo ~= nil and self.filterLevelTo:GetText() or "");
+	state.minLevel = low or false;
+	state.maxLevel = high or false;
+	return state;
+end
+
+--- Recalculate the facet hit numbers from the dialog's draft without touching
+--- the tree or the middle list; only "Apply" rebuilds.
+function Window:UpdateFilterCounts()
+	if self.filterPreparing then return; end
+	local state = self:DialogState();
+	if self.kind == "quests" then
+		local counts = self:FacetCounts("topics", "tp", state);
+		for _, row in ipairs(self.filterFacetRows or {}) do
+			if row.group == "topic" then row:SetCount(counts[row.key] or 0); end
+		end
+	else
+		local typeCounts = self:FacetCounts("types", "ty", state);
+		local classCounts = self:FacetCounts("classes", "cl", state);
+		for _, row in ipairs(self.filterFacetRows or {}) do
+			if row.group == "type" then row:SetCount(typeCounts[row.key] or 0);
+			elseif row.group == "class" then row:SetCount(classCounts[row.key] or 0); end
+		end
+	end
+end
+
+--- Reuse or create one option row; rows beyond the current kind are hidden.
+function Window:EnsureFilterFacetRow(index)
+	local pool = self.filterFacetRowPool;
+	local row = pool[index];
+	if row == nil then
+		row = self:MakeFilterCheckRow(self.questFilterWindow, "", self.filterLayout.rightWidth, true, function(changed)
+			if changed.filterPreparing then return; end
+			self:UpdateFilterCounts();
+		end);
+		pool[index] = row;
+	end
+	return row;
+end
+
+function Window:PrepareFilterDialog()
+	local dialog = rawget(self, "questFilterWindow");
+	if dialog == nil then return; end
+	self.filterPreparing = true;
+	local quests = self.kind == "quests";
+	dialog:SetTitle(self.strings.questfiltertitle .. " – " .. self.strings[self.kind]);
+	self.filterGeneralHeading:SetVisible(true);
+	self.filterRequirements:SetVisible(quests and self.completed ~= false);
+	self.filterRequirements:SetChecked(quests and self.completed ~= false and self.filter == "available", true);
+	self.filterGroupHeading:SetVisible(quests);
+	for _, entry in ipairs(self.filterGroupOrder) do
+		entry.row:SetVisible(quests);
+		entry.row:SetChecked(quests and self.questFilters[entry.key] == true, true);
+	end
+	self.filterMeritHeading:SetVisible(quests);
+	for _, entry in ipairs(self.filterMeritOrder) do
+		entry.row:SetVisible(quests);
+		entry.row:SetChecked(quests and self.questFilters[entry.key] == true, true);
+	end
+	self.filterLevelHeading:SetVisible(true);
+	self.filterRewardHeading:SetVisible(not quests);
+	for _, entry in ipairs(self.filterRewardOrder) do
+		entry.row:SetVisible(not quests);
+		entry.row:SetChecked(not quests and (self.deedFilters.rewards or {})[entry.key] == true, true);
+	end
+	self.filterLevelSyncing = true;
+	self.filterLevelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
+	self.filterLevelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
+	self.filterLevelSyncing = false;
+
+	self.filterFacetRows = {};
+	self.filterRows = { topic = {}, type = {}, class = {} };
+	local options = self:FacetOptions();
+	local pool = self.filterFacetRowPool;
+	for index, option in ipairs(options) do
+		local row = self:EnsureFilterFacetRow(index);
+		row.group, row.key = option.group, option.key;
+		row:SetText(option.label);
+		row:SetCount(0);
+		row:SetChecked(self:FacetSelected(option.group, option.key), true);
+		row:SetVisible(true);
+		self.filterFacetRows[#self.filterFacetRows + 1] = row;
+		self.filterRows[option.group][option.key] = row;
+	end
+	for index = #options + 1, #pool do
+		pool[index]:SetVisible(false);
+	end
+	local groupCounts = { topic = 0, type = 0, class = 0 };
+	for _, row in ipairs(self.filterFacetRows) do
+		groupCounts[row.group] = (groupCounts[row.group] or 0) + 1;
+	end
+	for group, clear in pairs(self.filterClearButtons) do
+		clear:SetVisible((groupCounts[group] or 0) > 0);
+	end
+	self.filterTopicHeading:SetVisible(quests and groupCounts.topic > 0);
+	self.filterTypeHeading:SetVisible(not quests and groupCounts.type > 0);
+	self.filterClassHeading:SetVisible(not quests and groupCounts.class > 0);
+	self.filterPreparing = false;
+	self:LayoutFilterDialog();
+	self:UpdateFilterCounts();
+end
+
+--- Lay out the dialog for the current kind and the number of options, growing
+--- its height with the content so DE/EN/FR labels keep their room.
+function Window:LayoutFilterDialog()
+	local dialog = self.questFilterWindow;
+	if dialog == nil then return; end
+	local L = self.filterLayout;
+	local LEFT, LEFT_W, RIGHT_X, RIGHT_W, TOP = L.left, L.leftWidth, L.right, L.rightWidth, L.top;
+	local W = 720;
+	local quests = self.kind == "quests";
+	local STEP, ROW_H = 23, 22;
+	local contentBottom = TOP;
+
+	-- Left column: general heading, requirements, groups, merits, level band.
+	local y = TOP;
+	self.filterGeneralHeading:SetPosition(LEFT, y);
+	self.filterGeneralHeading:SetSize(LEFT_W, 20);
+	y = y + 22;
+	self.filterRequirements:SetPosition(LEFT, y);
+	self.filterRequirements:SetSize(LEFT_W, ROW_H);
+	y = y + ROW_H + 12;
+	if quests then
+		self.filterGroupHeading:SetPosition(LEFT, y);
+		self.filterGroupHeading:SetSize(LEFT_W, 20);
+		y = y + 22;
+		for _, entry in ipairs(self.filterGroupOrder) do
+			entry.row:SetPosition(LEFT, y);
+			entry.row:SetSize(LEFT_W, ROW_H);
+			y = y + STEP;
+		end
+		y = y + 10;
+		self.filterMeritHeading:SetPosition(LEFT, y);
+		self.filterMeritHeading:SetSize(LEFT_W, 20);
+		y = y + 22;
+		for _, entry in ipairs(self.filterMeritOrder) do
+			entry.row:SetPosition(LEFT, y);
+			entry.row:SetSize(LEFT_W, ROW_H);
+			y = y + STEP;
+		end
+		y = y + 10;
+	end
+	self.filterLevelHeading:SetPosition(LEFT, y);
+	self.filterLevelHeading:SetSize(LEFT_W, 20);
+	y = y + 24;
+	self.filterLevelFromLabel:SetPosition(LEFT, y);
+	self.filterLevelFromLabel:SetSize(32, ROW_H);
+	self.filterLevelFrom:SetPosition(LEFT + 34, y - 1);
+	self.filterLevelFrom:SetSize(56, ROW_H + 2);
+	self.filterLevelToLabel:SetPosition(LEFT + 100, y);
+	self.filterLevelToLabel:SetSize(26, ROW_H);
+	self.filterLevelTo:SetPosition(LEFT + 128, y - 1);
+	self.filterLevelTo:SetSize(56, ROW_H + 2);
+	y = y + ROW_H;
+	if not quests then
+		y = y + 16;
+		self.filterRewardHeading:SetPosition(LEFT, y);
+		self.filterRewardHeading:SetSize(LEFT_W, 20);
+		y = y + 22;
+		for _, entry in ipairs(self.filterRewardOrder) do
+			entry.row:SetPosition(LEFT, y);
+			entry.row:SetSize(LEFT_W, ROW_H);
+			y = y + STEP;
+		end
+	end
+	contentBottom = math.max(contentBottom, y);
+
+	-- Right column: topic (quests) or deed type and class, each with its
+	-- heading and "Clear all" in the heading row.
+	local rightY = TOP;
+	local function placeGroup(rows, headingControl, clearKey, list)
+		if #list == 0 then return rightY; end
+		headingControl:SetPosition(RIGHT_X, rightY);
+		headingControl:SetSize(RIGHT_W - 116, 20);
+		local clear = self.filterClearButtons[clearKey];
+		clear:SetPosition(RIGHT_X + RIGHT_W - 110, rightY - 1);
+		clear:SetSize(110, ROW_H);
+		rightY = rightY + 24;
+		for _, row in ipairs(list) do
+			row:SetPosition(RIGHT_X, rightY);
+			row:SetSize(RIGHT_W, ROW_H);
+			rightY = rightY + STEP;
+		end
+		return rightY;
+	end
+	if quests then
+		local topicRows = {};
+		for _, row in ipairs(self.filterFacetRows) do topicRows[#topicRows + 1] = row; end
+		rightY = placeGroup("topic", self.filterTopicHeading, "topic", topicRows);
+	else
+		local typeRows, classRows = {}, {};
+		for _, row in ipairs(self.filterFacetRows) do
+			if row.group == "type" then typeRows[#typeRows + 1] = row;
+			elseif row.group == "class" then classRows[#classRows + 1] = row; end
+		end
+		rightY = placeGroup("type", self.filterTypeHeading, "type", typeRows);
+		if #classRows > 0 then rightY = rightY + 10; end
+		rightY = placeGroup("class", self.filterClassHeading, "class", classRows);
+	end
+	contentBottom = math.max(contentBottom, rightY);
+
+	local hintY = contentBottom + 10;
+	local hintW = W - 36;
+	local hintH = self:TextHeight(self.strings.filterhint, hintW, 96);
+	self.filterHint:SetPosition(18, hintY);
+	self.filterHint:SetSize(hintW, hintH);
+	local buttonY = hintY + hintH + 10;
+	self.filterReset:SetPosition(18, buttonY);
+	self.filterReset:SetSize(110, 24);
+	self.filterApply:SetPosition(W - 18 - 110, buttonY);
+	self.filterApply:SetSize(110, 24);
+	local dialogHeight = buttonY + 24 + 16;
+	dialog:SetSize(W, dialogHeight);
+end
+
+function Window:OpenQuestFilter()
+	if self.questFilterWindow == nil then self:BuildFilterWindow(); end
+	self.filterDialogPreparing = true;
+	self:PrepareFilterDialog();
+	local dialog = self.questFilterWindow;
+	local display = Turbine.UI.Display;
+	local left = self:GetLeft() + math.floor((self:GetWidth() - dialog:GetWidth()) / 2);
+	local top = self:GetTop() + 52;
+	left = math.max(10, math.min(left, display:GetWidth() - dialog:GetWidth() - 10));
+	top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
 	dialog:SetPosition(left, top);
 	dialog:SetVisible(true);
+	self.filterDialogPreparing = false;
 	pcall(function() dialog:Activate(); end);
-end
-
-function Window:CloseTopicPopup()
-	local popup = rawget(self, "topicPopupWindow");
-	if popup ~= nil then popup:SetVisible(false); end
-end
-
-function Window:ToggleTopicPopup()
-	local popup = rawget(self, "topicPopupWindow");
-	if popup ~= nil and popup:IsVisible() then self:CloseTopicPopup(); else self:OpenTopicPopup(); end
-end
-
-function Window:AfterFacetChange()
-	self:SaveFacetSettings();
-	self:UpdateTopicButton();
-	local popup = rawget(self, "topicPopupWindow");
-	if popup ~= nil and popup:IsVisible() then self:FillTopicPopup(); end
-	self.treeCacheKey = false;
-	self:RequestRebuild();
-end
-
-function Window:ToggleFacet(group, key)
-	self:SetFacetSelected(group, key, not self:FacetSelected(group, key));
-	self:AfterFacetChange();
-end
-
-function Window:ClearFacetChoices()
-	if self.kind == "quests" then
-		self.questTopics = {};
-	else
-		self.deedFilters.types = {};
-		self.deedFilters.classes = {};
-	end
-	self:AfterFacetChange();
 end
 
 --- The chips row names what narrows the list, each removable on its own.
@@ -3638,7 +4077,9 @@ function Window:RenderChips()
 	local function facetChip(group, key, label)
 		chips[#chips + 1] = { label = label, clear = function()
 			self:SetFacetSelected(group, key, false);
-			self:AfterFacetChange();
+			self:SaveFacetSettings();
+			self.treeCacheKey = false;
+			self:RequestRebuild();
 		end };
 	end
 	if self.kind == "quests" then
@@ -3713,6 +4154,6 @@ function Window:RenderChips()
 		button:SetVisible(false);
 		button.Click = nil;
 	end
-	self:UpdateTopicButton();
+	self:UpdateFilterButton();
 	self:Layout();
 end

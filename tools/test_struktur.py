@@ -478,9 +478,84 @@ local detailText = M.Detail(anchorQuest, S, {});
 assert(string.find(detailText, S.topiclabel .. ": " .. S.topicNames.event, 1, true) ~= nil
 	and string.find(detailText, S.eventlabel .. ": " .. S.eventNames.yule, 1, true) ~= nil,
 	"Detail text carries new classification fields");
+
+-- Schema 2 / area migration: hidden nodes, aliases, colon/multi-zone keys,
+-- moved entries and self-merged zone nodes.
+local structure = MagicQuestLog.Data.structure;
+local function contains(values, wanted)
+	for _, value in ipairs(values or {}) do if value == wanted then return true end end
+	return false;
+end
+local hiddenCount = 0;
+for key in pairs(structure.hidden or {}) do
+	hiddenCount = hiddenCount + 1;
+	assert(structure.labels.de[key] == nil and structure.labels.en[key] == nil
+		and structure.labels.fr[key] == nil, "hidden key has a label: " .. key);
+	assert(structure.parents[key] == nil, "hidden key has a parent: " .. key);
+end
+assert(hiddenCount == 8, "expected 8 hidden area-tree keys, got " .. hiddenCount);
+local aliasCount = 0;
+for old, newKey in pairs(structure.aliases or {}) do
+	aliasCount = aliasCount + 1;
+	assert(structure.labels.de[old] == nil and structure.parents[old] == nil,
+		"aliased old key is still in the tree index: " .. old);
+	assert(structure.labels.de[newKey] ~= nil and structure.parents[newKey] ~= nil,
+		"alias target missing: " .. tostring(newKey));
+end
+assert(aliasCount == 21, "expected 21 area aliases, got " .. aliasCount);
+local oldArea = "area:Central Gondor:Lower Lebennin";
+local newArea = "area:Lebennin:Lower Lebennin";
+assert(structure.aliases[oldArea] == newArea, "Lower Lebennin alias");
+assert(M.CanonicalPlaceKey(oldArea, structure.aliases) == newArea, "alias resolution helper");
+-- A zone name with a colon keeps its colon in the key and parent relation.
+local colonZone = "zone:Tales of Yore: Azanulbizar";
+local colonArea = "area:Tales of Yore: Azanulbizar:Azanulbizar, T.A. 2790";
+assert(structure.labels.de[colonZone] ~= nil and structure.parents[colonArea] == colonZone,
+	"colon zone/area keys and parent relation");
+local azan = qr.children["region:Tales of Yore"].children[colonZone];
+assert(azan ~= nil and azan.children[colonArea] ~= nil, "colon area node built under colon zone");
+assert(hasItem(azan.children[colonArea], "7005A2EC"), "record under colon area key");
+-- Hidden client areas referenced in a record's ar list never become tree nodes;
+-- the entry falls back to its visible zone.
+local hiddenQuest = byId(quests, "7001B574");
+assert(hiddenQuest ~= nil and hiddenQuest.ar ~= nil, "hidden-area anchor present");
+assert(not contains(hiddenQuest.ar, "area:Bree-land:Eyes and Guard Tavern"), "hidden ar key filtered from records");
+local bree = qr.children["region:Eriador"].children["zone:Bree-land"];
+assert(bree ~= nil and bree.children["area:Bree-land:Eyes and Guard Tavern"] == nil,
+	"hidden area node must not exist");
+assert(hasItem(bree, "7001B574"), "quest with only a hidden area sits in its zone");
+-- A name may be both a zone and an area in another zone; parents decide.
+local osgArea = qr.children["region:Gondor"].children["zone:Eastern Gondor"].children["area:Eastern Gondor:Osgiliath"];
+local osgZone = qr.children["region:Gondor"].children["zone:Osgiliath"];
+assert(osgArea ~= nil and osgZone ~= nil, "Osgiliath area and zone coexist");
+assert(hasItem(osgArea, "70043405") and hasItem(osgZone, "70042F56"),
+	"each Osgiliath entry sits under its own key");
+assert(osgZone.children["area:Eastern Gondor:Osgiliath"] == nil,
+	"area key from another zone is not attached by a naive suffix");
+-- Self-merged client area: records sit directly in the zone node, no own area.
+local agarnaith = qr.children["region:Mordor"].children["zone:Agarnaith"];
+assert(agarnaith ~= nil and agarnaith.children["area:Agarnaith:Agarnaith"] == nil,
+	"self-merged zone has no duplicate area node");
+assert(hasItem(agarnaith, "70048B11"), "self-merged zone holds its entries directly");
+-- Moved entries (schema 2 migration): 527 quests / 12 deeds follow canonical keys.
+local movedQuest = byId(quests, "70041858");
+assert(movedQuest ~= nil and contains(movedQuest.zn, "zone:Lebennin")
+	and contains(movedQuest.ar, "area:Lebennin:Lower Lebennin")
+	and not contains(movedQuest.zn, "zone:Central Gondor"), "moved quest uses canonical places");
+assert(hasItem(qr.children["region:Gondor"].children["zone:Lebennin"].children[newArea], "70041858"),
+	"moved quest in its new tree node");
+local movedDeed = byId(deeds, "7005A6C5");
+assert(movedDeed ~= nil and contains(movedDeed.zn, "zone:Anórien")
+	and contains(movedDeed.zn, "zone:Far Anórien")
+	and contains(movedDeed.ar, "area:Anórien:Beacon Hills")
+	and not contains(movedDeed.ar, "area:Far Anórien:Beacon Hills"), "moved deed uses canonical areas");
+assert(hasItem(dr, "7005A6C5") and findNode(dr, "zone:Anórien").children["area:Anórien:Beacon Hills"] ~= nil,
+	"moved deed in its new area node");
 """)
     print('PASS: structure keys and anchors; tree from rg/zn/ar with multi-zone, flat Weitere Taten/Aufgaben, '
           'no category nodes; detail fields min_level/type/topic/class/event/tab')
+    print('PASS: schema 2 area migration: 8 hidden keys excluded, 21 aliases, colon/multi-zone keys, '
+          'moved quests/deeds and self-merged zones')
     return 0
 
 

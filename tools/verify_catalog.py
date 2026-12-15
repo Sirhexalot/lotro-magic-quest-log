@@ -49,16 +49,19 @@ def load_details(locale, runtime):
     return blocks
 
 
-def check(locale, kind, records, details=None, labels=None):
+def check(locale, kind, records, details=None, labels=None, hidden=None, parents=None):
     assert records is not None, '%s %s missing' % (locale, kind)
     details = details or {}
     labels = labels or {}
+    hidden = hidden or {}
+    parents = parents or {}
     ids, structure = set(), {}
     marks = {}
-    zones, areas = set(), set()
     new_key_counts = {}
+    hidden_area_refs = 0
 
     def check_places(record):
+        nonlocal hidden_area_refs
         for field in ('rg', 'zn', 'ar'):
             values = record[field]
             if values is None:
@@ -70,7 +73,17 @@ def check(locale, kind, records, details=None, labels=None):
                 assert isinstance(key, str), '%s %s: bad place key in %s' % (locale, record.id, field)
                 prefix = {'rg': 'region:', 'zn': 'zone:', 'ar': 'area:'}[field]
                 assert key.startswith(prefix), '%s %s: wrong %s key %r' % (locale, record.id, field, key)
-                assert key in labels, '%s: no localized Structure label for %r' % (locale, key)
+                if hidden[key]:
+                    # Hidden client test/placeholder areas may still be named in
+                    # a record's ar list; Structure.labels omits them and the
+                    # plugin filters them instead of drawing a hidden node.
+                    assert field == 'ar', '%s %s: hidden %s key %r' % (locale, record.id, field, key)
+                    hidden_area_refs += 1
+                else:
+                    assert key in labels, '%s: no localized Structure label for %r' % (locale, key)
+                    if field == 'ar':
+                        assert key in parents and str(parents[key]).startswith('zone:'), \
+                            '%s: area %r has no zone parent' % (locale, key)
             new_key_counts[field] = new_key_counts.get(field, 0) + (1 if items else 0)
     for record in records.values():
         assert HEX.match(record.id), '%s: bad id %r' % (locale, record.id)
@@ -112,6 +125,9 @@ def check(locale, kind, records, details=None, labels=None):
             if part.n.startswith('@'):
                 assert part.n in SECTIONS or part.n.startswith('@volume:'), \
                     '%s %s: unknown section %s' % (locale, record.id, part.n)
+            if part.k.startswith(('region:', 'zone:', 'area:')):
+                assert part.k in labels, '%s %s: path names unknown or hidden place %r' % (
+                    locale, record.id, part.k)
         structure[record.id] = '|'.join(part.k for part in record.p.values())
         # x = session play, ex = quests that rule this one out. Both are facts from
         # the game data and must read the same in every language.
@@ -171,11 +187,6 @@ def check(locale, kind, records, details=None, labels=None):
             else:
                 rewards_mark.append((reward_kind, 0, 0, 1, 0, ''))
         marks[record.id] = (record.x or 0, record.mp or 0, partners, goals, tuple(rewards_mark))
-        for part in record.p.values():
-            if part.k.startswith('zone:'):
-                zones.add(part.k[len('zone:'):])
-            elif part.k.startswith('area:'):
-                areas.add(part.k.rsplit(':', 1)[1])
         indexes = set()
         for step in steps:
             assert step.i != '', '%s %s: step without index' % (locale, record.id)
@@ -201,35 +212,51 @@ def check(locale, kind, records, details=None, labels=None):
         for key, value in expected.items():
             assert row[key] == value, '%s %s %s: anchor %s=%r, expected %r' % (
                 locale, kind, ident, key, row[key], value)
-    # A name may be a zone or a sub-area, never both: "Agarnaith" appeared as a zone
-    # and as the area "Mordor: Agarnaith" at the same time, which looked like a
-    # duplicate territory in the tree.
-    shared = sorted(areas & zones)
-    assert not shared, '%s %s: name used as zone and as area: %s' % (locale, kind, ', '.join(shared))
+    # Names may repeat across zones and between a zone and an area key
+    # (area:Eastern Gondor:Osgiliath vs zone:Osgiliath); keys and parents are
+    # compared, never display names split at a colon.
     # A partner that is not in the catalog would be a dangling promise, and a
     # one-sided entry would silently take an entry out of the count for nobody.
     for ident, (_x, _mp, partners, _goals, _rewards) in marks.items():
         for partner in partners:
             assert partner in ids, '%s %s: %s points at unknown %s' % (locale, kind, ident, partner)
             assert ident in marks[partner][2], '%s %s: %s and %s are not mutual' % (locale, kind, ident, partner)
-    return ids, structure, marks
+    return ids, structure, marks, hidden_area_refs
 
 
 def main():
     manifest = json.loads((DATA / 'manifest.json').read_text(encoding='utf-8'))
-    assert manifest['schema'] >= 1
+    # The generated manifest carries the catalogue builder schema (4 with the
+    # schema-2 area catalogue); older generated data with schema >= 2 is readable.
+    assert manifest['schema'] >= 2
     assert set(manifest['locales']) == set(LOCALES)
     ids, structures, counts, marks = {}, {}, {}, {}
+    hidden_total, hidden_refs = 0, 0
     for locale in LOCALES:
         runtime = LuaRuntime()
         runtime.execute((DATA / 'Structure.lua').read_text(encoding='utf-8'))
-        labels = runtime.globals().MagicQuestLog.Data.structure.labels[locale]
+        structure_table = runtime.globals().MagicQuestLog.Data.structure
+        labels = structure_table.labels[locale]
+        hidden = structure_table.hidden or {}
+        parents = structure_table.parents or {}
+        aliases = structure_table.aliases or {}
+        if locale == LOCALES[0]:
+            hidden_total = sum(1 for _ in hidden.keys())
+            for key in hidden.keys():
+                assert key not in labels, 'hidden place %r still has a Structure label' % key
+                assert key not in parents, 'hidden place %r still has a Structure parent' % key
+            for old, new in aliases.items():
+                assert old not in labels, 'aliased old area %r still has a Structure label' % old
+                assert new in labels, 'alias target %r missing from Structure labels' % new
+            print('PASS: schema %s manifest, %d hidden keys excluded from labels/parents, %d area aliases resolve to visible keys'
+                  % (manifest['schema'], hidden_total, sum(1 for _ in aliases.keys())))
         blocks = load_details(locale, runtime)
         for kind in ('Quests', 'Deeds'):
             records = load(locale, kind, runtime)
             counts.setdefault(kind, {})[locale] = len(records)
-            ids[(kind, locale)], structures[(kind, locale)], marks[(kind, locale)] = check(
-                locale, kind, records, blocks if kind == 'Quests' else None, labels)
+            ids[(kind, locale)], structures[(kind, locale)], marks[(kind, locale)], found_hidden = check(
+                locale, kind, records, blocks if kind == 'Quests' else None, labels, hidden, parents)
+            hidden_refs += found_hidden
             if kind == 'Quests':
                 # Every detail entry belongs to a record of the core: no orphans,
                 # which would mean a block and the core disagree.
@@ -255,6 +282,7 @@ def main():
     print('PASS: structure, ids and counts for ' + ', '.join(LOCALES))
     print('PASS: identical path structure and id sets across all languages')
     print('PASS: new structure keys differ per language only in text; rg/zn/ar/ty/tp/cl/ml/dt/dg/ev/ci present, anchors verified')
+    print('PASS: %d record area references name hidden client areas and stay out of the visible Structure index' % hidden_refs)
     for kind in ('Quests', 'Deeds'):
         english = marks[(kind, 'en')]
         print('PASS: %s flags read the same in all languages (%d session plays, %d monster play, %d entries with an alternative)'

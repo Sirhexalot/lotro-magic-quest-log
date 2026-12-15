@@ -1620,10 +1620,12 @@ assert(MagicQuestLog.language == "fr", "a present French catalog must be used");
 -- Stored values can come back as text: they must be coerced and honoured.
 -- A damaged file once carried stray numeric keys; they must not be loaded back.
 storedSettings = { windowLeft = "300", windowTop = "180", windowVisible = false, useIcon = false,
-	[1] = 0, [2] = 0, junk = "x" };
+	onlyHits = false, [1] = 0, [2] = 0, junk = "x" };
 local settings = MagicQuestLog.Settings.Load();
 assert(settings.windowLeft == 300 and settings.windowTop == 180, "numeric settings must be coerced");
 assert(settings.windowVisible == false and settings.useIcon == false, "stored switches must win");
+-- The removed Hits-only switch is ignored in an old settings file and never saved again.
+assert(settings.onlyHits == nil, "an old onlyHits setting must be ignored");
 -- Saving must produce a file the client can read back: no number, no decimal comma.
 MagicQuestLog.Settings.Save();
 local saved = savedSettings;
@@ -1637,7 +1639,7 @@ local known = 0;
 for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
-		or key == "showObjectives" or key == "filter" or key == "onlyHits" or key == "questFilters"
+		or key == "showObjectives" or key == "filter" or key == "questFilters"
 		or key == "questTopics" or key == "minLevel" or key == "maxLevel" or key == "deedFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
@@ -1991,19 +1993,27 @@ print('PASS: a status without an area shows "'
 	.. MQL.strings.allareas .. "  ·  " .. MQL.strings.filterdone .. '" with ' .. tostring(globalHits) .. ' entries');
 
 -- 3. Structure and filter stay apart: a filter only changes hit numbers and
--- which branches show. Hit-only is the default; off keeps empty branches dimmed.
+-- dims/closes empty branches; nothing is hidden any more.
 window:ClearFilters();
+window.expanded = {};
+window.searchExpanded = {};
+window:Rebuild(true);
 local allRows = #window.rows;
 local catalogText = window.countLabel:GetText();
 window:ApplyLevel("121", "121");
-local keptLevel121 = #window.rows;
-local bright, dimmed = 0, 0;
+local bright, dimmed, nested = 0, 0, false;
 for _, row in ipairs(window.rows) do
 	local text = row.control.count:GetText();
 	assert(tonumber(text) ~= nil, "while narrowing the counter is the hit count only: " .. tostring(text));
 	if row.control.dimmed then
 		dimmed = dimmed + 1;
 		assert(row.control.label.foreColor == window.dim, "a branch without hits is dimmed");
+		for _, other in ipairs(window.rows) do
+			if other.control.depth > row.control.depth
+				and string.sub(other.control.path, 1, #row.control.path) == row.control.path then
+				nested = true;
+			end
+		end
 	else
 		bright = bright + 1;
 		assert(tonumber(text) > 0, "a drawn branch has hits");
@@ -2011,29 +2021,13 @@ for _, row in ipairs(window.rows) do
 	local bar = rawget(row.control, "bar");
 	assert(bar == nil or not bar:IsVisible(), "progress bars hide while a filter narrows");
 end
-assert(bright > 0 and #window.rows < allRows, "level 121 keeps the hit branches and hides the rest");
-assert(dimmed == 0, "with Nur Treffer on no empty branch is drawn");
+assert(rawget(window, "onlyHits") == nil and rawget(window, "onlyHitsButton") == nil
+	and rawget(window, "SetOnlyHits") == nil, "the Hits-only control and its state are gone");
+assert(bright > 0 and dimmed > 0, "level 121 shows both hit branches and dimmed empty branches");
+assert(#window.rows == allRows, "no empty branch is hidden: all top-level branches stay visible");
+assert(not nested, "an empty branch stays collapsed");
 assert(window.countLabel:GetText() == catalogText, "the footer catalog ignores the level band: "
 	.. tostring(window.countLabel:GetText()));
--- Off keeps the empty branches, dimmed and collapsed.
-window:SetOnlyHits(false);
-local emptySeen, nested = 0, false;
-for _, row in ipairs(window.rows) do
-	if row.control.dimmed then
-		emptySeen = emptySeen + 1;
-		for _, other in ipairs(window.rows) do
-			if other.control.depth > row.control.depth
-				and string.sub(other.control.path, 1, #row.control.path) == row.control.path then
-				nested = true;
-			end
-		end
-	end
-end
-assert(emptySeen > 0, "Nur Treffer off shows the empty branches again");
-assert(not nested, "an empty branch stays collapsed");
-assert(window.onlyHits == false, "the switch is off");
-window:SetOnlyHits(true);
-assert(window.onlyHits == true and #window.rows < allRows, "Nur Treffer on hides them again");
 -- A level band with no entry at all names the filter over the middle list.
 window:ApplyLevel("9999", "9999");
 assert(window.shownResults == 0, "level 9999 has no entries");
@@ -2051,8 +2045,7 @@ window:SetFilter("open");
 window:SetFilter("all");
 assert(builds == 0, "a status switch must not build the catalog again: " .. tostring(builds));
 MQL.Model.Build = originalBuild;
-print('PASS: level 121 hides ' .. tostring(allRows - keptLevel121) .. ' branches without hits and keeps the catalog total; '
-	.. 'Nur Treffer off shows them dimmed and collapsed, on hides them again; a status switch builds nothing');
+print('PASS: level 121 keeps all branches visible, dimmed and collapsed when empty; the catalog total stays; a status switch builds nothing');
 
 -- 4. Fixed detail header: 88 px for one- and two-line titles, title 44 px with
 -- at most two lines, meta line with the status, blocks starting 12 px below.
@@ -2365,18 +2358,29 @@ window.searchBox:SetText("bilbo");
 window:Search("bilbo");
 assert(window.query == "bilbo");
 assert(window.tree:GetItemCount() > 0, "a search keeps the branches that match");
-assert(window.tree:GetItemCount() < collapsedRows, "the tree is pruned to matching branches: "
+assert(window.tree:GetItemCount() == collapsedRows, "no branch is pruned; empty branches stay visible: "
 	.. tostring(window.tree:GetItemCount()) .. " of " .. tostring(collapsedRows));
+local emptyBranches = 0;
 for _, rowData in ipairs(window.rows) do
 	local row = rowData.control;
-	assert(row.hitsAll > 0, "only branches with hits stay: " .. tostring(row.label:GetText()));
 	assert(row.count:GetText() == tostring(row.hitsAll),
 		"the counter is the hit count: " .. tostring(row.count:GetText()));
+	if row.hitsAll == 0 then
+		emptyBranches = emptyBranches + 1;
+		assert(row.dimmed and row.label.foreColor == window.dim, "an empty branch stays dimmed: "
+			.. tostring(row.label:GetText()));
+	else
+		assert(not row.dimmed, "a branch with hits stays bright: " .. tostring(row.label:GetText()));
+	end
 	local bar = rawget(row, "bar");
 	if bar ~= nil then assert(not bar:IsVisible(), "progress bars hide during a search"); end
 end
-local firstRow = window.tree:GetItem(1);
-assert(firstRow.hitsAll > 0);
+local firstRow = nil;
+for index = 1, window.tree:GetItemCount() do
+	local row = window.tree:GetItem(index);
+	if row.hitsAll > 0 then firstRow = row; break; end
+end
+assert(firstRow ~= nil, "a search leaves a branch with hits");
 gameTime = gameTime + 0.2;
 window.tree.selected = 1;
 window.tree.SelectedIndexChanged();
@@ -2396,9 +2400,9 @@ for _, rowData in ipairs(window.rows) do
 	if bar ~= nil and bar:IsVisible() then bars = bars + 1; end
 end
 assert(bars > 0, "the full tree shows its progress bars again");
-assert(window.tree:GetItemCount() >= collapsedRows, "all branches are back");
+assert(window.tree:GetItemCount() == collapsedRows, "all branches stay in the tree");
 assert(window.areaPath ~= false, "the chosen branch stays selected after clearing");
-print('PASS: a search prunes the tree to hit branches, a branch click keeps the search, and the X brings back the full tree with progress');
+print('PASS: a search keeps all branches visible, dims empty ones and hides progress bars; a branch click keeps the search, and the X brings back the full tree with progress');
 
 -- 9. Geographic tree: region > zone > optional area; category nodes are gone.
 window:ClearFilters();
@@ -2617,13 +2621,84 @@ for _, name in ipairs({ "open", "running", "done", "all" }) do
 	assert(button:GetHeight() == 26 and button:GetTop() == window.filterButtons.all:GetTop(),
 		"status buttons share 26 px and one top edge");
 end
-assert(window.onlyHitsButton:GetText() == window.strings.onlyhits, "the hits-only switch is labelled");
+assert(rawget(window, "topicButton") == nil and rawget(window, "topicPopupWindow") == nil,
+	"the separate topic/deed-type header button and popup are gone");
+assert(rawget(window, "onlyHitsButton") == nil, "there is no Hits-only button");
 assert(window.filterHint:GetText() == window.strings.filterhint, "the filter dialog explains the chaining");
-print('PASS: tabs carry only near-black seams and one 3 px accent edge; search row and status buttons share 26 px tops');
+-- One header row: segmented statuses, compact level band and the one filter
+-- button share a top edge and never overlap at 1080 and in compact mode.
+window:ClearFilters();
+window.expanded = {};
+window.searchExpanded = {};
+window.areaPath = false;
+window:SetSize(1080, 660);
+window:Layout();
+local names = { "open", "running", "done", "all" };
+for index, name in ipairs(names) do
+	local button = window.filterButtons[name];
+	assert(button:GetHeight() == 26 and button:GetTop() == window.filterButtons.open:GetTop(),
+		"status segments share 26 px and one top edge");
+	if index > 1 then
+		local prev = window.filterButtons[names[index - 1]];
+		assert(prev:GetLeft() + prev:GetWidth() == button:GetLeft(),
+			"status segments are one contiguous group: " .. name);
+	end
+end
+assert(window.levelLabel:GetText() == window.strings.filterlevel, "header level label: " .. window.levelLabel:GetText());
+assert(window.levelOpen:GetText() == "[" and window.levelClose:GetText() == "]"
+	and window.levelSep:GetText() == "]–[", "level band reads Stufe [ ]–[ ]");
+assert(rawget(window, "levelFromLabel") == nil and rawget(window, "levelToLabel") == nil,
+	"no from/to words in the header level band");
+local statusTop = window.filterButtons.open:GetTop();
+assert(window.levelLabel:GetTop() == statusTop and window.questFilterButton:GetTop() == statusTop,
+	"statuses, level band and filter button share one row at 1080");
+assert(window.filterButtons.all:GetLeft() + window.filterButtons.all:GetWidth() < window.levelLabel:GetLeft(),
+	"level band follows the status group without overlap");
+assert(window.levelClose:GetLeft() + window.levelClose:GetWidth() <= window.questFilterButton:GetLeft(),
+	"level band ends before the filter button");
+assert(window.questFilterButton:GetLeft() + window.questFilterButton:GetWidth() <= window:GetWidth() - 14,
+	"filter button ends inside the window");
+assert(window.questFilterButton:GetText() == window.strings.questfilter,
+	"without active dialog filters the filter button has no count: " .. tostring(window.questFilterButton:GetText()));
+-- Compact width: short status words, still one row.
+window:SetSize(900, 660);
+window:Layout();
+local compactTop = window.filterButtons.open:GetTop();
+for index, name in ipairs(names) do
+	local button = window.filterButtons[name];
+	local short = name == "all" and window.strings.filterall or window.strings["status" .. name];
+	assert(string.find(button:GetText(), short, 1, true) == 1,
+		"compact status uses its short word: " .. tostring(button:GetText()));
+	assert(button:GetTop() == compactTop, "compact status stays on one row");
+	if index > 1 then
+		local prev = window.filterButtons[names[index - 1]];
+		assert(prev:GetLeft() + prev:GetWidth() == button:GetLeft(), "compact statuses stay contiguous");
+	end
+end
+assert(window.levelLabel:GetTop() == compactTop and window.questFilterButton:GetTop() == compactTop,
+	"compact header keeps statuses, level band and filter button on one row");
+assert(window.filterButtons.all:GetLeft() + window.filterButtons.all:GetWidth() < window.levelLabel:GetLeft(),
+	"compact status group leaves room for the level band");
+assert(window.levelClose:GetLeft() + window.levelClose:GetWidth() <= window.questFilterButton:GetLeft(),
+	"compact level band ends before the filter button");
+-- Extremely narrow: the fallback wraps without overlapping.
+window:SetSize(480, 660);
+window:Layout();
+assert(window.filterButtons.all:GetLeft() + window.filterButtons.all:GetWidth() <= window:GetWidth() - 14,
+	"narrow status group stays inside the window");
+assert(window.levelLabel:GetTop() > compactTop, "only an extremely narrow window wraps the level band: width="
+	.. tostring(window:GetWidth()) .. " top=" .. tostring(window.levelLabel:GetTop())
+	.. " compactTop=" .. tostring(compactTop)
+	.. " statusRight=" .. tostring(window.filterButtons.all:GetLeft() + window.filterButtons.all:GetWidth())
+	.. " levelLeft=" .. tostring(window.levelLabel:GetLeft()));
+assert(window.questFilterButton:GetLeft() + window.questFilterButton:GetWidth() <= window:GetWidth() - 14,
+	"narrow filter button ends inside the window");
+window:SetSize(1080, 660);
+window:Layout();
+print('PASS: tabs carry only near-black seams and one 3 px accent edge; statuses, compact level band and one filter button share one 26 px row at 1080 and compact');
 
 -- 13. A chosen area with no hits keeps the selection and offers two ways out.
 window:ClearFilters();
-window:SetOnlyHits(true);
 window:ApplyLevel("121", "121");
 local zeroZone, zeroRegion = nil, nil;
 local regionsWithHits = 0;
@@ -2637,7 +2712,6 @@ for _, region in ipairs(window.root.order) do
 end
 assert(zeroZone ~= nil and regionsWithHits > 0, "a zone without hits at level 121 is needed");
 window:ClearFilters();
-window:SetOnlyHits(true);
 local regionKey, zoneKey = zeroRegion.key, zeroZone.key;
 local regionPath = "|0/" .. tostring(regionKey);
 local zonePath = regionPath .. "1/" .. tostring(zoneKey);
@@ -2660,7 +2734,7 @@ local keptRow = nil;
 for _, row in ipairs(window.rows) do
 	if row.control.path == zonePath then keptRow = row.control; end
 end
-assert(keptRow ~= nil and keptRow.dimmed, "the chosen area stays visible and dimmed under Nur Treffer");
+assert(keptRow ~= nil and keptRow.dimmed, "the chosen area stays visible and dimmed while the filter is active");
 local otherName, otherHits = window:BestOtherArea(window:HitStatus());
 assert(otherHits > 0, "level 121 has hits in another area");
 assert(string.find(window.emptyLabel:GetText(), otherName, 1, true) ~= nil,
@@ -2688,12 +2762,10 @@ window:Search("");
 assert(window.areaPath == zonePath, "clearing the search restores the chosen area");
 assert(window.shownResults > 0, "and its list");
 window:ClearFilters();
-window:SetOnlyHits(true);
 print('PASS: a filter-empty area keeps its dimmed selection, names the area and the next chance, and both actions work');
 
 -- 14. Free tree space means all areas; the tree foot expands and collapses.
 window:ClearFilters();
-window:SetOnlyHits(true);
 window.expanded = {};
 window.searchExpanded = {};
 window.areaPath = false;
@@ -3337,111 +3409,287 @@ assert(window.characterButton:IsVisible() == true, "a refreshed multi-character 
 print('PASS: character switch appears only with two characters, lists names with current marked, requests ShowCharacter and cuts long names without overlap');
 ''')
     lua.execute(r"""
--- 0.8 structure: topic/type popup, counts matching the list, chips, detail fields.
+-- 0.8.1 filters: one opener, one dialog with topics/deed types/classes and live
+-- counts, chips, Reset/Apply, and the removed header topic popup / Hits-only.
 local MQL, window, M, S = MagicQuestLog, MagicQuestLog.window, MagicQuestLog.Model, MagicQuestLog.strings;
 local function findRecord(list, id)
 	for _, record in ipairs(list) do if record.id == id then return record end end
 end
-local function popupRow(group, key)
-	local popup = rawget(window, "topicPopupWindow");
-	if popup == nil then return nil end
-	for _, row in ipairs(window.topicRows or {}) do
-		if row:IsVisible() and row.group == group and row.key == key then return row end
+local function waitRebuild()
+	gameTime = gameTime + 0.1;
+	window.Update();
+end
+local function chipNamed(text)
+	for _, chip in ipairs(window.chipButtons) do
+		if chip:IsVisible() and chip:GetText() == "× " .. text then return chip end;
 	end
 end
-local function rowCount(row)
-	if row == nil then return nil end
-	return tonumber(string.match(row:GetText(), "(%d+)$"));
+local function filterButtonBase()
+	return (string.gsub(S.questfilter, "%s*…%s*$", ""));
+end
+local function assertButtonCount(n)
+	local want = n == 0 and S.questfilter or (filterButtonBase() .. " (" .. tostring(n) .. ") …");
+	assert(window.questFilterButton:GetText() == want,
+		"filter button label: " .. tostring(window.questFilterButton:GetText()) .. " vs " .. want);
+	assert(window.questFilterButton:IsActive() == (n > 0), "filter button active marking");
+end
+assert(rawget(window, "topicButton") == nil and rawget(window, "topicPopupWindow") == nil
+	and rawget(window, "topicRows") == nil, "the old topic popup is completely gone");
+assert(rawget(window, "onlyHits") == nil and rawget(window, "onlyHitsButton") == nil
+	and rawget(window, "SetOnlyHits") == nil, "Hits only is completely gone");
+for _, language in ipairs({ "de", "en", "fr" }) do
+	local strings = MQL.Strings[language];
+	assert(strings.onlyhits == nil, "onlyhits removed in " .. language);
+	for _, key in ipairs({ "questfilter", "statusopen", "statusrunning", "statusdone", "filterall",
+		"allclear", "topiclabel", "deedtypelabel", "classlabel", "filterreset", "filterapply" }) do
+		assert(type(strings[key]) == "string" and strings[key] ~= "",
+			"missing filter string " .. language .. " " .. key);
+	end
 end
 window:SetKind("quests");
-window:ClearFilters();
 window.areaPath = false;
+window:ClearFilters();
+window.query = "";
+window.searchBox:SetText("");
 window.expanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
-assert(window.topicButton:GetText() == S.topiclabel .. ": " .. S.filterall .. " ▾",
-	"quest topic button label: " .. tostring(window.topicButton:GetText()));
-assert(window.questFilterChecks.mTaskboard == nil, "task-board hook moved into the topic popup");
-assert(window.topicButton:GetLeft() + window.topicButton:GetWidth() <= window.questFilterButton:GetLeft(),
-	"topic button sits in the header before the filter dialog button");
-window:CloseTopicPopup();
-window.topicButton.Click();
-local popup = rawget(window, "topicPopupWindow");
-assert(popup ~= nil and popup:IsVisible(), "topic button opens the popup");
-local named = 0;
-for _, row in ipairs(window.topicRows or {}) do if row:IsVisible() then named = named + 1; end end
-assert(named >= 15, "all occurring quest topics offered: " .. tostring(named));
-local taskRow, taskCount = popupRow("topic", "task"), rowCount(popupRow("topic", "task"));
-assert(taskRow ~= nil and taskCount ~= nil and taskCount > 0, "task option carries a count");
-taskRow.Click();
-assert(window.questTopics.task == true, "clicking a topic selects it");
-assert(string.find(window.topicButton:GetText(), S.topiclabel .. ": 1 ▾", 1, true) ~= nil,
-	"button names the active selection: " .. tostring(window.topicButton:GetText()));
-window:Rebuild(true);
-assert(window.shownResults == taskCount, "visible list matches the popup count: "
-	.. tostring(window.shownResults) .. " vs " .. tostring(taskCount));
-assert(window.root.hits.all == taskCount, "tree counter matches the popup count");
-local taskChip = nil;
-for _, chip in ipairs(window.chipButtons) do
-	if chip:IsVisible() and string.find(chip:GetText(), S.topicNames.task, 1, true) ~= nil then taskChip = chip; end
+window:Layout();
+assertButtonCount(0);
+window.questFilterButton.Click();
+local dialog = window.questFilterWindow;
+assert(dialog ~= nil and dialog:IsVisible(), "the one filter button opens the dialog");
+assert(dialog.titleLabel:GetText() == S.questfiltertitle .. " – " .. S.quests,
+	"quest dialog title: " .. tostring(dialog.titleLabel:GetText()));
+-- Quest topics: every occurring tp value in Model.QuestTopics order, localized
+-- label, hit count, two-column row with the box/count.
+local topicRows = window.filterRows.topic;
+local offered, seenKeys = 0, {};
+local previousIndex = 0;
+local topicOrder = {};
+for index, key in ipairs(M.QuestTopics) do topicOrder[key] = index; end
+for _, row in ipairs(window.filterFacetRows) do
+	offered = offered + 1;
+	assert(row.group == "topic", "quest dialog lists only topics");
+	assert(seenKeys[row.key] == nil, "topic listed once");
+	seenKeys[row.key] = true;
+	assert(topicOrder[row.key] ~= nil, "topic order value: " .. tostring(row.key));
+	assert(topicOrder[row.key] > previousIndex, "topics follow Model.QuestTopics order");
+	previousIndex = topicOrder[row.key];
+	assert(row.label:GetText() == (S.topicNames[row.key] or row.key), "localized topic label");
+	assert(row.count ~= nil, "each topic row carries a hit count");
 end
+assert(offered >= 15, "all occurring quest topics offered: " .. tostring(offered));
+local taskRow = topicRows.task;
+assert(taskRow ~= nil and taskRow:IsChecked() == false, "task board row offered, unchecked");
+local topicCounts = window:FacetCounts("topics", "tp");
+local taskCount = topicCounts.task;
+assert(taskCount ~= nil and taskCount > 0, "task board has a count");
+assert(taskRow:GetCount() == taskCount, "task row count matches FacetCounts: "
+	.. tostring(taskRow:GetCount()) .. " vs " .. tostring(taskCount));
+assert(window.filterClearButtons.topic:IsVisible()
+	and window.filterClearButtons.topic:GetText() == S.allclear, "Clear all is offered for the topic group");
+-- Toggling in the dialog updates counts and draft only; no list rebuild, no chip,
+-- no button count before Apply.
+local rootBefore, shownBefore = window.root, window.shownResults;
+taskRow.Click();
+assert(taskRow:IsChecked(), "clicking a topic row selects it in the draft");
+assert(window.root == rootBefore and window.shownResults == shownBefore,
+	"toggling in the dialog does not rebuild the tree or list");
+assert(window.questTopics == nil or window.questTopics.task ~= true, "draft is not applied yet");
+assert(chipNamed(S.topicNames.task) == nil, "no chip before Apply");
+assertButtonCount(0);
+assert(taskRow:GetCount() == taskCount, "own topic group is excluded from its counts");
+-- Another dialog control updates the topic counts live.
+local dailyRow = window.questFilterChecks.mDaily;
+dailyRow:SetChecked(true);
+local expectedDaily = window:FacetCounts("topics", "tp", window:DialogState());
+assert(taskRow:GetCount() == (expectedDaily.task or 0), "daily merit updates topic counts: "
+	.. tostring(taskRow:GetCount()) .. " vs " .. tostring(expectedDaily.task or 0));
+dailyRow:SetChecked(false);
+assert(taskRow:GetCount() == taskCount, "unchecking returns the original count");
+-- Apply one topic.
+window.filterApply.Click();
+assert(not dialog:IsVisible(), "Apply closes the dialog");
+waitRebuild();
+assert(window.questTopics.task == true, "task topic applied");
+assert(window.shownResults == taskCount, "visible list matches the row count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(taskCount));
+assert(window.root.hits.all == taskCount, "tree counter matches the row count");
+assertButtonCount(1);
+local taskChip = chipNamed(S.topicNames.task);
 assert(taskChip ~= nil, "active topic appears as a chip");
--- multi-select: event adds its own count; the visible list is the sum.
-local eventCount = rowCount(popupRow("topic", "event"));
-assert(eventCount ~= nil and eventCount > 0, "event option carries a count");
-popupRow("topic", "event").Click();
-assert(window.questTopics.task == true and window.questTopics.event == true, "multi-select keeps both topics");
-window:Rebuild(true);
+assert(savedSettings.questTopics ~= nil and savedSettings.questTopics.task == true,
+	"applied topics are saved");
+-- Multi-select: event adds its own count, Apply lists the sum.
+window.questFilterButton.Click();
+taskRow = window.filterRows.topic.task;
+assert(taskRow:IsChecked(), "reopening shows the applied topic");
+local eventRow = window.filterRows.topic.event;
+assert(eventRow ~= nil and not eventRow:IsChecked());
+local eventCount = eventRow:GetCount();
+assert(eventCount > 0, "event topic count");
+eventRow.Click();
+assert(taskRow:IsChecked() and eventRow:IsChecked(), "multi-select keeps both topics");
+window.filterApply.Click();
+waitRebuild();
 assert(window.shownResults == taskCount + eventCount, "two topics list their sum: "
 	.. tostring(window.shownResults) .. " vs " .. tostring(taskCount + eventCount));
-local eventChip = nil;
-for _, chip in ipairs(window.chipButtons) do
-	if chip:IsVisible() and string.find(chip:GetText(), S.topicNames.event, 1, true) ~= nil then eventChip = chip; end
-end
+assertButtonCount(2);
+local eventChip = chipNamed(S.topicNames.event);
 assert(eventChip ~= nil, "second topic appears as its own chip");
 eventChip.Click();
-gameTime = gameTime + 0.1;
-window.Update();
-assert(window.questTopics.event == nil and window.questTopics.task == true, "removing one chip keeps the other topic");
-window:Rebuild(true);
+waitRebuild();
+assert(window.questTopics.event == nil and window.questTopics.task == true,
+	"removing one chip keeps the other topic");
+assertButtonCount(1);
 assert(window.shownResults == taskCount, "list returns to the remaining topic");
+-- Reset clears the draft, including topics, but applies only on Apply.
+window.questFilterButton.Click();
+taskRow = window.filterRows.topic.task;
+assert(taskRow:IsChecked(), "reopened task topic is checked");
+window.filterReset.Click();
+assert(not taskRow:IsChecked(), "Reset clears topic choices in the dialog");
+assert(window.questTopics.task == true and window.shownResults == taskCount,
+	"Reset alone does not change the applied list");
+assertButtonCount(1);
+local clearedCounts = window:FacetCounts("topics", "tp", window:DialogState());
+assert(taskRow:GetCount() == (clearedCounts.task or 0), "Reset recalculates the counts");
+window.filterApply.Click();
+waitRebuild();
+assert(next(window.questTopics) == nil, "Apply after Reset clears the applied topics");
+assert(chipNamed(S.topicNames.task) == nil, "no topic chip after reset Apply");
+assertButtonCount(0);
+-- The dialog level band drives the same live counts and applies to the header.
+window.questFilterButton.Click();
+window.filterLevelFrom:SetText("10");
+window.filterLevelTo:SetText("20");
+window:UpdateFilterCounts();
+local levelCounts = window:FacetCounts("topics", "tp", window:DialogState());
+assert(window.filterRows.topic.task:GetCount() == (levelCounts.task or 0), "level draft updates counts");
+window.filterApply.Click();
+waitRebuild();
+assert(window.minLevel == 10 and window.maxLevel == 20 and window.levelFrom:GetText() == "10"
+	and window.levelTo:GetText() == "20", "dialog level applies to header");
+assertButtonCount(1);
 window:ClearFilters();
-window:CloseTopicPopup();
--- Deeds: type facet and class facet, counts with all other filters.
+assertButtonCount(0);
+
+-- Deeds: type and class each as a multi-select with counts and Clear all.
 window:SetKind("deeds");
-window:ClearFilters();
 window.areaPath = false;
-window:Rebuild(true);
-assert(window.topicButton:GetText() == S.deedtypelabel .. ": " .. S.filterall .. " ▾",
-	"deed type button label: " .. tostring(window.topicButton:GetText()));
-window:CloseTopicPopup();
-window.topicButton.Click();
-local classTypeRow = popupRow("type", "class");
-local classTypeCount = rowCount(classTypeRow);
-assert(classTypeRow ~= nil and classTypeCount ~= nil and classTypeCount > 0, "deed type option carries a count");
-classTypeRow.Click();
-window:Rebuild(true);
-assert(window.shownResults == classTypeCount, "deed type list matches the popup count: "
-	.. tostring(window.shownResults) .. " vs " .. tostring(classTypeCount));
-assert(window.deedFilters.types["class"] == true, "deed type selection stored");
-local hunterRow = popupRow("class", "Hunter");
-local hunterCount = rowCount(hunterRow);
-assert(hunterRow ~= nil and hunterCount ~= nil and hunterCount > 0, "class facet offered with a count");
-hunterRow.Click();
-window:Rebuild(true);
-assert(window.deedFilters.classes.Hunter == true, "deed class selection stored");
-assert(window.shownResults == hunterCount, "class facet count matches the list: "
-	.. tostring(window.shownResults) .. " vs " .. tostring(hunterCount));
-local typeChip, classChip = false, false;
-for _, chip in ipairs(window.chipButtons) do
-	if chip:IsVisible() then
-		if string.find(chip:GetText(), S.deedTypeNames["class"], 1, true) ~= nil then typeChip = true; end
-		if string.find(chip:GetText(), S.classNames.Hunter, 1, true) ~= nil then classChip = true; end
-	end
-end
-assert(typeChip and classChip, "deed type and class appear as chips");
 window:ClearFilters();
-window:CloseTopicPopup();
+assertButtonCount(0);
+window.questFilterButton.Click();
+assert(dialog.titleLabel:GetText() == S.questfiltertitle .. " – " .. S.deeds,
+	"deed dialog title: " .. tostring(dialog.titleLabel:GetText()));
+local typeRows, classRows = window.filterRows.type, window.filterRows.class;
+local typeOffered, classOffered = 0, 0;
+for _ in pairs(typeRows) do typeOffered = typeOffered + 1; end
+for _ in pairs(classRows) do classOffered = classOffered + 1; end
+assert(typeOffered >= 7 and classOffered >= 10, "deed types and classes offered: "
+	.. tostring(typeOffered) .. "/" .. tostring(classOffered));
+assert(typeRows["class"] ~= nil and typeRows["class"].label:GetText() == S.deedTypeNames["class"],
+	"deed type localized");
+assert(classRows.Hunter ~= nil and classRows.Hunter.label:GetText() == S.classNames.Hunter,
+	"deed class localized");
+local typeCountsAll = window:FacetCounts("types", "ty");
+local classCountsAll = window:FacetCounts("classes", "cl");
+assert(typeRows["class"]:GetCount() == typeCountsAll["class"], "type row count matches FacetCounts");
+assert(classRows.Hunter:GetCount() == classCountsAll.Hunter, "class row count matches FacetCounts");
+assert(window.filterClearButtons.type:IsVisible() and window.filterClearButtons.class:IsVisible(),
+	"Clear all for both deed groups");
+-- Toggling a type updates class counts in the draft, without touching the list.
+local rootBeforeDeed, shownBeforeDeed = window.root, window.shownResults;
+local classTypeRow = typeRows["class"];
+local classTypeCount = classTypeRow:GetCount();
+classTypeRow.Click();
+assert(classTypeRow:IsChecked());
+assert(window.root == rootBeforeDeed and window.shownResults == shownBeforeDeed,
+	"toggling a deed facet does not rebuild the list");
+assert(window.deedFilters.types["class"] ~= true and window.deedFilters.classes.Hunter == nil,
+	"deed draft is not applied yet");
+assertButtonCount(0);
+assert(chipNamed(S.deedTypeNames["class"]) == nil);
+assert(classTypeRow:GetCount() == classTypeCount, "own deed type group is excluded from its counts");
+local expectedClass = window:FacetCounts("classes", "cl", window:DialogState());
+assert(classRows.Hunter:GetCount() == (expectedClass.Hunter or 0),
+	"class counts follow the draft type: " .. tostring(classRows.Hunter:GetCount())
+	.. " vs " .. tostring(expectedClass.Hunter or 0));
+-- Toggling a class updates type counts in the draft.
+local hunterRow = classRows.Hunter;
+hunterRow.Click();
+assert(hunterRow:IsChecked());
+local expectedType = window:FacetCounts("types", "ty", window:DialogState());
+assert(classTypeRow:GetCount() == (expectedType["class"] or 0),
+	"type counts follow the draft class: " .. tostring(classTypeRow:GetCount())
+	.. " vs " .. tostring(expectedType["class"] or 0));
+window.filterApply.Click();
+waitRebuild();
+assert(window.deedFilters.types["class"] == true and window.deedFilters.classes.Hunter == true,
+	"deed type and class selections stored");
+assert(window.shownResults == (expectedClass.Hunter or 0), "deed list matches the class count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(expectedClass.Hunter or 0));
+assertButtonCount(2);
+local typeChip = chipNamed(S.deedTypeNames["class"]);
+local classChip = chipNamed(S.classlabel .. ": " .. S.classNames.Hunter);
+assert(typeChip ~= nil and classChip ~= nil, "deed type and class appear as chips");
+-- Chips remove one facet immediately.
+typeChip.Click();
+waitRebuild();
+assert(window.deedFilters.types["class"] ~= true and window.deedFilters.classes.Hunter == true,
+	"removing the type chip keeps the class");
+assertButtonCount(1);
+assert(chipNamed(S.deedTypeNames["class"]) == nil);
+classChip = chipNamed(S.classlabel .. ": " .. S.classNames.Hunter);
+assert(classChip ~= nil);
+classChip.Click();
+waitRebuild();
+assert(window.deedFilters.classes.Hunter ~= true, "class chip clears its facet");
+assertButtonCount(0);
+assert(chipNamed(S.classlabel .. ": " .. S.classNames.Hunter) == nil);
+-- Clear all clears one draft group; Slayer + Reputation -> Filter (2).
+window.questFilterButton.Click();
+typeRows = window.filterRows.type;
+local slayerRow, reputationRow = typeRows.slayer, typeRows.reputation;
+assert(slayerRow ~= nil and reputationRow ~= nil);
+slayerRow.Click();
+reputationRow.Click();
+assert(slayerRow:IsChecked() and reputationRow:IsChecked());
+assert(window.deedFilters.types.slayer ~= true, "clear-all test keeps applied state clean");
+local clearType = window.filterClearButtons.type;
+clearType.Click();
+assert(not slayerRow:IsChecked() and not reputationRow:IsChecked(),
+	"Alle abwählen clears the group in the dialog");
+assertButtonCount(0);
+slayerRow.Click();
+reputationRow.Click();
+local slayerCount, reputationCount = slayerRow:GetCount(), reputationRow:GetCount();
+window.filterApply.Click();
+waitRebuild();
+assert(window.shownResults == slayerCount + reputationCount, "two deed types list their sum");
+assertButtonCount(2);
+assert(chipNamed(S.deedTypeNames.slayer) ~= nil and chipNamed(S.deedTypeNames.reputation) ~= nil,
+	"Slayer and Reputation appear as chips");
+-- Reward draft updates facet counts; Reset clears type, class and rewards on Apply.
+window.questFilterButton.Click();
+window.filterClearButtons.type.Click();
+classRows = window.filterRows.class;
+local rewardItem = window.rewardChecks.i;
+rewardItem:SetChecked(true);
+assert(rewardItem:IsChecked());
+local expectedReward = window:FacetCounts("classes", "cl", window:DialogState());
+assert(classRows.Hunter:GetCount() == (expectedReward.Hunter or 0), "reward draft updates class counts");
+local classHunterCount = classRows.Hunter:GetCount();
+window.filterReset.Click();
+assert(not rewardItem:IsChecked(), "Reset clears reward choices");
+assert(window.deedFilters.types.slayer == true, "Reset does not apply before Apply");
+assertButtonCount(2);
+window.filterApply.Click();
+waitRebuild();
+assert(next(window.deedFilters.types) == nil and next(window.deedFilters.classes) == nil
+	and next(window.deedFilters.rewards) == nil, "Reset clears deed types, classes and rewards");
+assertButtonCount(0);
 -- Detail fields: min level beside level, deed type, class, localized tab; no invented group label.
 local deed = findRecord(MQL.catalogs.deeds, "700001DA");
 window:ShowDetails(deed);
@@ -3464,6 +3712,8 @@ local qtext = window:DetailText();
 assert(string.find(qtext, S.topiclabel .. ": " .. S.topicNames.event, 1, true) ~= nil, "quest topic row");
 assert(string.find(qtext, S.eventlabel .. ": " .. S.eventNames.yule, 1, true) ~= nil, "event row");
 assert(string.find(qtext, S.minlevel .. ":") == nil, "quest without ml shows no empty minimum-level row");
+local anchorDeed = findRecord(MQL.catalogs.deeds, "700624DE");
+assert(anchorDeed ~= nil, "anchor 700624DE still in the deed catalog");
 for _, language in ipairs({ "de", "en", "fr" }) do
 	local strings = MQL.Strings[language];
 	assert(type(strings.topiclabel) == "string" and type(strings.deedtypelabel) == "string"
@@ -3471,11 +3721,54 @@ for _, language in ipairs({ "de", "en", "fr" }) do
 	for _, key in ipairs(M.QuestTopics) do assert(strings.topicNames[key] ~= nil, "topic label " .. language .. " " .. key); end
 	for _, key in ipairs(M.DeedTypes) do assert(strings.deedTypeNames[key] ~= nil, "deed type label " .. language .. " " .. key); end
 	for _, key in ipairs(M.DeedClasses) do assert(strings.classNames[key] ~= nil, "class label " .. language .. " " .. key); end
-	for _, key in ipairs({ "Burglar", "Hunter", "Lore-master" }) do assert(strings.deedTabs ~= nil, "deed tabs " .. language); end
+	assert(strings.onlyhits == nil, "removed onlyhits string in " .. language);
+	for _, key in ipairs({ "allclear", "filterreset", "filterapply", "filtergroup", "filtermerits",
+		"filterlevelfrom", "filterlevelto", "filterhint", "filteravailable" }) do
+		assert(type(strings[key]) == "string" and strings[key] ~= "", "filter label " .. language .. " " .. key);
+	end
 end
 window:ClearFilters();
 window:SetKind("quests");
-print('PASS: header topic/type popup counts match the visible list, multi-select chips remove one by one, new detail fields localized in DE/EN/FR');
+-- Schema 2 in the window: hidden areas never draw a node; persisted old area
+-- selection/expanded paths resolve through Structure.aliases.
+local structure = MagicQuestLog.Data.structure;
+local oldKey = "area:Central Gondor:Lower Lebennin";
+local newKey = structure.aliases[oldKey];
+assert(newKey == "area:Lebennin:Lower Lebennin", "alias table: " .. tostring(newKey));
+local newZone = structure.parents[newKey];
+local newRegion = structure.parents[newZone];
+local newPath = "|0/" .. newRegion .. "1/" .. newZone .. "2/" .. newKey;
+local oldPath = "|0/region:Gondor1/zone:Central Gondor2/" .. oldKey;
+window.areaPath = oldPath;
+window.expanded = { [oldPath] = true };
+window.searchExpanded = { [oldPath] = true };
+window.treeCacheKey = false;
+window:Rebuild(true);
+assert(window.areaPath == newPath, "old areaPath resolved: " .. tostring(window.areaPath));
+assert(window.expanded[newPath] == true and window.searchExpanded[newPath] == true,
+	"old expanded/searchExpanded paths resolved");
+assert(window.expanded[oldPath] == nil and window.searchExpanded[oldPath] == nil,
+	"old paths are gone after migration");
+assert(window.areaNodes[newPath] ~= nil, "canonical area path exists in the rebuilt tree");
+window.areaPath = false;
+window.expanded = { ["|0/region:Eriador"] = true, ["|0/region:Eriador1/zone:Bree-land"] = true };
+window.searchExpanded = {};
+window:Rebuild(true);
+local hiddenNodeShown = false;
+for _, rowData in ipairs(window.rows) do
+	if string.find(rowData.control.path, "Eyes and Guard Tavern", 1, true) then hiddenNodeShown = true; end
+end
+assert(not hiddenNodeShown, "no hidden client area node in the window tree");
+local breeNode = window.root.children["region:Eriador"].children["zone:Bree-land"];
+local breeHasHiddenQuest = false;
+for _, record in ipairs(breeNode.items or {}) do
+	if record.id == "7001B574" then breeHasHiddenQuest = true; end
+end
+assert(breeHasHiddenQuest, "quest with a hidden-area reference sits directly in Bree-land");
+window.expanded = {};
+window:ClearFilters();
+print('PASS: one filter opener; one dialog holds topics/deed types/classes with live FacetCounts, Apply/Reset/chips, and localized labels');
+print('PASS: schema 2 window state resolves old area paths through aliases and never draws hidden area nodes');
 """)
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')

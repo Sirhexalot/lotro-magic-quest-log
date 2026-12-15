@@ -235,6 +235,48 @@ assert(anchor.minLevel == 39 and anchor.deedTypeText == S.deedTypeNames["class"]
 	and anchor.deedGroupText == nil, "deed detail parts")
 local summary = M.NodeSummary(bree, S, completed, 150, {})
 assert(string.find(summary, S.available .. ":", 1, true), "summary lists available")
+-- Schema 2: hidden area keys are dropped, aliases resolve, and colon/multi-zone
+-- keys follow the parent table rather than a naive colon split.
+local miniParents = {
+	["zone:Zone"] = "region:R", ["area:Zone:A"] = "zone:Zone", ["zone:Other"] = "region:R",
+	["area:Other:A"] = "zone:Other",
+	["zone:Tales of Yore: Azanulbizar"] = "region:R",
+	["area:Tales of Yore: Azanulbizar:Sub"] = "zone:Tales of Yore: Azanulbizar",
+};
+local miniLabels = {};
+for key in pairs(miniParents) do miniLabels[key] = key; end
+miniLabels["region:R"] = "R"; miniLabels["zone:Zone"] = "Zone"; miniLabels["area:Zone:A"] = "A";
+miniLabels["zone:Other"] = "Other"; miniLabels["area:Other:A"] = "A";
+miniLabels["zone:Tales of Yore: Azanulbizar"] = "Tales";
+miniLabels["area:Tales of Yore: Azanulbizar:Sub"] = "Sub";
+local miniStructure = { parents = miniParents, labels = { en = miniLabels, de = miniLabels, fr = miniLabels },
+	hidden = { ["area:Zone:Test"] = true },
+	aliases = { ["area:Old:A"] = "area:Zone:A" } };
+local miniRecords = {
+	{ id = "70004001", name = "hidden area", l = "10", ty = "explorer",
+		p = { { k = "region:R", n = "R" }, { k = "zone:Zone", n = "Zone" } },
+		rg = { "region:R" }, zn = { "zone:Zone" }, ar = { "area:Zone:Test" } },
+	{ id = "70004002", name = "old alias", l = "10", ty = "explorer",
+		p = { { k = "region:R", n = "R" }, { k = "zone:Zone", n = "Zone" } },
+		rg = { "region:R" }, zn = { "zone:Zone" }, ar = { "area:Old:A" } },
+	{ id = "70004003", name = "colon zone", l = "10", ty = "explorer",
+		p = { { k = "region:R", n = "R" }, { k = "zone:Tales of Yore: Azanulbizar", n = "Tales" } },
+		rg = { "region:R" }, zn = { "zone:Tales of Yore: Azanulbizar" },
+		ar = { "area:Tales of Yore: Azanulbizar:Sub" } },
+};
+local miniRoot = M.Build(miniRecords, "", S, {}, {}, { kind = "deeds", structure = miniStructure });
+local zoneZone = miniRoot.children["region:R"].children["zone:Zone"];
+assert(zoneZone.children["area:Zone:Test"] == nil, "hidden area node must not be built");
+local fallbackFound = false;
+for _, record in ipairs(zoneZone.items or {}) do if record.id == "70004001" then fallbackFound = true; end end
+assert(fallbackFound, "hidden-area entry sits directly in its zone");
+local aliasNode = zoneZone.children["area:Zone:A"];
+assert(aliasNode ~= nil and aliasNode.items[1].id == "70004002", "old area key resolved through aliases");
+local colonZone = miniRoot.children["region:R"].children["zone:Tales of Yore: Azanulbizar"];
+assert(colonZone ~= nil and colonZone.children["area:Tales of Yore: Azanulbizar:Sub"] ~= nil,
+	"zone and area key containing a colon stays intact");
+assert(M.CanonicalPlaceKey("area:Old:A", miniStructure.aliases) == "area:Zone:A", "canonical key helper");
+print("PASS: schema 2 hidden/alias/colon keys in Model.Build")
 print("PASS: filter (" .. avail.total .. " available of " .. all.total .. "), area search, level range "
 	.. bree.range .. ", requirements, spoiler-free details, counter 44/75, chain, daily, LOTRO points, three tree levels with list sections, unknown requirements left out, area summary")
 ''')

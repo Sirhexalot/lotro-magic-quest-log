@@ -197,8 +197,6 @@ function MagicQuestLog.Unload()
 		window.pendingWork, window.pendingQuery, window.pendingLevel = false, false, false;
 		window:SetWantsUpdates(false);
 		if window.questFilterWindow ~= nil then window.questFilterWindow:SetVisible(false); end
-		local popup = rawget(window, "topicPopupWindow");
-		if popup ~= nil then popup:SetVisible(false); end
 		local list = rawget(window, "characterListWindow");
 		if list ~= nil then list:SetVisible(false); end
 		window:SetVisible(false);

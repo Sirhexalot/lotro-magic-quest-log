@@ -619,6 +619,20 @@ function M.IsChronicle(record)
 	return false;
 end
 
+
+--- Resolve a persisted old area key through the catalogue's area_aliases.
+--- Keys are never split at a colon (zone names may contain one); the table is
+--- authoritative and chains are followed.
+function M.CanonicalPlaceKey(key, aliases)
+	if type(key) ~= "string" or type(aliases) ~= "table" then return key; end
+	local seen = 0;
+	while aliases[key] ~= nil and seen < 16 do
+		key = aliases[key];
+		seen = seen + 1;
+	end
+	return key;
+end
+
 function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
@@ -674,6 +688,8 @@ function M.Build(records, query, strings, completed, context, options)
 	local labels = options.labels or (structure and structure.labels and
 		(structure.labels[language] or structure.labels.en)) or {};
 	local parents = options.parents or (structure and structure.parents) or {};
+	local aliases = options.aliases or (structure and structure.aliases) or {};
+	local hiddenPlaces = options.hidden or (structure and structure.hidden) or {};
 	local placeCache = {};
 	local function placeName(key)
 		local shown = placeCache[key];
@@ -751,6 +767,24 @@ function M.Build(records, query, strings, completed, context, options)
 	end
 	local byId = {};
 	for _, record in ipairs(records or {}) do
+		-- Canonicalize persisted/legacy area keys through area_aliases and drop
+		-- hidden client test/placeholder areas: no hidden node may enter the tree.
+		for _, field in ipairs({ "rg", "zn", "ar" }) do
+			local values = record[field];
+			if type(values) == "table" then
+				local resolved, changed = {}, false;
+				for _, placeKey in ipairs(values) do
+					local canonical = M.CanonicalPlaceKey(placeKey, aliases);
+					if canonical ~= placeKey or hiddenPlaces[canonical] == true or hiddenPlaces[placeKey] == true then
+						changed = true;
+					end
+					if hiddenPlaces[canonical] ~= true and hiddenPlaces[placeKey] ~= true then
+						resolved[#resolved + 1] = canonical;
+					end
+				end
+				if changed then record[field] = resolved; end
+			end
+		end
 		-- One recorded flag, so the filters never have to inspect a translated label.
 		record.tb = M.IsTaskBoard(record) or nil;
 		record.epic = (pathHas(record, "theme:epic") or record.tp == "epic") or nil;
@@ -1048,13 +1082,22 @@ function M.Build(records, query, strings, completed, context, options)
 							contribute(regionNode, record, shown, counts, finished, eligible, underway, flags);
 							local zoneNode = ensureNode(regionNode, zoneKey, placeName(zoneKey), nil);
 							contribute(zoneNode, record, shown, counts, finished, eligible, underway, flags);
+							-- Parent from Structure/area_tree is authoritative; the prefix
+							-- is only a fallback for small synthetic catalogues without a
+							-- Structure index. Keys are never split at a colon: a zone
+							-- name may itself contain one ("Tales of Yore: Azanulbizar").
 							local zoneBody = string.sub(zoneKey, 6);
 							local prefix = "area:" .. zoneBody .. ":";
 							local matched = {};
 							for _, areaKey in ipairs(areas) do
-								if string.sub(areaKey, 1, #prefix) == prefix or parents[areaKey] == zoneKey then
-									matched[#matched + 1] = areaKey;
+								local parent = parents[areaKey];
+								local inZone;
+								if parent ~= nil then
+									inZone = parent == zoneKey;
+								else
+									inZone = string.sub(areaKey, 1, #prefix) == prefix;
 								end
+								if inZone then matched[#matched + 1] = areaKey; end
 							end
 							if #matched > 0 then
 								for _, areaKey in ipairs(matched) do
