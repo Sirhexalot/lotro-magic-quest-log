@@ -28,10 +28,22 @@ The 0.8.1 archive is built, not uploaded (15 December 2026):
 Its catalog comes from the published schema-2 build 2026-12-15 (15,128 quests
 and 5,530 deeds per language, 724 area-tree keys with 8 hidden client nodes
 filtered, 21 `area_aliases`; `Structure.lua` included). The filter redesign has
-one Filter button and one dialog with live topic/deed-type/class counts; Hits
-only is gone and empty branches stay dimmed and collapsed. `Data/Progress.lua`
-is left out. Nothing has been uploaded or published; the public description
-(currently 0.6.0) still needs a new version before any upload.
+one Filter button and one dialog with live topic/deed-type/class counts.
+`Data/Progress.lua` is left out. Nothing has been uploaded or published; the
+public description (currently 0.6.0) still needs a new version before any upload.
+
+The 0.8.2 archive is built, not uploaded (15 December 2026):
+`dist/MagicQuestLog-0.8.2.zip`, 113 files, 17.0 MiB (17,802,668 bytes), SHA-256
+`1e329871a7b2663d54a33cd4fb914d4e54a515a5e0c0a94deb3fd6ee36f0ea30`.
+Catalog unchanged from 0.8.1 (schema-2 build 2026-12-15, 15,128 quests and 5,530
+deeds per language, `Structure.lua` included, 21 `area_aliases`, 8 hidden client
+area keys filtered through the structure index). Filter actions now reuse
+dataset-level normalization/flags and one combined facet pass per update;
+empty branches with 0 hits are hidden automatically when narrowed, while the
+chosen area and its path stay visible. `Data/Progress.lua` is left out; its
+installed hash is unchanged (`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`).
+Nothing has been uploaded or published; the public description (currently
+0.6.0) still needs a new version before any upload.
 The 0.5.5 BBCode file and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,

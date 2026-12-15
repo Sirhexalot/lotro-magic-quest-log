@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 15.12.2026, Version 0.8.1. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.8.2. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -68,8 +68,30 @@ unter „Checks“; sie brauchen die `lupa`-Umgebung unter `.venv/`.
   Gebiet und ohne die eigene Gruppe. Umschalten berechnet nur die Zahlen neu;
   erst Übernehmen wendet an und speichert, Zurücksetzen leert die
   Dialogauswahl bis zum Übernehmen. Chips entfernen weiterhin sofort einzeln.
-- Leere Zweige bleiben bei aktivem Filter sichtbar, gedimmt und zugeklappt; das
-  gewählte Gebiet bleibt sichtbar.
+- Leere Zweige mit 0 Treffern werden bei aktivem Narrowing (Suche, Filter,
+  Status, Stufe u. ä.) automatisch ausgeblendet; das gewählte Gebiet und sein
+  Pfad bleiben sichtbar (gedimmt, wenn es keine Treffer hat). Ist der Baum
+  leer, werden keine Zweige erfunden; der bisherige Leer-Hinweis mit
+  Zurücksetzen und „Alle Gebiete“ bleibt. Es gibt keinen „Nur Treffer“-Schalter
+  und keinen solchen String.
+
+## Filterleistung (0.8.2)
+
+- `Model.Build` berechnet die Kanonisierung der Orts-Keys (`rg`/`zn`/`ar`
+  über `area_aliases`/`hidden`) und die abgeleiteten Datensatzflags (`tb`,
+  `epic`, `chronicle`, Quest-Gruppe/-Typ) einmal je Datensatz statt bei jedem
+  Such-, Filter- oder Baumdurchlauf; `M.Normalize` faltet Akzente in einem
+  UTF-8-Durchlauf. Die Filterprüfung liegt in einer gemeinsamen Funktion für
+  Baum und Zähler.
+- `Window:FacetCountsMany` lässt Aufgaben-Themen bzw. Taten-Typ und -Klasse in
+  einem leichten `Model.Build`-Durchlauf zählen (mehrere Facetten mit je
+  eigener `skip`-Gruppe). `UpdateFilterCounts` zählt nur die tatsächlich
+  betroffene Gruppe: ein Taten-Typ-Klick aktualisiert nur die Klassenzahlen,
+  ein Klassen-Klick nur die Typzahlen, ein Thema-Klick auf Aufgaben gar nichts
+  (die eigene Gruppe wird ohnehin übersprungen); mehrere Gruppen teilen einen
+  Durchlauf. Übernehmen und Chips bauen einmal den Baum. Der Regressionstest
+  in `tools/test_plugin.py` prüft das harte `Model.Build`-Aufrufbudget und die
+  exakte Gleichheit der kombinierten Zählung mit `FacetCounts`.
 
 ## Katalog-Schema 2 und Area-Migration (0.8.1)
 

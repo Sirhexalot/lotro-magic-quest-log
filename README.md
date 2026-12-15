@@ -56,13 +56,16 @@ Its **Progress** page also brings your older progress into the plugin (see below
   only takes effect on Apply. Active filters appear as removable chips that clear
   one at a time immediately. Bounds are stored as whole numbers in text, so a
   German client's decimal comma cannot break the settings file.
-- **Structure and filter stay apart.** The tree always keeps every area; a
-  search, level band, dialog filter or a status other than *all* only changes the
-  hit numbers: each branch then names its hits alone (no second number beside a
-  progress bar) and empty branches stay visible, dimmed and closed. Nothing is
-  hidden. The chosen area stays in the tree even when it has no hits. **Expand
-  all** and **Collapse all** under the tree open or close every level; clicking
-  the free space below the last branch returns to *All areas*.
+- **Structure and filter stay apart.** The model always keeps every area; a
+  search, level band, dialog filter or a status other than *all* narrows what
+  the tree draws. Each visible branch then names its hits alone (no second
+  number beside a progress bar), and branches with zero hits are hidden
+  automatically — no separate toggle or string is needed. The chosen area and
+  the path down to it always stay visible (dimmed when they have no hits); when
+  nothing matches, the tree shows no rows and the existing empty line and reset
+  actions remain. **Expand all** and **Collapse all** under the tree open or
+  close every level; clicking the free space below the last branch returns to
+  *All areas*.
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.
@@ -624,7 +627,8 @@ The plugin's files and what each one does are listed in
 ```
 
 The plugin test drives the real window code against stubbed client classes:
-collapsed start, accent-insensitive search, details without raw placeholders,
+collapsed start, accent-insensitive search, the Model.Build call budget for
+filter dialog actions, hidden empty branches under narrowing, details without raw placeholders,
 wrapped rows, the map button and its one objectives switch, the tree counters and
 their hit numbers, settings stored as text, live completion from the quest and
 advancement channels, session plays and ruled-out alternatives kept out of the
@@ -637,13 +641,29 @@ how the list stacks rows — is checked in the game.
 
 ## Changes
 
+**0.8.2** — filter interactions are fast again and empty branches disappear.
+The 0.8.1 dialog recomputed full catalogue passes on every option click (two
+per deed update, one for every quest topic toggle) and every `Model.Build`
+re-ran area alias/canonicalization and the task-board, chronicle and path
+classification over all 15,128 quests and 5,530 deeds. 0.8.2 normalizes area
+keys and derives record flags once per dataset, folds accents in one UTF-8
+pass, matches filters through one shared routine and counts deed types and
+classes together in one lightweight pass (each skipping its own group);
+toggling a quest topic now needs no count pass at all. Live counts stay exact
+to `FacetCounts`. Under an active narrowing (search, level band, dialog filter
+or status other than *all*) branches with 0 hits are hidden automatically; the
+chosen area and its ancestor path stay visible (dimmed when empty), and an
+empty tree invents no rows. No new toggle or "Hits only" string is added.
+Tests cover the hard Model.Build call budget, exact combined facet counts and
+the pruned tree.
+
 **0.8.1** — one filter opener and one dialog for quests and deeds. The separate
 Topic / Deed type header button and its popup are gone; the **Filter …** button
 now names how many dialog filters are active, and the dialog holds the quest
 topic list or the deed type and class lists with live hit counts, Clear all,
 Apply and Reset. The header stays one row at 1080 and in compact mode (segmented
-status group, short status words on narrow windows, `Level [ ]–[ ]`); **Hits
-only** is removed, so empty branches always stay visible, dimmed and closed.
+status group, short status words on narrow windows, `Level [ ]–[ ]`); the
+separate **Hits only** control is removed.
 Catalogue data rebuilt from the published 2026-12-15 schema-2 build with the
 real area tree (638 area nodes, hidden test/placeholder nodes excluded, 21 old
 area keys resolved through `area_aliases` for saved state; 527 quests and 12
