@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 14.12.2026, Version 0.7.1. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.7.1. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -8,8 +8,8 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 | Datei | Aufgabe |
 |---|---|
 | `Main.lua` | Start, Client-Sprache, Katalogimport, `/mql`, Start-Icon, Fensteraufbau |
-| `Window.lua` | Fenster, Reiter (Taten derzeit hinter `SHOW_DEEDS = false` ausgeblendet), Baum, Suche, Filterleiste, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
-| `Model.lua` | Katalogmodell: Baumaufbau, Suche, Filter, epische Reihenfolge, Detailblöcke |
+| `Window.lua` | Fenster, Reiter (Taten derzeit hinter `SHOW_DEEDS = false` ausgeblendet), Baum, Suche, Filterleiste mit Thema-/Taten-Typ-Popup und Chips, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
+| `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, epische Reihenfolge, Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg` |
 | `Map.lua` | eigenes Kartenfenster: Client-Textur, Kartenrahmen, Markierungen, Eingangsbogen |
 | `Frame.lua` | gemeinsamer Fensterrahmen und flache Bedienelemente |
 | `Tooltip.lua` | Gegenstands- und Hinweis-Tooltips |
@@ -26,8 +26,9 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 `Data/` und `Resources/` liegen daneben:
 
 - `Data/` enthält den erzeugten Katalog (`Quests_*.lua`, `Deeds_*.lua`,
-  `QuestDetails_*.lua`), `MapIndex.lua`, `ItemIndex.lua`, `Landmarks.lua` und
-  `manifest.json`. Der Ordner ist in git ausgenommen und gehört in das
+  `QuestDetails_*.lua`), die Ortsnamen und Elternbeziehungen aus `area_tree`
+  (`Structure.lua`, erzeugt von `tools/build_structure_index.py`), `MapIndex.lua`,
+  `ItemIndex.lua`, `Landmarks.lua` und `manifest.json`. Der Ordner ist in git ausgenommen und gehört in das
   Release-Archiv. `Data/Progress.lua` ist persönlicher Altbestand und wird nie
   veröffentlicht oder überschrieben.
 - `Resources/` enthält die mitgelieferten 32-Bit-TGA-Symbole und
@@ -37,7 +38,7 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 ## Erzeugung und Prüfung
 
 `tools/rebuild-from-catalogue.command` schreibt den Katalog aus dem
-veröffentlichten neutralen Katalog neu. `tools/make_release.py` baut daraus das
+veröffentlichten neutralen Katalog neu und erzeugt dabei auch `Structure.lua`. `tools/make_release.py` baut daraus das
 ZIP. Die sieben Suiten stehen im README unter „Checks“; sie brauchen die
 `lupa`-Umgebung unter `.venv/`.
 

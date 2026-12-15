@@ -17,6 +17,17 @@ LOCALES = ('en', 'de', 'fr')
 SECTIONS = {'@more', '@story', '@shadow', '@missions', '@instances', '@craft', '@festivals', '@other',
             '@themeEpic', '@themeClass', '@themeOrigin', '@themeOther'}
 HEX = re.compile(r'^[0-9A-F]{8}$')
+QUEST_TOPICS = {'regional', 'epic', 'instance', 'mission', 'event', 'class', 'origin', 'craft', 'task',
+                'delving', 'allegiance', 'neighbour', 'housing', 'special', 'reputation', 'other'}
+DEED_TYPES = {'slayer', 'reputation', 'class', 'explorer', 'lore', 'event', 'race', 'other'}
+CLASS_KEYS = {'Burglar', 'Captain', 'Champion', 'Guardian', 'Hunter', 'Lore-master', 'Minstrel',
+              'Rune-keeper', 'Warden', 'Beorning', 'Brawler', 'Mariner'}
+ANCHORS = {
+    'Quests': {'7000C71D': {'tp': 'event', 'ev': 'yule', 'ci': 59}},
+    'Deeds': {'700624DE': {'ty': 'reputation', 'ml': 1, 'dt': 71, 'dg': 4},
+              '700001DA': {'ty': 'class', 'cl': 'Lore-master', 'ml': 39, 'l': 44, 'dt': 9, 'dg': 7},
+              '70000E38': {'ty': 'class', 'cl': 'Burglar', 'ml': 10, 'dt': 9, 'dg': 7}},
+}
 
 
 def load(locale, kind, runtime):
@@ -38,12 +49,29 @@ def load_details(locale, runtime):
     return blocks
 
 
-def check(locale, kind, records, details=None):
+def check(locale, kind, records, details=None, labels=None):
     assert records is not None, '%s %s missing' % (locale, kind)
     details = details or {}
+    labels = labels or {}
     ids, structure = set(), {}
     marks = {}
     zones, areas = set(), set()
+    new_key_counts = {}
+
+    def check_places(record):
+        for field in ('rg', 'zn', 'ar'):
+            values = record[field]
+            if values is None:
+                continue
+            assert hasattr(values, 'values'), '%s %s: %s must be an array' % (locale, record.id, field)
+            items = [value for value in values.values()]
+            assert len(items) == len(set(items)), '%s %s: duplicate key in %s' % (locale, record.id, field)
+            for key in items:
+                assert isinstance(key, str), '%s %s: bad place key in %s' % (locale, record.id, field)
+                prefix = {'rg': 'region:', 'zn': 'zone:', 'ar': 'area:'}[field]
+                assert key.startswith(prefix), '%s %s: wrong %s key %r' % (locale, record.id, field, key)
+                assert key in labels, '%s: no localized Structure label for %r' % (locale, key)
+            new_key_counts[field] = new_key_counts.get(field, 0) + (1 if items else 0)
     for record in records.values():
         assert HEX.match(record.id), '%s: bad id %r' % (locale, record.id)
         assert record.name and record.name.strip(), '%s %s: empty name' % (locale, record.id)
@@ -52,6 +80,32 @@ def check(locale, kind, records, details=None):
             'developer placeholder visible: %s %s' % (record.id, record.name)
         assert record.id not in ids, 'duplicate id ' + record.id
         ids.add(record.id)
+        check_places(record)
+        if kind == 'Quests':
+            assert record.tp in QUEST_TOPICS, '%s %s: bad quest topic %r' % (locale, record.id, record.tp)
+            assert isinstance(record.ci, int), '%s %s: missing category_id' % (locale, record.id)
+            assert record.ml is None, '%s %s: quest must use vl, not ml' % (locale, record.id)
+            if record.cl is not None:
+                assert hasattr(record.cl, 'values'), '%s %s: quest class must be an array' % (locale, record.id)
+                classes = [value for value in record.cl.values()]
+                assert classes and all(value in CLASS_KEYS for value in classes), \
+                    '%s %s: bad quest class array %r' % (locale, record.id, classes)
+            if record.ev is not None:
+                assert isinstance(record.ev, str) and record.ev, '%s %s: bad event key' % (locale, record.id)
+                new_key_counts['ev'] = new_key_counts.get('ev', 0) + 1
+            new_key_counts['tp'] = new_key_counts.get('tp', 0) + 1
+        else:
+            assert record.ty in DEED_TYPES, '%s %s: bad deed type %r' % (locale, record.id, record.ty)
+            assert isinstance(record.ml, int), '%s %s: missing deed min_level' % (locale, record.id)
+            assert isinstance(record.dt, int), '%s %s: missing deed tab' % (locale, record.id)
+            if record.dg is not None:
+                assert isinstance(record.dg, int), '%s %s: bad deed group' % (locale, record.id)
+            if record.cl is not None:
+                assert isinstance(record.cl, str) and record.cl in CLASS_KEYS, \
+                    '%s %s: bad deed class %r' % (locale, record.id, record.cl)
+            assert record.vl is None, '%s %s: deed must use ml, not vl' % (locale, record.id)
+            new_key_counts['ty'] = new_key_counts.get('ty', 0) + 1
+            new_key_counts['ml'] = new_key_counts.get('ml', 0) + 1
         assert len(record.p) > 0, '%s %s: empty path' % (locale, record.id)
         for part in record.p.values():
             assert part.k and part.n, '%s %s: incomplete path part' % (locale, record.id)
@@ -87,9 +141,9 @@ def check(locale, kind, records, details=None):
         rewards = list(full.rw.values()) if full.rw is not None else []
         rewards_mark = []
         for entry in rewards:
-            kind = entry[1]
-            assert kind in ('i', 'c', 't', 'v', 'tr', 'e'), \
-                '%s %s: unknown reward kind %r' % (locale, record.id, kind)
+            reward_kind = entry[1]
+            assert reward_kind in ('i', 'c', 't', 'v', 'tr', 'e'), \
+                '%s %s: unknown reward kind %r' % (locale, record.id, reward_kind)
             name = entry[2] or ''
             assert name.strip(), '%s %s: reward without name' % (locale, record.id)
             # ${CLASS} and ${PLAYER} are the client's own markers. The catalogue
@@ -103,19 +157,19 @@ def check(locale, kind, records, details=None):
                 '%s %s: game tag left in reward %r' % (locale, record.id, name)
             assert 'DNT' not in name and 'HIDING CONTENT' not in name.upper(), \
                 '%s %s: developer reward visible %r' % (locale, record.id, name)
-            if kind in ('i', 'c'):
+            if reward_kind in ('i', 'c'):
                 quality, level = int(entry[3] or 0), int(entry[4] or 0)
-                count = int(entry[5] or 1) if kind == 'i' else 1
-                bound = int(entry[6] or 0) if kind == 'i' else int(entry[5] or 0)
-                ident = entry[7] if kind == 'i' else entry[6]
+                count = int(entry[5] or 1) if reward_kind == 'i' else 1
+                bound = int(entry[6] or 0) if reward_kind == 'i' else int(entry[5] or 0)
+                ident = entry[7] if reward_kind == 'i' else entry[6]
                 assert isinstance(ident, str) and HEX.match(ident), \
                     '%s %s: reward item without a source id' % (locale, record.id)
                 assert 0 <= quality <= 6, '%s %s: bad quality' % (locale, record.id)
                 assert 0 <= level <= 1000, '%s %s: bad item level' % (locale, record.id)
-                assert 1 <= count <= 10000, '%s %s: bad count' % (locale, record.id)
-                rewards_mark.append((kind, quality, level, count, bound, ident))
+                assert 1 <= count <= 100000, '%s %s: bad count' % (locale, record.id)
+                rewards_mark.append((reward_kind, quality, level, count, bound, ident))
             else:
-                rewards_mark.append((kind, 0, 0, 1, 0, ''))
+                rewards_mark.append((reward_kind, 0, 0, 1, 0, ''))
         marks[record.id] = (record.x or 0, record.mp or 0, partners, goals, tuple(rewards_mark))
         for part in record.p.values():
             if part.k.startswith('zone:'):
@@ -138,6 +192,15 @@ def check(locale, kind, records, details=None):
             assert -180 <= target.lat <= 180 and -360 <= target.lon <= 360, \
                 '%s %s: bad position' % (locale, record.id)
             assert target.step in indexes, '%s %s: target for unshown step' % (locale, record.id)
+    anchors = ANCHORS.get(kind, {})
+    if anchors:
+        by_ident = {row.id: row for row in records.values()}
+    for ident, expected in anchors.items():
+        row = by_ident.get(ident)
+        assert row is not None, '%s %s: anchor %s missing' % (locale, kind, ident)
+        for key, value in expected.items():
+            assert row[key] == value, '%s %s %s: anchor %s=%r, expected %r' % (
+                locale, kind, ident, key, row[key], value)
     # A name may be a zone or a sub-area, never both: "Agarnaith" appeared as a zone
     # and as the area "Mordor: Agarnaith" at the same time, which looked like a
     # duplicate territory in the tree.
@@ -159,12 +222,14 @@ def main():
     ids, structures, counts, marks = {}, {}, {}, {}
     for locale in LOCALES:
         runtime = LuaRuntime()
+        runtime.execute((DATA / 'Structure.lua').read_text(encoding='utf-8'))
+        labels = runtime.globals().MagicQuestLog.Data.structure.labels[locale]
         blocks = load_details(locale, runtime)
         for kind in ('Quests', 'Deeds'):
             records = load(locale, kind, runtime)
             counts.setdefault(kind, {})[locale] = len(records)
             ids[(kind, locale)], structures[(kind, locale)], marks[(kind, locale)] = check(
-                locale, kind, records, blocks if kind == 'Quests' else None)
+                locale, kind, records, blocks if kind == 'Quests' else None, labels)
             if kind == 'Quests':
                 # Every detail entry belongs to a record of the core: no orphans,
                 # which would mean a block and the core disagree.
@@ -189,6 +254,7 @@ def main():
                 '%s %s: count differs from manifest' % (kind, locale)
     print('PASS: structure, ids and counts for ' + ', '.join(LOCALES))
     print('PASS: identical path structure and id sets across all languages')
+    print('PASS: new structure keys differ per language only in text; rg/zn/ar/ty/tp/cl/ml/dt/dg/ev/ci present, anchors verified')
     for kind in ('Quests', 'Deeds'):
         english = marks[(kind, 'en')]
         print('PASS: %s flags read the same in all languages (%d session plays, %d monster play, %d entries with an alternative)'

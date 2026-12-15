@@ -22,11 +22,14 @@ Its **Progress** page also brings your older progress into the plugin (see below
 - Three panes: **areas** with progress bars on the left, the area's entries or
   the search hits in the middle, the selected entry on the right. Without a
   selection and without a search the middle pane only explains what to do.
-  Epic story appears by volume/book inside the same tree as
-  **region → zone → area → group**, plus branches for missions, instances,
-  crafting, festivals and entries without a geographic assignment. Areas start
-  collapsed. Long names wrap and the row grows instead of running into the row
-  below.
+  The tree follows evidenced geography only: **region → zone → optional area**
+  (built from the catalogue's `regions`/`zones`/`areas`), with every entry of a
+  place in a flat list below it; a multi-zone entry appears in each affected
+  zone and counts once per ID. Epic story keeps its own branch by volume/book;
+  quests and deeds without a zone sit in flat **Other quests** / **Other deeds**
+  branches. Category nodes such as Task, Introduction or Festival are no tree
+  levels. Areas start collapsed. Long names wrap and the row grows instead of
+  running into the row below.
 - **Search** over name, area path and quest giver, ignoring case and accents,
   from two characters and after a short typing pause. The middle pane becomes a
   flat hit list and every hit names its area; clicking an area in the tree ends
@@ -37,8 +40,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
   pause, and **Filters …** opens the dialog. *Requirements met* lives only there:
   open quests whose level, earlier quests and one-of-several choice the character
   satisfies. Group boxes are restrictive (none ticked means no narrowing), and
-  the properties the client records (daily, repeatable, instance, scaling, task
-  board) narrow the same way. Active filters appear as removable chips. Bounds
+  the properties the client records (daily, repeatable, instance, scaling) narrow
+  the same way. Beside the filter button, a compact **Topic: All ▾** / **Deed
+  type: All ▾** button opens a multi-select popup with current counts for quest
+  topics (`topic`) and deed types/classes (`type`, `class`); the task board is
+  the Topic option Task board. Active filters appear as removable chips. Bounds
   are stored as whole numbers in text, so a German client's decimal comma cannot
   break the settings file.
 - **Structure and filter stay apart.** The tree always keeps every area; a
@@ -54,8 +60,11 @@ Its **Progress** page also brings your older progress into the plugin (see below
   its level, and names that occur twice show their quest giver.
 - On the right, a scrollable list of blocks: **description**, **who and where**
   (area, quest giver, a **Show on map** button with the verified coordinate, or
-  an honest note when there is none), **objectives**, **rewards**,
-  **requirements**, **chain** and the catalogue address. **No spoilers by
+  an honest note when there is none), **details** (minimum level beside level,
+  deed type or quest topic, class, origin, event, and the localized deed-log tab
+  where the client enum provides one), **objectives**, **rewards**,
+  **requirements**, **chain** and the catalogue address. Empty fields leave no
+  line. **No spoilers by
   default:** the objectives and steps stay hidden until "Show objectives" is
   pressed for that entry. Known objective counts read "required: 10"; running
   counters ("44/75") come from the LOTRO Companion import, matched by objective

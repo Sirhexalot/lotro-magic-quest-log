@@ -361,7 +361,12 @@ function Window:Constructor(strings, catalogs)
 	self.minLevel = tonumber(stored.minLevel) or false;
 	self.maxLevel = tonumber(stored.maxLevel) or false;
 	self.questFilters = stored.questFilters or {};
-	self.deedFilters = stored.deedFilters or { kinds = {}, rewards = {} };
+	self.questTopics = stored.questTopics or {};
+	self.deedFilters = stored.deedFilters or { types = {}, classes = {}, rewards = {} };
+	if type(self.questTopics) ~= "table" then self.questTopics = {}; end
+	if type(self.deedFilters.types) ~= "table" then self.deedFilters.types = {}; end
+	if type(self.deedFilters.classes) ~= "table" then self.deedFilters.classes = {}; end
+	if type(self.deedFilters.rewards) ~= "table" then self.deedFilters.rewards = {}; end
 
 	self.font = FONT_TITLE;
 	-- One scale only: the title font for the window and entry titles, Verdana14
@@ -554,6 +559,18 @@ function Window:Constructor(strings, catalogs)
 	self.questFilterButton:SetFont(self.body);
 	self.questFilterButton.Click = function() self:OpenQuestFilter(); end;
 
+	-- Header facet opener: "Thema: Alle ▾" for quests, "Taten-Typ: Alle ▾" for
+	-- deeds. It opens a small multi-select popup with current counts; active
+	-- choices appear as chips below the header like every other narrowing filter.
+	self.topicButton = FlatButton(strings.topiclabel .. ": " .. strings.filterall .. " ▾");
+	self.topicButton:SetParent(self);
+	self.topicButton:SetSize(150, 26);
+	self.topicButton:SetFont(self.body);
+	self.topicButton.Click = function() self:ToggleTopicPopup(); end;
+	self.topicPopupWindow = nil;
+	self.topicRows = {};
+	self.topicRowKeys = {};
+
 	-- Right beside the filter switch: hit-only branches, remembered between
 	-- sessions. Off keeps empty branches visible but dimmed.
 	self.onlyHitsButton = FlatButton(strings.onlyhits);
@@ -571,7 +588,7 @@ function Window:Constructor(strings, catalogs)
 	self.chipButtons = {};
 	-- Status, level band, group boxes, properties and the deed facets share one
 	-- row; the chips wrap, so every narrowing filter can be removed on its own.
-	for index = 1, 24 do
+	for index = 1, 32 do
 		local chip = FlatButton("");
 		chip:SetParent(self);
 		chip:SetSize(120, 24);
@@ -848,6 +865,8 @@ function Window:Constructor(strings, catalogs)
 			Tooltip:Clear();
 			local dialog = rawget(self, "questFilterWindow");
 			if dialog then dialog:SetVisible(false); end
+			local popup = rawget(self, "topicPopupWindow");
+			if popup then popup:SetVisible(false); end
 			local list = rawget(self, "characterListWindow");
 			if list then list:SetVisible(false); end
 		else
@@ -979,8 +998,11 @@ function Window:SetKind(kind)
 	self.kind = kind;
 	self.areaPath = false;
 	self.allAreas = false;
+	local popup = rawget(self, "topicPopupWindow");
+	if popup then popup:SetVisible(false); end
 	if self.filter == "available" and kind ~= "quests" then self.filter = "all"; end
 	self.expanded = {};
+	self:UpdateTopicButton();
 	self:ShowDetails(nil);
 	self:SyncTabs();
 	self:Rebuild(true);
@@ -1013,13 +1035,15 @@ function Window:Rebuild(force)
 	if self:IsVisible() then self.measuredVisible = true; end
 	local deedKey = "";
 	if self.kind == "deeds" then
-		deedKey = facetKey(self.deedFilters.kinds) .. "|" .. facetKey(self.deedFilters.rewards);
+		deedKey = facetKey(self.deedFilters.types) .. "|" .. facetKey(self.deedFilters.classes)
+			.. "|" .. facetKey(self.deedFilters.rewards);
 	end
+	local topicKey = self.kind == "quests" and facetKey(self.questTopics) or "";
 	local key = self.kind .. "\1" .. tostring(self.query) .. "\1" .. (self.completed and "known" or "?")
 		.. "\1" .. Model.ContextKey(self.context) .. "\1" .. tostring(self.level)
 		.. "\1" .. tostring(self.running and "live" or "?")
 		.. "\1" .. tostring(self.minLevel) .. "-" .. tostring(self.maxLevel)
-		.. "\1" .. facetKey(self.questFilters) .. "\1" .. deedKey
+		.. "\1" .. facetKey(self.questFilters) .. "\1" .. topicKey .. "\1" .. deedKey
 		-- The available list is built only when that filter is on, so the cache
 		-- key must say whether it is.
 		.. "\1" .. tostring(self.filter == "available");
@@ -1028,7 +1052,9 @@ function Window:Rebuild(force)
 		self.root = Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context, {
 			capture = true, navigation = true, level = self.level or nil, running = self.running or nil,
 			minLevel = self.minLevel or nil, maxLevel = self.maxLevel or nil,
+			kind = self.kind,
 			questFilters = self.kind == "quests" and self.questFilters or nil,
+			questTopics = self.kind == "quests" and self.questTopics or nil,
 			deedFilters = self.kind == "deeds" and self.deedFilters or nil,
 			available = self.filter == "available",
 		});
@@ -1215,8 +1241,11 @@ function Window:HasNarrowing()
 		if (string.sub(key, 1, 1) == "g" or string.sub(key, 1, 1) == "m") and flag == true then return true; end
 		if prefix == "type" and flag ~= true then return true; end
 	end
-	for _, flag in pairs((self.deedFilters or {}).kinds or {}) do if flag == true then return true; end; end
-	for _, flag in pairs((self.deedFilters or {}).rewards or {}) do if flag == true then return true; end; end
+	for _, flag in pairs(self.questTopics or {}) do if flag == true then return true; end; end
+	local deedFilters = self.deedFilters or {};
+	for _, flag in pairs(deedFilters.types or {}) do if flag == true then return true; end; end
+	for _, flag in pairs(deedFilters.classes or {}) do if flag == true then return true; end; end
+	for _, flag in pairs(deedFilters.rewards or {}) do if flag == true then return true; end; end
 	return false;
 end
 
@@ -1291,13 +1320,16 @@ function Window:ClearFilters()
 		-- The type flags are an allowed list with every entry allowed by default.
 		if string.sub(key, 1, 4) == "type" then self.questFilters[key] = true; end
 	end
-	self.deedFilters = { kinds = {}, rewards = {} };
+	self.questTopics = {};
+	self.deedFilters = { types = {}, classes = {}, rewards = {} };
 	local settingsNow = MagicQuestLog.Settings.Get();
 	settingsNow.filter = "all";
 	settingsNow.minLevel, settingsNow.maxLevel = nil, nil;
 	settingsNow.questFilters = self.questFilters;
+	settingsNow.questTopics = self.questTopics;
 	settingsNow.deedFilters = self.deedFilters;
 	MagicQuestLog.Settings.Save();
+	self:UpdateTopicButton();
 	self:SyncLevel();
 	self.treeCacheKey = false;
 	self:Rebuild(true);
@@ -1671,6 +1703,7 @@ end
 
 function Window:Layout()
 	local width, height = self:GetWidth(), self:GetHeight();
+	self:UpdateTopicButton();
 	local compact = width < 1010;
 	-- One row height for the header: the search row and the status buttons share
 	-- 26 px, and every control of a row shares its top edge.
@@ -1746,9 +1779,10 @@ function Window:Layout()
 	local filterWidth = 96;
 	local levelWidth = 250;
 	local onlyWidth = math.min(180, math.max(120, 24 + self:TextWidth(self.strings.onlyhits, "body")));
+	local topicWidth = math.min(210, math.max(120, 24 + self:TextWidth(self.topicButton:GetText(), "body")));
 	local filterLeft = MARGIN;
 	local statusRoom = compact and (width - MARGIN * 2)
-		or (width - MARGIN * 2 - levelWidth - filterWidth - onlyWidth - 24);
+		or (width - MARGIN * 2 - levelWidth - filterWidth - onlyWidth - topicWidth - 32);
 	local total = 0;
 	for _, name in ipairs(STATUSES) do
 		total = total + math.max(70, 24 + self:TextWidth(self.filterButtons[name]:GetText(), "body"));
@@ -1779,6 +1813,8 @@ function Window:Layout()
 	self.onlyHitsButton:SetSize(onlyWidth, 26);
 	self.onlyHitsButton:SetPosition(width - MARGIN - filterWidth - 8 - onlyWidth, levelTop);
 	self.onlyHitsButton:SetActive(self.onlyHits == true);
+	self.topicButton:SetSize(topicWidth, 26);
+	self.topicButton:SetPosition(self.onlyHitsButton:GetLeft() - 8 - topicWidth, levelTop);
 
 	self.chipSurface:SetPosition(MARGIN, chipsTop);
 	self.chipSurface:SetSize(width - MARGIN * 2, math.max(1, chipBlock));
@@ -2801,6 +2837,7 @@ function Window:ShowDetails(record, keepObjectives)
 	});
 	local meta = {};
 	if parts.level ~= nil then meta[#meta + 1] = self.strings.level .. " " .. parts.level; end
+	if parts.minLevel ~= nil then meta[#meta + 1] = self.strings.minlevel .. " " .. tostring(parts.minLevel); end
 	if parts.facts ~= "" then meta[#meta + 1] = parts.facts; end
 	-- One line only; Layout cuts it to the room beside the status column.
 	self.detailMetaFull = table.concat(meta, "  ·  ");
@@ -2863,6 +2900,22 @@ function Window:ShowDetails(record, keepObjectives)
 			self:AddDetailText(self.showObjectives and self.strings.nomap or self.strings.nogiver, self.dim, self.small);
 			close(12);
 		end
+	end
+	-- Classification fields from the explicit structure data: only rows that
+	-- carry a value are built; a missing field never leaves an empty line.
+	local facts = {};
+	if parts.minLevel ~= nil then facts[#facts + 1] = { self.strings.minlevel, tostring(parts.minLevel) }; end
+	if parts.deedTypeText ~= nil then facts[#facts + 1] = { self.strings.deedtypelabel, parts.deedTypeText }; end
+	if parts.topicText ~= nil then facts[#facts + 1] = { self.strings.topiclabel, parts.topicText }; end
+	if parts.classText ~= nil then facts[#facts + 1] = { self.strings.classlabel, parts.classText }; end
+	if parts.originText ~= nil then facts[#facts + 1] = { self.strings.originlabel, parts.originText }; end
+	if parts.eventText ~= nil then facts[#facts + 1] = { self.strings.eventlabel, parts.eventText }; end
+	if parts.deedTabText ~= nil then facts[#facts + 1] = { self.strings.deedtab, parts.deedTabText }; end
+	if parts.deedGroupText ~= nil then facts[#facts + 1] = { self.strings.deedgroup, parts.deedGroupText }; end
+	if #facts > 0 then
+		heading(self.strings.classification);
+		for _, row in ipairs(facts) do self:AddDetailRow(row[1], row[2]); end
+		close(12);
 	end
 	-- Objectives: hidden until asked for; the switch is shared with the map.
 	local offers = (record.s ~= nil and #record.s > 0) or (record.sc or 0) > 0;
@@ -3221,7 +3274,6 @@ function Window:BuildFilterWindow()
 	for index, entry in ipairs({
 		{ "mDaily", self.strings.daily }, { "mRepeatable", self.strings.repeatable },
 		{ "mInstance", self.strings.instance }, { "mScaling", self.strings.scaled },
-		{ "mTaskboard", self.strings.filtertask },
 	}) do
 		self.questFilterChecks[entry[1]] = checkbox(entry[2], 18 + (index - 1) % 2 * 270,
 			144 + math.floor((index - 1) / 2) * 24, 250);
@@ -3241,25 +3293,14 @@ function Window:BuildFilterWindow()
 	toLabel:SetPosition(78, 240 + TOP);
 	toLabel:SetSize(30, 22);
 
-	-- Deed-only facets: type and reward.
-	local typeHeading = label(self.strings.deedtypes, 300, 48);
-	local typeChecks, rewardChecks = {}, {};
-	local typeList = Turbine.UI.ListBox();
-	typeList:SetParent(dialog);
-	typeList:SetPosition(300, 70 + TOP);
-	typeList:SetSize(238, 132);
-	typeList:SetBackColor(Theme.Inset);
-	local typeScroll = Turbine.UI.Lotro.ScrollBar();
-	typeScroll:SetOrientation(Turbine.UI.Orientation.Vertical);
-	typeScroll:SetParent(typeList);
-	typeScroll:SetPosition(226, 0);
-	typeScroll:SetSize(12, 132);
-	typeList:SetVerticalScrollBar(typeScroll);
-	local rewardHeading = label(self.strings.rewards, 300, 210);
+	-- Deed-only rewards stay in the dialog; type and class facets live in the
+	-- header popup ("Taten-Typ: Alle ▾"). The old category list is gone.
+	local rewardChecks = {};
+	local rewardHeading = label(self.strings.rewards, 300, 48);
 	for index, entry in ipairs({ { "lp", self.strings.rewardpoints }, { "v", self.strings.virtue },
 		{ "t", self.strings.rewardtitle }, { "i", self.strings.rewarditem } }) do
 		rewardChecks[entry[1]] = checkbox(entry[2], 300 + (index - 1) % 2 * 120,
-			230 + math.floor((index - 1) / 2) * 24, 118);
+			68 + math.floor((index - 1) / 2) * 24, 118);
 	end
 	local reset = FlatButton(self.strings.filterreset);
 	reset:SetParent(dialog);
@@ -3287,32 +3328,10 @@ function Window:BuildFilterWindow()
 		end
 		return values;
 	end
-	local function fillTypes()
-		typeList:ClearItems();
-		typeChecks = {};
-		if self.kind ~= "deeds" then return; end
-		local options, seen = {}, {};
-		for _, record in ipairs(self:Catalog()) do
-			for _, part in ipairs(record.p or {}) do
-				if string.sub(part.k, 1, 9) == "category:" and not seen[part.k] then
-					seen[part.k] = true;
-					options[#options + 1] = { key = part.k, name = Model.Display(part.n, self.context, self.strings) };
-				end
-			end
-		end
-		table.sort(options, function(a, b) return a.name < b.name; end);
-		for _, entry in ipairs(options) do
-			local control = checkbox(entry.name, 0, -TOP, 222, typeList);
-			control:SetChecked(self.deedFilters.kinds[entry.key] == true);
-			typeList:AddItem(control);
-			typeChecks[entry.key] = control;
-		end
-	end
 	reset.Click = function()
 		requirements:SetChecked(false);
 		for _, control in pairs(self.questFilterChecks) do control:SetChecked(false); end;
 		for _, control in pairs(rewardChecks) do control:SetChecked(false); end;
-		for _, control in pairs(typeChecks) do control:SetChecked(false); end;
 		self.filterLevelFrom:SetText("");
 		self.filterLevelTo:SetText("");
 	end;
@@ -3326,7 +3345,7 @@ function Window:BuildFilterWindow()
 			if requirements:IsChecked() and self.completed then self.filter = "available";
 			elseif self.filter == "available" then self.filter = "all"; end
 		else
-			self.deedFilters = { kinds = selected(typeChecks), rewards = selected(rewardChecks) };
+			self.deedFilters.rewards = selected(rewardChecks);
 			settingsNow.deedFilters = self.deedFilters;
 		end
 		settingsNow.filter = self.filter;
@@ -3352,14 +3371,11 @@ function Window:BuildFilterWindow()
 			control:SetVisible(quests);
 			control:SetChecked(self.questFilters[key] == true);
 		end
-		typeHeading:SetVisible(not quests);
-		typeList:SetVisible(not quests);
 		rewardHeading:SetVisible(not quests);
 		for key, control in pairs(rewardChecks) do
 			control:SetVisible(not quests);
 			control:SetChecked(self.deedFilters.rewards[key] == true);
 		end
-		fillTypes();
 		self.filterLevelFrom:SetText(self.minLevel and tostring(self.minLevel) or "");
 		self.filterLevelTo:SetText(self.maxLevel and tostring(self.maxLevel) or "");
 	end;
@@ -3378,26 +3394,232 @@ function Window:OpenQuestFilter()
 	pcall(function() dialog:Activate(); end);
 end
 
---- The localized name of a deed category, looked up once from the catalog.
-function Window:DeedName(key)
-	-- rawget: an unset field reads back as a method on this class, never as nil.
-	local cache = rawget(self, "deedNames");
-	if cache == nil then cache = {}; self.deedNames = cache; end
-	local known = cache[key];
-	if known ~= nil then return known; end
-	local name = tostring(key);
-	for _, record in ipairs(self:Catalog()) do
-		for _, part in ipairs(record.p or {}) do
-			if part.k == key then
-				local shown = Model.Display(part.n, self.context, self.strings);
-				if shown ~= nil and shown ~= "" then name = shown; end
-				break;
+-- ------------------------------------------------------- topic / type facets
+
+--- Label of the header facet button: "Thema: Alle ▾" for quests, "Taten-Typ:
+--- Alle ▾" for deeds, with the number of active choices instead of "Alle".
+function Window:UpdateTopicButton()
+	if self.topicButton == nil then return; end
+	local label = self.kind == "deeds"
+		and (self.strings.deedtypelabel or self.strings.deedtypes or "Type")
+		or (self.strings.topiclabel or "Topic");
+	local count = 0;
+	local groups;
+	if self.kind == "deeds" then
+		groups = { self.deedFilters.types or {}, self.deedFilters.classes or {} };
+	else
+		groups = { self.questTopics or {} };
+	end
+	for _, group in ipairs(groups) do
+		for _, enabled in pairs(group) do if enabled == true then count = count + 1; end end
+	end
+	local value = count == 0 and (self.strings.filterall or "All") or tostring(count);
+	self.topicButton:SetText(label .. ": " .. value .. " ▾");
+	self.topicButton:SetActive(count > 0);
+end
+
+function Window:FacetSelected(group, key)
+	if group == "topic" then return (self.questTopics or {})[key] == true; end
+	if group == "type" then return (self.deedFilters.types or {})[key] == true; end
+	if group == "class" then return (self.deedFilters.classes or {})[key] == true; end
+	return false;
+end
+
+function Window:SetFacetSelected(group, key, value)
+	local target;
+	if group == "topic" then
+		if type(self.questTopics) ~= "table" then self.questTopics = {}; end
+		target = self.questTopics;
+	elseif group == "type" then
+		if type(self.deedFilters.types) ~= "table" then self.deedFilters.types = {}; end
+		target = self.deedFilters.types;
+	elseif group == "class" then
+		if type(self.deedFilters.classes) ~= "table" then self.deedFilters.classes = {}; end
+		target = self.deedFilters.classes;
+	else
+		return;
+	end
+	if value == true then target[key] = true; else target[key] = nil; end
+end
+
+function Window:SaveFacetSettings()
+	local settingsNow = MagicQuestLog.Settings.Get();
+	settingsNow.questTopics = self.questTopics;
+	settingsNow.deedFilters = self.deedFilters;
+	MagicQuestLog.Settings.Save();
+end
+
+--- Options offered by the popup: every value occurring in the loaded catalog
+--- from tp (quests), ty and cl (deeds), each with its localized label.
+function Window:FacetOptions()
+	local options = {};
+	local records = self:Catalog();
+	if self.kind == "quests" then
+		local present = {};
+		for _, record in ipairs(records) do if record.tp ~= nil then present[record.tp] = true; end end
+		for _, key in ipairs(Model.QuestTopics) do
+			if present[key] then
+				options[#options + 1] = { group = "topic", key = key,
+					label = (self.strings.topicNames or {})[key] or key };
 			end
 		end
-		if name ~= tostring(key) then break; end
+	else
+		local presentType, presentClass = {}, {};
+		for _, record in ipairs(records) do
+			if record.ty ~= nil then presentType[record.ty] = true; end
+			if type(record.cl) == "string" and record.cl ~= "" then presentClass[record.cl] = true; end
+		end
+		for _, key in ipairs(Model.DeedTypes) do
+			if presentType[key] then
+				options[#options + 1] = { group = "type", key = key,
+					label = (self.strings.deedTypeNames or {})[key] or key };
+			end
+		end
+		for _, key in ipairs(Model.DeedClasses) do
+			if presentClass[key] then
+				options[#options + 1] = { group = "class", key = key,
+					label = (self.strings.classNames or {})[key] or key };
+			end
+		end
 	end
-	cache[key] = name;
-	return name;
+	return options;
+end
+
+--- Counts for one facet group with every other active filter, status, search
+--- and the selected tree branch applied. The group's own selection is skipped
+--- so each option counts the entries it would show.
+function Window:FacetCounts(skip, field)
+	local counts = {};
+	local scopeNode = self.areaPath and self.areaNodes[self.areaPath] or nil;
+	local facet = { skip = skip, field = field, counts = counts,
+		scopeKey = scopeNode and scopeNode.key or nil };
+	Model.Build(self:Catalog(), self.query, self.strings, self.completed or nil, self.context, {
+		filter = self.filter, level = self.level or nil, running = self.running or nil,
+		minLevel = self.minLevel or nil, maxLevel = self.maxLevel or nil,
+		kind = self.kind,
+		questFilters = self.kind == "quests" and self.questFilters or nil,
+		questTopics = self.kind == "quests" and self.questTopics or nil,
+		deedFilters = self.kind == "deeds" and self.deedFilters or nil,
+		available = self.filter == "available",
+		facet = facet,
+	});
+	return counts;
+end
+
+function Window:BuildTopicPopup()
+	local title = self.kind == "deeds"
+		and (self.strings.deedtypelabel or self.strings.deedtypes or "Deed type")
+		or (self.strings.topiclabel or "Topic");
+	local dialog = MagicQuestLog.Frame(title);
+	dialog:SetSize(300, 180);
+	dialog:SetOpacity(1);
+	dialog:SetMouseVisible(true);
+	dialog:SetZOrder(310);
+	dialog:SetVisible(false);
+	self.topicPopupWindow = dialog;
+	self.topicRows = {};
+	self.topicClearButton = FlatButton(self.strings.allclear or "Clear all");
+	self.topicClearButton:SetParent(dialog);
+	self.topicClearButton:SetSize(140, 24);
+	self.topicClearButton:SetFont(self.body);
+	self.topicClearButton.Click = function() self:ClearFacetChoices(); end;
+end
+
+function Window:FillTopicPopup()
+	local dialog = rawget(self, "topicPopupWindow");
+	if dialog == nil then return; end
+	dialog:SetTitle(self.kind == "deeds"
+		and (self.strings.deedtypelabel or self.strings.deedtypes or "Deed type")
+		or (self.strings.topiclabel or "Topic"));
+	local options = self:FacetOptions();
+	local topicCounts, typeCounts, classCounts;
+	if self.kind == "quests" then
+		topicCounts = self:FacetCounts("topics", "tp");
+	else
+		typeCounts = self:FacetCounts("types", "ty");
+		classCounts = self:FacetCounts("classes", "cl");
+	end
+	local width = 300;
+	local rowHeight, gap, top = 24, 2, 34;
+	local height = top + #options * (rowHeight + gap) + 38;
+	dialog:SetSize(width, height);
+	local rows = self.topicRows or {};
+	self.topicRows = rows;
+	for index, option in ipairs(options) do
+		local row = rows[index];
+		if row == nil then
+			row = FlatButton("");
+			row:SetParent(dialog);
+			row:SetFont(self.body);
+			row:SetTextAlignment(Turbine.UI.ContentAlignment.MiddleLeft);
+			rows[index] = row;
+		end
+		local count = 0;
+		if option.group == "topic" then count = topicCounts[option.key] or 0;
+		elseif option.group == "type" then count = typeCounts[option.key] or 0;
+		elseif option.group == "class" then count = classCounts[option.key] or 0; end
+		row.group, row.key = option.group, option.key;
+		row:SetText(option.label .. "   " .. tostring(count));
+		row:SetActive(self:FacetSelected(option.group, option.key));
+		row:SetSize(width - 24, rowHeight);
+		row:SetPosition(12, top + (index - 1) * (rowHeight + gap));
+		row:SetVisible(true);
+		row.Click = function() self:ToggleFacet(row.group, row.key); end;
+	end
+	for index = #options + 1, #rows do rows[index]:SetVisible(false); rows[index].Click = nil; end
+	self.topicClearButton:SetPosition(12, height - 32);
+	self.topicClearButton:SetVisible(#options > 0);
+end
+
+function Window:OpenTopicPopup()
+	if rawget(self, "topicPopupWindow") == nil then self:BuildTopicPopup(); end
+	self:FillTopicPopup();
+	local dialog = rawget(self, "topicPopupWindow");
+	local display = Turbine.UI.Display;
+	local left = self:GetLeft() + self.topicButton:GetLeft() + self.topicButton:GetWidth() - dialog:GetWidth();
+	local top = self:GetTop() + ROW + 26 + 4;
+	if display ~= nil and display.GetWidth ~= nil then
+		left = math.min(left, display:GetWidth() - dialog:GetWidth() - 10);
+		top = math.max(35, math.min(top, display:GetHeight() - dialog:GetHeight() - 10));
+	end
+	left = math.max(10, left);
+	dialog:SetPosition(left, top);
+	dialog:SetVisible(true);
+	pcall(function() dialog:Activate(); end);
+end
+
+function Window:CloseTopicPopup()
+	local popup = rawget(self, "topicPopupWindow");
+	if popup ~= nil then popup:SetVisible(false); end
+end
+
+function Window:ToggleTopicPopup()
+	local popup = rawget(self, "topicPopupWindow");
+	if popup ~= nil and popup:IsVisible() then self:CloseTopicPopup(); else self:OpenTopicPopup(); end
+end
+
+function Window:AfterFacetChange()
+	self:SaveFacetSettings();
+	self:UpdateTopicButton();
+	local popup = rawget(self, "topicPopupWindow");
+	if popup ~= nil and popup:IsVisible() then self:FillTopicPopup(); end
+	self.treeCacheKey = false;
+	self:RequestRebuild();
+end
+
+function Window:ToggleFacet(group, key)
+	self:SetFacetSelected(group, key, not self:FacetSelected(group, key));
+	self:AfterFacetChange();
+end
+
+function Window:ClearFacetChoices()
+	if self.kind == "quests" then
+		self.questTopics = {};
+	else
+		self.deedFilters.types = {};
+		self.deedFilters.classes = {};
+	end
+	self:AfterFacetChange();
 end
 
 --- The chips row names what narrows the list, each removable on its own.
@@ -3416,6 +3638,12 @@ function Window:RenderChips()
 		chips[#chips + 1] = { label = (self.strings.filterlevel or "Stufe") .. " " .. low .. "–" .. high,
 			clear = function() self:ApplyLevel("", ""); end };
 	end
+	local function facetChip(group, key, label)
+		chips[#chips + 1] = { label = label, clear = function()
+			self:SetFacetSelected(group, key, false);
+			self:AfterFacetChange();
+		end };
+	end
 	if self.kind == "quests" then
 		for _, group in ipairs({ { "groupNone", self.strings.filtergroupnone },
 			{ "groupSmall", self.strings.filtersmall }, { "groupFellowship", self.strings.filterfellowship } }) do
@@ -3432,7 +3660,6 @@ function Window:RenderChips()
 		for _, merit in ipairs({
 			{ key = "mDaily", label = self.strings.daily }, { key = "mRepeatable", label = self.strings.repeatable },
 			{ key = "mInstance", label = self.strings.instance }, { key = "mScaling", label = self.strings.scaled },
-			{ key = "mTaskboard", label = self.strings.filtertask },
 		}) do
 			if self.questFilters[merit.key] == true then
 				local key = merit.key;
@@ -3442,6 +3669,11 @@ function Window:RenderChips()
 					self.treeCacheKey = false;
 					self:RequestRebuild();
 				end };
+			end
+		end
+		for _, key in ipairs(Model.QuestTopics) do
+			if self.questTopics[key] == true then
+				facetChip("topic", key, (self.strings.topicNames or {})[key] or key);
 			end
 		end
 	end
@@ -3460,16 +3692,16 @@ function Window:RenderChips()
 				self:RequestRebuild();
 			end };
 		end
-		local kinds = {};
-		for key, flag in pairs(self.deedFilters.kinds or {}) do if flag == true then kinds[#kinds + 1] = tostring(key); end end
-		table.sort(kinds);
-		for _, key in ipairs(kinds) do
-			chips[#chips + 1] = { label = self:DeedName(key), clear = function()
-				self.deedFilters.kinds[key] = false;
-				MagicQuestLog.Settings.Save();
-				self.treeCacheKey = false;
-				self:RequestRebuild();
-			end };
+		for _, key in ipairs(Model.DeedTypes) do
+			if (self.deedFilters.types or {})[key] == true then
+				facetChip("type", key, (self.strings.deedTypeNames or {})[key] or key);
+			end
+		end
+		for _, key in ipairs(Model.DeedClasses) do
+			if (self.deedFilters.classes or {})[key] == true then
+				local label = (self.strings.classNames or {})[key] or key;
+				facetChip("class", key, (self.strings.classlabel or "Class") .. ": " .. label);
+			end
 		end
 	end
 	for index, chip in ipairs(chips) do
@@ -3484,5 +3716,6 @@ function Window:RenderChips()
 		button:SetVisible(false);
 		button.Click = nil;
 	end
+	self:UpdateTopicButton();
 	self:Layout();
 end

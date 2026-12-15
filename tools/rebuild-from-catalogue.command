@@ -139,6 +139,7 @@ rm -rf "$BUILD_DIR/lua"
 
 echo "4/4 install into the plugin"
 mkdir -p "$TARGET"
+python3 "$HERE/build_structure_index.py" "$BUILD_DIR/neutral" "$TARGET"
 # Only generated files are replaced. A character's old Data/Progress.lua is
 # personal and stays untouched.
 for stale in "$TARGET"/Quests_*.lua "$TARGET"/Deeds_*.lua "$TARGET"/QuestDetails_*.lua; do

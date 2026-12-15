@@ -114,6 +114,16 @@ function M.QuestGroup(record)
 	return "none";
 end
 
+-- Values offered by the header facet popups. They come from the catalogue's
+-- language-neutral structure fields (`tp`, `ty`, `cl`); all occurring values
+-- have a localized label in Strings.lua.
+M.QuestTopics = { "regional", "epic", "instance", "mission", "event", "class",
+	"origin", "craft", "task", "delving", "allegiance", "neighbour", "housing",
+	"special", "reputation", "other" };
+M.DeedTypes = { "slayer", "explorer", "lore", "class", "reputation", "event", "race", "other" };
+M.DeedClasses = { "Burglar", "Captain", "Champion", "Guardian", "Hunter", "Lore-master",
+	"Minstrel", "Rune-keeper", "Warden", "Beorning", "Brawler", "Mariner" };
+
 function M.QuestType(record)
 	local categoryKeys, labels = pathCategory(record);
 	if pathHas(record, "theme:epic") then return "epic"; end
@@ -613,7 +623,17 @@ function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
 	local questFilters = options.questFilters;
+	local questTopics = options.questTopics;
+	local deedFilters = options.deedFilters;
+	local facet = options.facet;
 	local running = options.running or {};
+	local kind = options.kind;
+	if kind == nil and records ~= nil and records[1] ~= nil then
+		local first = records[1];
+		if first.ty ~= nil or first.ml ~= nil or first.dt ~= nil then kind = "deeds"; else kind = "quests"; end
+	end
+	kind = kind or "quests";
+	context = context or {};
 	local root = { key = "root", name = "root", children = {}, order = {}, items = {}, total = 0 };
 	local navigation = options.navigation;
 	-- Capture mode builds one search/facet pass and keeps a list per status, so a
@@ -637,6 +657,37 @@ function M.Build(records, query, strings, completed, context, options)
 	if navigation or capture then root.hits = freshHits(); end
 	if capture then root.lists = freshLists(); end
 	if completed ~= nil then root.done = 0; end
+
+	-- Place labels and parents come from Data/Structure.lua, generated from the
+	-- catalogue's area_tree. The path labels are only a fallback for small test
+	-- catalogues without the structure table; every real key is in the table.
+	local pathLabels = {};
+	for _, record in ipairs(records or {}) do
+		for _, part in ipairs(record.p or {}) do
+			if part.k ~= nil and part.n ~= nil and pathLabels[part.k] == nil then
+				pathLabels[part.k] = part.n;
+			end
+		end
+	end
+	local structure = options.structure or (MagicQuestLog.Data and MagicQuestLog.Data.structure) or nil;
+	local language = options.language or MagicQuestLog.language or "en";
+	local labels = options.labels or (structure and structure.labels and
+		(structure.labels[language] or structure.labels.en)) or {};
+	local parents = options.parents or (structure and structure.parents) or {};
+	local placeCache = {};
+	local function placeName(key)
+		local shown = placeCache[key];
+		if shown ~= nil then return shown; end
+		local raw = labels[key] or pathLabels[key];
+		if raw == nil then
+			local _, rest = string.match(tostring(key or ""), "^(%w+):(.*)$");
+			raw = rest or tostring(key or "");
+		end
+		shown = M.Display(raw, context, strings);
+		placeCache[key] = shown;
+		return shown;
+	end
+
 	local key = M.ContextKey(context);
 	local function display(record)
 		if record.displayKey ~= key then
@@ -645,9 +696,18 @@ function M.Build(records, query, strings, completed, context, options)
 			record.giverSearch = record.g and M.Normalize(record.g) or nil;
 			local captions = {};
 			for _, part in ipairs(record.p or {}) do captions[#captions + 1] = M.Display(part.n, context, strings); end
+			for _, field in ipairs({ "rg", "zn", "ar" }) do
+				for _, placeKey in ipairs(record[field] or {}) do captions[#captions + 1] = placeName(placeKey); end
+			end
 			record.pathText = M.Normalize(table.concat(captions, "\1"));
-			-- List section below the area, cached like the name.
-			record.section, record.sectionKind = M.Section(record.p, context, strings);
+			if record.epic then
+				-- List section below the area for epic rows; chapter order is decided
+				-- by the website's reading order below, not by an alphabet.
+				record.section, record.sectionKind = M.Section(record.p, context, strings);
+			else
+				-- Geographic lists are flat: categories are no list headings either.
+				record.section, record.sectionKind = "", "group";
+			end
 			record.sectionKey = M.SectionSortKey(record.section);
 			-- The epic story's rows sit directly in their book and follow the
 			-- website's reading order instead of the alphabet. A prologue block
@@ -693,7 +753,7 @@ function M.Build(records, query, strings, completed, context, options)
 	for _, record in ipairs(records or {}) do
 		-- One recorded flag, so the filters never have to inspect a translated label.
 		record.tb = M.IsTaskBoard(record) or nil;
-		record.epic = pathHas(record, "theme:epic") or nil;
+		record.epic = (pathHas(record, "theme:epic") or record.tp == "epic") or nil;
 		record.chronicle = M.IsChronicle(record) or nil;
 		byId[record.id] = record;
 	end
@@ -715,6 +775,115 @@ function M.Build(records, query, strings, completed, context, options)
 			end
 		end
 	end
+
+	local skipTopics = facet ~= nil and facet.skip == "topics";
+	local skipTypes = facet ~= nil and facet.skip == "types";
+	local skipClasses = facet ~= nil and facet.skip == "classes";
+	local facetCounts = facet and (facet.counts or {}) or nil;
+	local function inScope(record)
+		if facet == nil or facet.scopeKey == nil then return true; end
+		local scopeKey = tostring(facet.scopeKey);
+		local head = string.match(scopeKey, "^(%w+):");
+		if head == "region" then
+			for _, regionKey in ipairs(record.rg or {}) do if regionKey == scopeKey then return true; end end
+			for _, zoneKey in ipairs(record.zn or {}) do if parents[zoneKey] == scopeKey then return true; end end
+			return false;
+		elseif head == "zone" then
+			for _, zoneKey in ipairs(record.zn or {}) do if zoneKey == scopeKey then return true; end end
+			return false;
+		elseif head == "area" then
+			for _, areaKey in ipairs(record.ar or {}) do if areaKey == scopeKey then return true; end end
+			return false;
+		elseif scopeKey == "section:other" then
+			return not record.epic and #(record.zn or {}) == 0;
+		else
+			return pathHas(record, scopeKey);
+		end
+	end
+
+	local function ensureNode(parentNode, nodeKey, name, rank)
+		local child = parentNode.children[nodeKey];
+		if child == nil then
+			child = { key = nodeKey, name = name, sortKey = M.SortKey(name), rank = rank,
+				children = {}, order = {}, items = {}, total = 0, levels = {}, scaling = 0 };
+			if completed ~= nil then child.done = 0; end
+			if navigation or capture then
+				child.hits = freshHits();
+				child.progress = { total = 0, done = completed and 0 or nil };
+				if capture then child.lists = freshLists(); end
+			end
+			parentNode.children[nodeKey] = child;
+			table.insert(parentNode.order, child);
+		end
+		return child;
+	end
+	local function addItem(node, record)
+		if not node._itemIds then node._itemIds = {}; end
+		if node._itemIds[record.id] then return; end
+		node._itemIds[record.id] = true;
+		node.items[#node.items + 1] = record;
+	end
+	local function contribute(child, record, shown, counts, finished, eligible, underway, flags)
+		if capture then
+			if flags ~= nil then
+				if not child._hitIds then child._hitIds = {}; end
+				if not child._hitIds[record.id] then
+					child._hitIds[record.id] = true;
+					addHit(child, flags, record);
+				end
+			end
+			if counts then
+				if not child._progressIds then child._progressIds = {}; end
+				if not child._progressIds[record.id] then
+					child._progressIds[record.id] = true;
+					child.progress.total = child.progress.total + 1;
+					if finished then child.progress.done = child.progress.done + 1; end
+				end
+			end
+		elseif navigation then
+			if eligible then
+				if not child._hitIds then child._hitIds = {}; end
+				if not child._hitIds[record.id] then
+					child._hitIds[record.id] = true;
+					child.hits.all = child.hits.all + 1;
+					if record.chronicle then
+						-- found under "all" only
+					elseif finished then child.hits.done = child.hits.done + 1;
+					elseif underway then child.hits.running = child.hits.running + 1;
+					elseif counts then child.hits.open = child.hits.open + 1; end
+				end
+			end
+			if counts then
+				if not child._progressIds then child._progressIds = {}; end
+				if not child._progressIds[record.id] then
+					child._progressIds[record.id] = true;
+					child.progress.total = child.progress.total + 1;
+					if finished then child.progress.done = child.progress.done + 1; end
+				end
+			end
+		end
+		if shown and counts then
+			if not child._totalIds then child._totalIds = {}; end
+			if not child._totalIds[record.id] then
+				child._totalIds[record.id] = true;
+				child.total = child.total + 1;
+				if finished then child.done = child.done + 1; end
+			end
+		end
+		if not child._levelIds then child._levelIds = {}; end
+		if not child._levelIds[record.id] then
+			child._levelIds[record.id] = true;
+			if record.ls == 1 then child.scaling = child.scaling + 1;
+			elseif tonumber(record.l) ~= nil and tonumber(record.l) > 0 then
+				child.levels[#child.levels + 1] = tonumber(record.l);
+			end
+		end
+	end
+	local otherKey = "section:other";
+	local otherName = kind == "deeds"
+		and (strings.otherDeeds or strings.other or "Weitere Taten")
+		or (strings.otherQuests or strings.other or "Weitere Aufgaben");
+
 	local needle = M.Normalize(query or "");
 	for _, record in ipairs(records or {}) do
 		local name = display(record);
@@ -743,16 +912,17 @@ function M.Build(records, query, strings, completed, context, options)
 			if shown and questFilters.mRepeatable then shown = record.rp == -1; end
 			if shown and questFilters.mInstance then shown = record.ix == 1; end
 			if shown and questFilters.mScaling then shown = record.ls == 1; end
-			if shown and questFilters.mTaskboard then shown = record.tb == true; end
 		end
-		local parts = record.p or {};
-		if shown and options.deedFilters ~= nil then
-			local kinds, rewards = options.deedFilters.kinds, options.deedFilters.rewards;
-			if next(kinds) then
-				shown = false;
-				for _, part in ipairs(parts) do
-					if kinds[part.k] then shown = true; break; end
-				end
+		if shown and not skipTopics and questTopics ~= nil and next(questTopics) then
+			shown = record.tp ~= nil and questTopics[record.tp] == true;
+		end
+		if shown and deedFilters ~= nil then
+			local types, classes, rewards = deedFilters.types or {}, deedFilters.classes or {}, deedFilters.rewards or {};
+			if not skipTypes and next(types) then
+				shown = record.ty ~= nil and types[record.ty] == true;
+			end
+			if shown and not skipClasses and next(classes) then
+				shown = record.cl ~= nil and classes[record.cl] == true;
 			end
 			if shown and next(rewards) then
 				shown = (rewards.lp == true and (tonumber(record.lp) or 0) > 0) or false;
@@ -802,8 +972,9 @@ function M.Build(records, query, strings, completed, context, options)
 			elseif counts then root.hits.open = root.hits.open + 1; end
 		end
 		-- With capture the status is applied by the window from the stored lists,
-		-- so one pass serves every status button.
-		if not capture and shown and filter ~= "all" then
+		-- so one pass serves every status button. A facet count follows the same
+		-- status buckets as those lists, so its numbers match the visible list.
+		if facet == nil and not capture and shown and filter ~= "all" then
 			if record.chronicle then shown = false;
 			elseif filter == "done" then shown = finished;
 			elseif filter == "open" then shown = counts and not finished and not underway;
@@ -812,73 +983,102 @@ function M.Build(records, query, strings, completed, context, options)
 				shown = M.Available(record, completed, options.level);
 			elseif filter == "available" then shown = false; end
 		end
-		if options.countOnly then
+		if facet ~= nil then
+			local inList = shown;
+			if inList and filter ~= "all" then
+				if record.chronicle then inList = false;
+				elseif filter == "done" then inList = finished;
+				elseif filter == "running" then inList = underway;
+				elseif filter == "open" then inList = not finished and not underway;
+				elseif filter == "available" then
+					inList = not finished and not underway and counts and completed ~= nil
+						and M.Available(record, completed, options.level);
+				else inList = false; end
+			end
+			if inList and facetCounts ~= nil and inScope(record) then
+				local value = record[facet.field or ""];
+				if type(value) == "string" and value ~= "" then
+					facetCounts[value] = (facetCounts[value] or 0) + 1;
+				end
+			end
+		elseif options.countOnly then
 			if shown then root.total = root.total + 1; end
 		elseif shown or (navigation and record.replaced_by == nil) then
 			if shown and counts then
 				root.total = root.total + 1;
 				if finished then root.done = root.done + 1; end
 			end
-			-- Three tree levels (region, area, group/sub-area); only what lies
-			-- deeper becomes the entry's list section within its group.
-			local node = root;
-			local depth = 0;
-			for _, part in ipairs(parts) do
-				depth = depth + 1;
-				if depth > 3 then break; end
-				local child = node.children[part.k];
-				if child == nil then
-					local caption = M.Display(part.n, context, strings);
-					local rank = nil;
-					if record.epic and depth > 1 then
-						caption = M.EpicLabel(caption, node.name);
-						rank = M.EpicNodeRank(part, caption, depth);
+			local attached = false;
+			local parts = record.p or {};
+			if record.epic then
+				local node = root;
+				local depth = 0;
+				for _, part in ipairs(parts) do
+					depth = depth + 1;
+					if depth > 3 then break; end
+					local child = node.children[part.k];
+					if child == nil then
+						local caption = M.Display(part.n, context, strings);
+						local rank = nil;
+						if depth > 1 then
+							caption = M.EpicLabel(caption, node.name);
+							rank = M.EpicNodeRank(part, caption, depth);
+						end
+						child = ensureNode(node, part.k, caption, rank);
 					end
-					child = { key = part.k, name = caption, sortKey = M.SortKey(caption), rank = rank,
-						children = {}, order = {}, items = {}, total = 0, levels = {}, scaling = 0 };
-					if completed ~= nil then child.done = 0; end
-					if navigation or capture then
-						child.hits = freshHits();
-						child.progress = { total = 0, done = completed and 0 or nil };
-						if capture then child.lists = freshLists(); end
-					end
-					node.children[part.k] = child;
-					table.insert(node.order, child);
+					contribute(child, record, shown, counts, finished, eligible, underway, flags);
+					node = child;
 				end
-				if capture then
-					if flags ~= nil then addHit(child, flags, record); end
-					if counts then
-						child.progress.total = child.progress.total + 1;
-						if finished then child.progress.done = child.progress.done + 1; end
-					end
-				elseif navigation then
-					if eligible then
-						child.hits.all = child.hits.all + 1;
-						if record.chronicle then
-							-- found under "all" only
-						elseif finished then child.hits.done = child.hits.done + 1;
-						elseif underway then child.hits.running = child.hits.running + 1;
-						elseif counts then child.hits.open = child.hits.open + 1; end
-					end
-					if counts then
-						child.progress.total = child.progress.total + 1;
-						if finished then child.progress.done = child.progress.done + 1; end
+				if depth > 0 then
+					if shown then addItem(node, record); end
+					attached = true;
+				end
+			else
+				local zones = record.zn or {};
+				local areas = record.ar or {};
+				if #zones > 0 then
+					for _, zoneKey in ipairs(zones) do
+						local regionKey = parents[zoneKey];
+						if regionKey == nil then
+							local regionKeys = record.rg or {};
+							if #regionKeys == 1 then regionKey = regionKeys[1]; end
+						end
+						if regionKey ~= nil then
+							local regionNode = ensureNode(root, regionKey, placeName(regionKey), nil);
+							contribute(regionNode, record, shown, counts, finished, eligible, underway, flags);
+							local zoneNode = ensureNode(regionNode, zoneKey, placeName(zoneKey), nil);
+							contribute(zoneNode, record, shown, counts, finished, eligible, underway, flags);
+							local zoneBody = string.sub(zoneKey, 6);
+							local prefix = "area:" .. zoneBody .. ":";
+							local matched = {};
+							for _, areaKey in ipairs(areas) do
+								if string.sub(areaKey, 1, #prefix) == prefix or parents[areaKey] == zoneKey then
+									matched[#matched + 1] = areaKey;
+								end
+							end
+							if #matched > 0 then
+								for _, areaKey in ipairs(matched) do
+									local areaNode = ensureNode(zoneNode, areaKey, placeName(areaKey), nil);
+									contribute(areaNode, record, shown, counts, finished, eligible, underway, flags);
+									if shown then addItem(areaNode, record); end
+								end
+							elseif shown then
+								addItem(zoneNode, record);
+							end
+							attached = true;
+						end
 					end
 				end
-				if shown and counts then
-					child.total = child.total + 1;
-					if finished then child.done = child.done + 1; end
-				end
-				if record.ls == 1 then child.scaling = child.scaling + 1;
-				elseif tonumber(record.l) ~= nil and tonumber(record.l) > 0 then
-					child.levels[#child.levels + 1] = tonumber(record.l);
-				end
-				node = child;
 			end
-			if shown then table.insert(node.items, record); end
+			if not attached then
+				local otherNode = ensureNode(root, otherKey, otherName, 900);
+				contribute(otherNode, record, shown, counts, finished, eligible, underway, flags);
+				if shown then addItem(otherNode, record); end
+			end
 		end
 	end
 	if options.countOnly then return root.total; end
+	if facet ~= nil then root.facetCounts = facetCounts or {}; return root; end
 	-- Name the alternative that blocks an entry. It may itself be filtered out by
 	-- the search, so the record is looked up in the whole catalog.
 	for _, record in ipairs(records or {}) do
@@ -1057,6 +1257,28 @@ function M.Resolve(text, context, strings, total)
 	return text, needsCounter;
 end
 
+local function localizedName(map, key, context, strings)
+	if map == nil or key == nil then return nil; end
+	local value = map[key];
+	if value == nil or value == "" then return nil; end
+	return M.Display(value, context or {}, strings);
+end
+
+local function classText(record, context, strings)
+	local names = {};
+	local function add(key)
+		if type(key) ~= "string" or key == "" then return; end
+		names[#names + 1] = localizedName(strings.classNames, key, context, strings) or key;
+	end
+	if type(record.cl) == "table" then
+		for _, key in ipairs(record.cl) do add(key); end
+	elseif type(record.cl) == "string" then
+		add(record.cl);
+	end
+	if #names == 0 then return nil; end
+	return table.concat(names, ", ");
+end
+
 --- Everything the detail pane needs for one record, as fields instead of one
 --- text block. A value the data does not carry stays nil; nothing is invented.
 --- opts: completed, level, byId, running, showSteps.
@@ -1160,8 +1382,36 @@ function M.Parts(record, strings, context, opts)
 			steps[#steps + 1] = block;
 		end
 	end
+	local deedTab = tonumber(record.dt);
+	local deedGroup = tonumber(record.dg);
+	local deedTabText = nil;
+	if deedTab ~= nil and strings.deedTabs ~= nil and strings.deedTabs[deedTab] ~= nil then
+		deedTabText = M.Display(strings.deedTabs[deedTab], context or {}, strings);
+	end
+	local deedGroupText = nil;
+	if deedGroup ~= nil and strings.deedGroups ~= nil and strings.deedGroups[deedGroup] ~= nil then
+		deedGroupText = M.Display(strings.deedGroups[deedGroup], context or {}, strings);
+	end
+	local deedTypeText = localizedName(strings.deedTypeNames, record.ty, context, strings);
+	local topicText = localizedName(strings.topicNames, record.tp, context, strings);
+	local originText = localizedName(strings.originNames, record["or"], context, strings);
+	local eventText = localizedName(strings.eventNames, record.ev, context, strings);
 	return {
 		level = M.LevelText(record);
+		minLevel = tonumber(record.ml);
+		deedType = record.ty;
+		deedTypeText = deedTypeText;
+		topic = record.tp;
+		topicText = topicText;
+		classText = classText(record, context, strings);
+		origin = record["or"];
+		originText = originText;
+		event = record.ev;
+		eventText = eventText;
+		deedTab = deedTab;
+		deedTabText = deedTabText;
+		deedGroup = deedGroup;
+		deedGroupText = deedGroupText;
 		facts = table.concat(facts, "  ·  ");
 		notes = notes;
 		requirements = requirements;
@@ -1184,12 +1434,27 @@ function M.Detail(record, strings, context, opts)
 	if p.level ~= nil then
 		head[#head + 1] = strings.level .. " " .. p.level .. (record.ls == 1 and (" (" .. strings.scaling .. ")") or "");
 	end
+	if p.minLevel ~= nil then
+		head[#head + 1] = strings.minlevel .. " " .. tostring(p.minLevel);
+	end
 	if not opts.organized and p.where.giver ~= nil then
 		head[#head + 1] = string.format(strings.from, p.where.giver);
 	end
 	if #head > 0 then parts[#parts + 1] = table.concat(head, "  ·  "); end
 	if p.facts ~= "" then parts[#parts + 1] = p.facts; end
 	for _, note in ipairs(p.notes) do parts[#parts + 1] = note; end
+	local classification = {};
+	if p.minLevel ~= nil then classification[#classification + 1] = strings.minlevel .. ": " .. tostring(p.minLevel); end
+	if p.deedTypeText ~= nil then classification[#classification + 1] = strings.deedtypelabel .. ": " .. p.deedTypeText; end
+	if p.topicText ~= nil then classification[#classification + 1] = strings.topiclabel .. ": " .. p.topicText; end
+	if p.classText ~= nil then classification[#classification + 1] = strings.classlabel .. ": " .. p.classText; end
+	if p.originText ~= nil then classification[#classification + 1] = strings.originlabel .. ": " .. p.originText; end
+	if p.eventText ~= nil then classification[#classification + 1] = strings.eventlabel .. ": " .. p.eventText; end
+	if p.deedTabText ~= nil then classification[#classification + 1] = strings.deedtab .. ": " .. p.deedTabText; end
+	if p.deedGroupText ~= nil then classification[#classification + 1] = strings.deedgroup .. ": " .. p.deedGroupText; end
+	if #classification > 0 then
+		parts[#parts + 1] = strings.classification .. "\n" .. table.concat(classification, "\n");
+	end
 	if #p.requirements > 0 then
 		parts[#parts + 1] = strings.requirements .. "\n" .. table.concat(p.requirements, "\n");
 	end

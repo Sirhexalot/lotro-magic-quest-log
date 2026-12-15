@@ -8,8 +8,9 @@ from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parent.parent / 'plugin' / 'MagicQuestLog'
 lua = LuaRuntime(unpack_returned_tuples=True)
-for name in ('Model.lua', 'Strings.lua', 'Data/Quests_de.lua', 'Data/Deeds_de.lua'):
+for name in ('Model.lua', 'Strings.lua', 'Data/Structure.lua', 'Data/Quests_de.lua', 'Data/Deeds_de.lua'):
     lua.execute((ROOT / name).read_text(encoding='utf-8'))
+lua.execute('MagicQuestLog.language = "de"')
 lua.execute("Turbine = {}; MagicQuestLog.Characters = nil")
 lua.execute((ROOT / 'Characters.lua').read_text(encoding='utf-8'))
 
@@ -33,14 +34,14 @@ assert(not M.Available(sample, {}, 150), "requirement open -> not available")
 -- Content filters are independent from the old status filter. Their group is
 -- ANDed with quest type, while several choices inside one section are ORed.
 local filterRecords = {
-	{ id = "70000011", name = "normal", p = { { k = "region:Eriador", n = "Eriador" } } },
-	{ id = "70000012", name = "small", gr = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
-	{ id = "70000013", name = "epic", p = { { k = "theme:epic", n = "@story" } } },
-	{ id = "70000014", name = "task", p = { { k = "region:Eriador", n = "Eriador" },
+	{ id = "70000011", name = "normal", tp = "regional", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000012", name = "small", gr = 1, tp = "regional", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000013", name = "epic", tp = "epic", p = { { k = "theme:epic", n = "@story" } } },
+	{ id = "70000014", name = "task", tp = "task", p = { { k = "region:Eriador", n = "Eriador" },
 		{ k = "category:112", n = "Aufgabe" } } },
-	{ id = "70000015", name = "daily", dy = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
-	{ id = "70000016", name = "repeatable", rp = -1, p = { { k = "region:Eriador", n = "Eriador" } } },
-	{ id = "70000017", name = "scaled", ls = 1, p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000015", name = "daily", dy = 1, tp = "regional", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000016", name = "repeatable", rp = -1, tp = "regional", p = { { k = "region:Eriador", n = "Eriador" } } },
+	{ id = "70000017", name = "scaled", ls = 1, tp = "regional", p = { { k = "region:Eriador", n = "Eriador" } } },
 }
 assert(M.QuestGroup(filterRecords[2]) == "small", "small fellowship classification")
 assert(M.QuestType(filterRecords[3]) == "epic", "epic classification")
@@ -75,12 +76,12 @@ local onlyDaily = M.Build(filterRecords, "", S, nil, {}, {
 		typeClass = true, typeRace = true, typeOther = true, mDaily = true } })
 assert(onlyDaily.total == 1, "daily merit: " .. tostring(onlyDaily.total))
 assert(M.IsTaskBoard(filterRecords[4]) == true, "task-board detector")
-local onlyBoard = M.Build(filterRecords, "", S, nil, {}, {
-	questFilters = { groupNone = true, groupSmall = true, groupFellowship = true,
-		typeNormal = true, typeTask = true, typeInstance = true, typeMission = true,
-		typeSkirmish = true, typeFestival = true, typeEpic = true, typeCraft = true,
-		typeClass = true, typeRace = true, typeOther = true, mTaskboard = true } })
-assert(onlyBoard.total == 1, "task-board merit: " .. tostring(onlyBoard.total))
+local onlyTopic = M.Build(filterRecords, "", S, nil, {}, { questTopics = { task = true } })
+assert(onlyTopic.total == 1, "task topic filter: " .. tostring(onlyTopic.total))
+local onlyEvent = M.Build(filterRecords, "", S, nil, {}, { questTopics = { event = true } })
+assert(onlyEvent.total == 0, "event topic filter")
+local twoTopics = M.Build(filterRecords, "", S, nil, {}, { questTopics = { task = true, epic = true } })
+assert(twoTopics.total == 2, "multi-select topics: " .. tostring(twoTopics.total))
 -- A running entry is started, not "not started", and the status filters separate them.
 local stateRecords = {
 	{ id = "70000021", name = "laeuft", p = { { k = "region:Eriador", n = "Eriador" } } },
@@ -211,6 +212,27 @@ for _, wanted in ipairs({ "30 × Zeichen", S.choice .. ": Klinge", S.rewardtitle
 	S.virtue .. ": Eifer", S.trait .. ": Aufwärtshaken", S.emote .. ": Erster Zwergentanz" }) do
 	assert(string.find(sample, wanted, 1, true), "reward line missing: " .. wanted)
 end
+-- Deed facets come from ty and cl; the old path kinds table is ignored.
+local drecs = {
+	{ id = "70003001", name = "class hunter", ty = "class", cl = "Hunter", l = "10" },
+	{ id = "70003002", name = "class burglar", ty = "class", cl = "Burglar", l = "10" },
+	{ id = "70003003", name = "slayer", ty = "slayer", cl = nil, l = "10" },
+}
+local function dfilter(types, classes, rewards, kinds)
+	return M.Build(drecs, "", S, nil, {}, { kind = "deeds",
+		deedFilters = { types = types or {}, classes = classes or {}, rewards = rewards or {}, kinds = kinds } }).total
+end
+assert(dfilter({ ["class"] = true }) == 2, "deed type filter")
+assert(dfilter({ ["class"] = true }, { Hunter = true }) == 1, "class facet ANDs the selected type")
+assert(dfilter({ slayer = true, ["class"] = true }) == 3, "selected deed types ORed")
+assert(dfilter({ slayer = true }, { Burglar = true }) == 0, "class facet excludes deeds without that class")
+assert(dfilter(nil, nil, nil, { ["category:9"] = true }) == 3, "old kinds table is not a filter")
+-- New detail fields come from the explicit structure keys.
+local anchor = M.Parts({ id = "700001DA", name = "Die Klingenkunde", l = 44, ml = 39,
+	ty = "class", cl = "Lore-master", dt = 9, dg = 7 }, S, {})
+assert(anchor.minLevel == 39 and anchor.deedTypeText == S.deedTypeNames["class"]
+	and anchor.classText == S.classNames["Lore-master"] and anchor.deedTabText == S.deedTabs[9]
+	and anchor.deedGroupText == nil, "deed detail parts")
 local summary = M.NodeSummary(bree, S, completed, 150, {})
 assert(string.find(summary, S.available .. ":", 1, true), "summary lists available")
 print("PASS: filter (" .. avail.total .. " available of " .. all.total .. "), area search, level range "

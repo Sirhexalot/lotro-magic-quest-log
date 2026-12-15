@@ -32,32 +32,48 @@ function import(name) if string.find(name, "MagicQuestLog.Data.", 1, true) then 
 def main():
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
-    for name in ('Model.lua', 'Strings.lua'):
+    for name in ('Model.lua', 'Strings.lua', 'Data/Structure.lua'):
         lua.execute((ROOT / name).read_text(encoding='utf-8'))
+    lua.execute('MagicQuestLog.language = "de"')
     lua.execute(r'''
 local S = MagicQuestLog.Strings.de;
 -- A small catalog in the shape the generator produces: core plus detail blocks.
-local function core(id, path, sc, blk)
-	return { id = id, name = "Test " .. id, p = path, l = "10", sc = sc, blk = blk };
+local function core(id, name, path, extra)
+	local record = { id = id, name = name, p = path, l = "10", sc = 1, blk = 1,
+		rg = {}, zn = {}, ar = {}, tp = "regional" };
+	for key, value in pairs(extra or {}) do record[key] = value; end
+	return record;
 end
-local paths = {
-	{ { k = "region:Eriador", n = "Eriador" }, { k = "zone:Breeland", n = "Breeland" } },
-	{ { k = "section:more", n = "@more" }, { k = "section:story", n = "@story" },
-	  { k = "volume:II", n = "@volume:II" }, { k = "category:1", n = "Buch 10: Ende" } },
-	{ { k = "section:more", n = "@more" }, { k = "section:story", n = "@story" },
-	  { k = "volume:II", n = "@volume:II" }, { k = "category:2", n = "Buch 9: Zurück" } },
-	{ { k = "section:more", n = "@more" }, { k = "section:story", n = "@story" },
-	  { k = "volume:I", n = "@volume:I" }, { k = "category:3", n = "Prolog: Anfang" } },
-	{ { k = "section:more", n = "@more" }, { k = "section:story", n = "@story" },
-	  { k = "volume:II", n = "@volume:II" }, { k = "category:4", n = "Epilog" } },
-	{ { k = "region:Haradwaith", n = "Haradwaith" }, { k = "zone:Umbar", n = "Umbar" } },
-	{ { k = "region:Mordor", n = "Mordor" }, { k = "zone:Gorgoroth", n = "Gorgoroth" } },
-	{ { k = "section:more", n = "@more" }, { k = "section:festivals", n = "@festivals" } },
-	{ { k = "region:Rhovanion", n = "Rhovanion" }, { k = "zone:Moria", n = "Moria" } },
+local function geo(region, zone, area)
+	local path = { { k = region, n = region }, { k = zone, n = zone } };
+	local areas = {};
+	if area ~= nil then
+		path[#path + 1] = { k = area, n = area };
+		areas[1] = area;
+	end
+	return path, { rg = { region }, zn = { zone }, ar = areas };
+end
+local function epic(volume, book, label)
+	return { { k = "theme:epic", n = "@themeEpic" }, { k = volume, n = "@volume:" .. string.sub(volume, 8) },
+		{ k = book, n = label } };
+end
+local r1path, r1extra = geo("region:Eriador", "zone:Bree-land");
+local r6path, r6extra = geo("region:Haradwaith", "zone:Umbar");
+local r7path, r7extra = geo("region:Mordor", "zone:Gorgoroth");
+local r9path, r9extra = geo("region:Rhovanion", "zone:Moria");
+local records = {
+	core("70000001", "Test 1", r1path, r1extra),
+	core("70000002", "Buch 10: Ende", epic("volume:II", "category:1", "Buch 10: Ende"), { tp = "epic" }),
+	core("70000003", "Buch 9: Zurück", epic("volume:II", "category:2", "Buch 9: Zurück"), { tp = "epic" }),
+	core("70000004", "Prolog: Anfang", epic("volume:I", "category:3", "Prolog: Anfang"), { tp = "epic" }),
+	core("70000005", "Epilog", epic("volume:II", "category:4", "Epilog"), { tp = "epic" }),
+	core("70000006", "Test 6", r6path, r6extra),
+	core("70000007", "Test 7", r7path, r7extra),
+	core("70000008", "Einleitung", { { k = "theme:other", n = "@themeOther" },
+		{ k = "category:35", n = "Einleitung" } }),
+	core("70000009", "Test 9", r9path, r9extra),
 };
-local records = {};
-for index, path in ipairs(paths) do records[index] = core(string.format("7000000%d", index), path, 1, 1); end
-local root = MagicQuestLog.Model.Build(records, "", S, {}, {});
+local root = MagicQuestLog.Model.Build(records, "", S, {}, { kind = "quests" });
 order = {};
 for _, node in ipairs(root.order) do order[#order + 1] = node.name; end
 local function children(id)
@@ -70,21 +86,19 @@ local function children(id)
 	end
 	return {};
 end
-insideMore = children(S.more);
+insideMore = children(S.otherQuests);
 -- The epic story has volumes as a third tree level; their lists order Prolog,
 -- Buch 9, Buch 10, Epilog numerically.
-local story = nil;
-for _, node in ipairs(root.order) do
-	if node.name == S.more then
-		for _, child in ipairs(node.order) do if child.name == S.story then story = child; end end
-	end
-end
+local story = root.children["theme:epic"];
 volumes = {};
 volumeSections = {};
 for _, child in ipairs(story.order) do
 	volumes[#volumes + 1] = child.name;
 	local names = {};
-	for _, record in ipairs(child.items) do names[#names + 1] = record.section; end
+	for _, book in ipairs(child.order) do
+		for _, record in ipairs(book.items) do names[#names + 1] = record.displayName; end
+	end
+	for _, record in ipairs(child.items) do names[#names + 1] = record.displayName; end
 	volumeSections[#volumeSections + 1] = table.concat(names, " | ");
 end
 ''')
@@ -93,17 +107,16 @@ end
     volumes = [str(value) for value in lua.eval('volumes').values()]
     sections = [str(value) for value in lua.eval('volumeSections').values()]
     print('PASS: first level: ' + ' · '.join(order))
-    print('PASS: inside "Weitere Inhalte": ' + ' · '.join(inside))
+    print('PASS: inside "Weitere Aufgaben": ' + (' · '.join(inside) or '(flach)'))
     print('PASS: epic story volumes: ' + ' · '.join(volumes) + ' / ' + ' · '.join(sections))
-    expected = ['Eriador', 'Rhovanion', 'Mordor', 'Haradwaith', 'Weitere Inhalte']
+    expected = ['Eriador', 'Rhovanion', 'Mordor', 'Haradwaith', 'Epische Geschichte', 'Weitere Aufgaben']
     assert order == expected, order
-    assert inside == ['Epische Geschichte', 'Feste und Ereignisse'], inside
+    assert inside == [], inside
     assert volumes == ['Band I', 'Band II'], volumes
-    assert sections[0].startswith('Prolog'), sections
-    assert 'Buch 9' in sections[1] and 'Buch 10' in sections[1], sections
+    assert sections[0] == 'Prolog: Anfang', sections
+    assert sections[1].startswith('Buch 9') and 'Buch 10' in sections[1], sections
     assert sections[1].rstrip().endswith('Epilog'), sections
-    print('PASS: region order follows the game, "Weitere Inhalte" last; books and '
-          'chapters numeric, Prolog first, Epilog last')
+    print('PASS: region order follows the game, epic own branch, "Weitere Aufgaben" last and flat; books numeric, Prolog first, Epilog last')
 
     # A prologue block is one story: the client's prerequisite edges order it, a
     # row without one keeps the catalogue's order (never the alphabet), and an
@@ -263,10 +276,8 @@ prologueCheck(epic.children["story:shadow"].children["category:389"], "story:sha
     themes = [str(value) for value in lua.eval('themeOrder').values()]
     assert themes == ['Eriador', 'Rhovanion', 'Rohan', 'Gondor', 'Mordor',
                       'Haradwaith', 'Rhûn', 'Alte Geschichten',
-                      'Epische Geschichte', 'Klassenaufgaben', 'Herkunftsaufgaben',
-                      'Feste und Ereignisse', 'Missionen', 'Instanzen und Schlachten',
-                      'Handwerk', 'Weitere Aufgaben'], themes
-    print('PASS: one task tree combines landscapes and thematic roots')
+                      'Epische Geschichte', 'Weitere Aufgaben'], themes
+    print('PASS: one task tree combines landscapes, epic own branch and a flat "Weitere Aufgaben"; no category tree nodes')
 
     groups = [str(value) for value in lua.eval('epicGroups').values()]
     books = [str(value).split(' | ') for value in lua.eval('epicBooks').values()]
@@ -344,6 +355,132 @@ prologueCheck(epic.children["story:shadow"].children["category:389"], "story:sha
           'foreword, %s chapters, %s instances; Band II Book 1: %s chapters; Book 9: '
           '%s forewords with their instance before chapter 1)'
           % (1, len(chapters), 3, len(moriaChapters), len(forewords)))
+    # 2026-12-15: explicit structure keys build the tree; new detail fields.
+    lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))
+    lua.execute(r"""
+local M, S = MagicQuestLog.Model, MagicQuestLog.Strings.de;
+local quests, deeds = MagicQuestLog.Data.quests_de, MagicQuestLog.Data.deeds_de;
+local function byId(list, id) for _, r in ipairs(list) do if r.id == id then return r end end end
+local function findNode(node, key)
+	if node.key == key then return node end
+	for _, child in ipairs(node.order or {}) do
+		local hit = findNode(child, key); if hit ~= nil then return hit end
+	end
+end
+local function hasItem(node, id)
+	for _, record in ipairs(node.items or {}) do if record.id == id then return true end end
+	for _, child in ipairs(node.order or {}) do if hasItem(child, id) then return true end end
+	return false
+end
+local function countItems(node, id)
+	local count = 0;
+	for _, record in ipairs(node.items or {}) do if record.id == id then count = count + 1; end end
+	for _, child in ipairs(node.order or {}) do count = count + countItems(child, id); end
+	return count;
+end
+-- Anchors: new keys in the generated Lua records.
+local anchorDeed = byId(deeds, "700624DE");
+assert(anchorDeed.ty == "reputation" and anchorDeed.ml == 1 and anchorDeed.dt == 71 and anchorDeed.dg == 4
+	and anchorDeed.rg[1] == "region:Eriador" and anchorDeed.zn[1] == "zone:Swanfleet");
+local anchorClass = byId(deeds, "700001DA");
+assert(anchorClass.ty == "class" and anchorClass.cl == "Lore-master" and anchorClass.ml == 39
+	and anchorClass.l == 44 and anchorClass.df == "lore" and anchorClass.dt == 9 and anchorClass.dg == 7);
+local anchorNoGeo = byId(deeds, "70000E38");
+assert(anchorNoGeo.ty == "class" and anchorNoGeo.cl == "Burglar" and anchorNoGeo.ml == 10
+	and anchorNoGeo.rg == nil and anchorNoGeo.zn == nil and anchorNoGeo.ar == nil);
+local anchorQuest = byId(quests, "7000C71D");
+assert(anchorQuest.tp == "event" and anchorQuest.ev == "yule" and anchorQuest.ci == 59
+	and anchorQuest.rg[1] == "region:Eriador" and anchorQuest.zn[1] == "zone:The Shire"
+	and anchorQuest.ar[1] == "area:The Shire:The Delving Fields");
+
+-- Deed tree: region > zone > optional area; no category nodes; flat "Weitere Taten".
+local dr = M.Build(deeds, "", S, nil, {}, { kind = "deeds" });
+local otherDeeds = dr.children["section:other"];
+assert(otherDeeds ~= nil and otherDeeds.name == S.otherDeeds and #otherDeeds.order == 0,
+	"flat other deeds branch");
+assert(hasItem(otherDeeds, "70000E38"), "deed without zone sits in Weitere Taten");
+local swanfleet = findNode(dr, "zone:Swanfleet");
+assert(swanfleet ~= nil and countItems(swanfleet, "700624DE") == 7,
+	"deed with seven areas appears in each area of its zone");
+assert(countItems(dr, "7000B063") >= 2, "multi-zone deed appears in every affected zone");
+local function assertGeoOnly(node, depth)
+	for _, child in ipairs(node.order) do
+		local head = string.match(tostring(child.key), "^(%w+):");
+		local childDepth = depth + 1;
+		assert(head ~= "category", "no category tree node under deeds: " .. tostring(child.key));
+		if head == "region" then assert(childDepth == 0, "region at root"); end
+		if head == "zone" then assert(childDepth == 1, "zone below region"); end
+		if head == "area" then assert(childDepth == 2, "area below zone"); end
+		assert(childDepth <= 2, "no fourth tree level");
+		assertGeoOnly(child, childDepth);
+	end
+end
+for _, root in ipairs(dr.order) do
+	if root.key ~= "section:other" then assertGeoOnly(root, 0); end
+end
+-- Multi-zone synthetic: counts once per ID in root and region, once per zone.
+local multi = {
+	{ id = "70001001", name = "Multi", l = "10", ty = "explorer",
+		rg = { "region:Eriador" }, zn = { "zone:The Lone-lands", "zone:The Shire" },
+		ar = { "area:The Lone-lands:Nain Enidh", "area:The Shire:Sandson's Farm" } },
+	{ id = "70001002", name = "One", l = "10", ty = "explorer",
+		rg = { "region:Eriador" }, zn = { "zone:The Lone-lands" } },
+};
+local mr = M.Build(multi, "", S, {}, {}, { kind = "deeds", navigation = true, capture = true });
+assert(mr.total == 2 and #mr.lists.all == 2, "root total counts an ID once");
+local eriador = mr.children["region:Eriador"];
+assert(eriador.total == 2 and eriador.progress.total == 2 and eriador.hits.all == 2,
+	"region counts multi-zone entry once: " .. tostring(eriador.total) .. "/" .. tostring(eriador.progress.total));
+assert(eriador.children["zone:The Lone-lands"].total == 2
+	and eriador.children["zone:The Shire"].total == 1, "each zone lists the multi-zone entry");
+assert(eriador.children["zone:The Lone-lands"].children["area:The Lone-lands:Nain Enidh"].total == 1
+	and eriador.children["zone:The Shire"].children["area:The Shire:Sandson's Farm"].total == 1,
+	"multi-zone entry appears in each affected area");
+
+-- Quest tree: geographic zones from rg/zn/ar, epic stays own branch, no categories.
+local qr = M.Build(quests, "", S, nil, {}, { kind = "quests" });
+local otherQuests = qr.children["section:other"];
+assert(otherQuests ~= nil and otherQuests.name == S.otherQuests and #otherQuests.order == 0,
+	"flat other quests branch");
+assert(qr.children["theme:epic"] ~= nil and qr.children["theme:class"] == nil
+	and qr.children["theme:origin"] == nil and qr.children["section:more"] == nil,
+	"epic is its own branch, old thematic roots are gone");
+local delving = qr.children["region:Eriador"].children["zone:The Shire"].children["area:The Shire:The Delving Fields"];
+assert(delving ~= nil and #delving.order == 0 and hasItem(delving, "7000C71D"),
+	"anchor quest sits in its area node");
+local function assertNoCategory(node)
+	for _, child in ipairs(node.order) do
+		assert(string.match(tostring(child.key), "^category:") == nil,
+			"no category node outside the epic branch: " .. tostring(child.key));
+		assertNoCategory(child);
+	end
+end
+for _, rootNode in ipairs(qr.order) do
+	if rootNode.key ~= "theme:epic" then assertNoCategory(rootNode); end
+end
+for _, rootNode in ipairs(qr.order) do
+	assert(rootNode.key == "section:other" or rootNode.key == "theme:epic" or rootNode.key:sub(1, 7) == "region:",
+		"unexpected root: " .. tostring(rootNode.key));
+end
+
+-- Detail fields from Parts.
+local p1 = M.Parts(anchorClass, S, {});
+assert(p1.minLevel == 39 and p1.deedType == "class" and p1.deedTypeText == S.deedTypeNames["class"]
+	and p1.classText == S.classNames["Lore-master"] and p1.deedTab == 9 and p1.deedTabText == S.deedTabs[9]
+	and p1.deedGroup == 7 and p1.deedGroupText == nil, "deed detail fields");
+local p2 = M.Parts(anchorQuest, S, {});
+assert(p2.topic == "event" and p2.topicText == S.topicNames.event and p2.event == "yule"
+	and p2.eventText == S.eventNames.yule and p2.minLevel == nil, "quest detail fields");
+local p3 = M.Parts(anchorNoGeo, S, {});
+assert(p3.minLevel == 10 and p3.deedTypeText == S.deedTypeNames["class"]
+	and p3.classText == S.classNames["Burglar"], "anchor detail fields");
+local detailText = M.Detail(anchorQuest, S, {});
+assert(string.find(detailText, S.topiclabel .. ": " .. S.topicNames.event, 1, true) ~= nil
+	and string.find(detailText, S.eventlabel .. ": " .. S.eventNames.yule, 1, true) ~= nil,
+	"Detail text carries new classification fields");
+""")
+    print('PASS: structure keys and anchors; tree from rg/zn/ar with multi-zone, flat Weitere Taten/Aufgaben, '
+          'no category nodes; detail fields min_level/type/topic/class/event/tab')
     return 0
 
 

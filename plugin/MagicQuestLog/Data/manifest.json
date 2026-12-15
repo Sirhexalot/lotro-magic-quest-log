@@ -9,6 +9,9 @@
     "map-definitions.json": "ca4527cc832aa52b5bb29f7cf21cb3b92a397d3f5b18cb15040742b660796c21",
     "MoorMap/Defaults.lua (map numbers only)": "6dae9cbc72d4e8798aa1eb03a67fd2e60f66a9092d781d9a2de4022c9e8eead0",
     "landblock-areas.json": "c7048a3dd8259d02076e075f62668c7c5a1da15e86d0604be52f53b4f0b02780",
+    "raw.jsonl": "79f1d3fb87102d726be4eda809812153decf950e0600a8bc5ead8294175265fc",
+    "classes.json": "04559c016594e1a2862737ecb00afc1a108dfae79e3587c5856755a161e13716",
+    "instance-finder.json": "28252af3b7dfd1075f43fb5f6aa78cf9ade5701b59a2c5d3143afb614fc68bd2",
     "quest-giver-names.json": "b62bd236ec6f507b336fc0a6761c116a0d73919e80257a6a1174489e8adba75b"
   },
   "locales": {

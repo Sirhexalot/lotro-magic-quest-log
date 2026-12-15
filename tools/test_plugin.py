@@ -1171,35 +1171,33 @@ window.levelTo.KeyDown(nil, { Action = Turbine.UI.Lotro.Action.EnterKey });
 assert(window.minLevel == false and window.maxLevel == false, "empty fields clear the band");
 window:Search("");
 window:SetFilter("all");
--- Deed facets from the dialog are chips too, each removable on its own.
-local deedFacet = nil;
-for _, record in ipairs(MQL.catalogs.deeds) do
-	for _, part in ipairs(record.p or {}) do
-		if string.sub(part.k, 1, 9) == "category:" then deedFacet = part.k; break; end
-	end
-	if deedFacet ~= nil then break; end
-end
-assert(deedFacet ~= nil, "expected a deed category");
+-- Deed facets: type and class from the header popup plus rewards are chips,
+-- each removable on its own; the old path-category kinds list is gone.
 window:SetKind("deeds");
-window.deedFilters = { kinds = { [deedFacet] = true }, rewards = { i = true } };
+window.deedFilters = { types = { slayer = true }, classes = { Hunter = true }, rewards = { i = true } };
 window.treeCacheKey = false;
 window:Rebuild();
-assert(window.chipButtons[1]:IsVisible() and window.chipButtons[2]:IsVisible(),
-	"deed facets must show as chips");
+assert(window.chipButtons[1]:IsVisible() and window.chipButtons[2]:IsVisible()
+	and window.chipButtons[3]:IsVisible(), "deed rewards, type and class must show as chips");
 window.chipButtons[1].Click();
 assert(window.deedFilters.rewards.i == false, "a reward chip clears its facet");
 gameTime = gameTime + 0.1;
 window.Update();
-assert(window.chipButtons[1]:IsVisible() and not window.chipButtons[2]:IsVisible(),
-	"the category chip must remain after the reward chip goes");
+assert(window.chipButtons[1]:IsVisible() and not window.chipButtons[3]:IsVisible(),
+	"the type and class chips must remain after the reward chip goes");
 window.chipButtons[1].Click();
-local anyKind = false;
-for _, flag in pairs(window.deedFilters.kinds) do if flag == true then anyKind = true; end end
-assert(not anyKind, "a category chip clears its facet");
+assert(window.deedFilters.types.slayer ~= true, "a type chip clears its facet");
 gameTime = gameTime + 0.1;
 window.Update();
-assert(not window.chipButtons[1]:IsVisible(), "no chips remain after clearing both");
-window.deedFilters = { kinds = {}, rewards = {} };
+assert(window.chipButtons[1]:IsVisible() and window.deedFilters.classes.Hunter == true,
+	"the class chip must remain after the type chip goes");
+window.chipButtons[1].Click();
+assert(window.deedFilters.classes.Hunter ~= true, "a class chip clears its facet");
+gameTime = gameTime + 0.1;
+window.Update();
+assert(not window.chipButtons[1]:IsVisible(), "no chips remain after clearing all three");
+assert(window.deedFilters.kinds == nil, "the old kinds table is gone");
+window.deedFilters = { types = {}, classes = {}, rewards = {} };
 window:SetKind("quests");
 window:Rebuild();
 -- Placeholders in names and group captions are filled in, never shown raw.
@@ -1210,10 +1208,11 @@ assert(string.find(resolved, "Jäger", 1, true), "class placeholder not filled: 
 assert(string.find(resolved, "A / B", 1, true), "alternatives not joined: " .. resolved);
 -- Real group captions carry placeholders ("${PLAYERNAME:Runebewahrer[im]|Runebewahrerin[f]}"):
 -- a raw one in a tree row is unreadable, so the caption must be resolved too.
-local node = MQL.Model.Build({ { id = "70000001", name = "Test", p = {
-	{ k = "zone:X", n = "${PLAYERNAME:Runebewahrer[im]|Runebewahrerin[f]}" } }, s = {}, t = {} } },
+local node = MQL.Model.Build({ { id = "70000001", name = "Test",
+	p = { { k = "zone:X", n = "${PLAYERNAME:Runebewahrer[im]|Runebewahrerin[f]}" } },
+	rg = { "region:X" }, zn = { "zone:X" }, s = {}, t = {} } },
 	"", MQL.strings, nil, {});
-local caption = node.children["zone:X"].name;
+local caption = node.children["region:X"].children["zone:X"].name;
 assert(string.find(caption, "${", 1, true) == nil, "caption placeholder left: " .. caption);
 assert(string.find(caption, "Runebewahrer / Runebewahrerin", 1, true) ~= nil,
 	"caption alternatives not joined: " .. caption);
@@ -1639,11 +1638,11 @@ for key in pairs(saved) do
 	assert(key == "windowLeft" or key == "windowTop" or key == "iconLeft"
 		or key == "iconTop" or key == "windowVisible" or key == "useIcon"
 		or key == "showObjectives" or key == "filter" or key == "onlyHits" or key == "questFilters"
-		or key == "minLevel" or key == "maxLevel" or key == "deedFilters",
+		or key == "questTopics" or key == "minLevel" or key == "maxLevel" or key == "deedFilters",
 		"unexpected key in the settings file: " .. tostring(key));
 	known = known + 1;
 end
-	assert(known >= 2 and known <= 11, "settings file has " .. known .. " keys");
+	assert(known >= 2 and known <= 12, "settings file has " .. known .. " keys");
 for _, name in ipairs({ "windowLeft", "windowTop", "iconLeft", "iconTop" }) do
 	assert(saved[name] == nil or type(saved[name]) == "string",
 		"saved " .. name .. " must be text, got " .. type(saved[name]));
@@ -2401,8 +2400,7 @@ assert(window.tree:GetItemCount() >= collapsedRows, "all branches are back");
 assert(window.areaPath ~= false, "the chosen branch stays selected after clearing");
 print('PASS: a search prunes the tree to hit branches, a branch click keeps the search, and the X brings back the full tree with progress');
 
--- 9. Third tree level: a group below a zone is its own node with counters, and
--- its list carries no section header of the same name.
+-- 9. Geographic tree: region > zone > optional area; category nodes are gone.
 window:ClearFilters();
 window.expanded = {};
 window.searchExpanded = {};
@@ -2411,60 +2409,42 @@ window.treeCacheKey = false;
 window:Rebuild(true);
 local root = window.root;
 local gondor = root.children["region:Gondor"];
+assert(gondor ~= nil, "Gondor must be a region node");
 local belfalas = gondor and gondor.children["zone:Belfalas & Dor-en-Ernil"];
 assert(belfalas ~= nil, "Belfalas must be a zone node");
-local nachbar = belfalas.children["category:491"];
-assert(nachbar ~= nil and nachbar.name == "Nachbar", "Nachbar must be a third-level node");
-assert(nachbar.total == 17 and #nachbar.items == 17, "Nachbar counts 17 entries: " .. tostring(nachbar.total));
-assert(nachbar.progress.total == 17 and nachbar.hits.all == 17,
-	"progress and hits of the group match its entries");
-local umher = belfalas.children["category:225"];
-assert(umher ~= nil and umher.name == "Umherziehende Bedrohungen" and umher.total == 5,
-	"Umherziehende Bedrohungen counts 5");
-local north = root.children["region:Eriador"].children["zone:The North Downs"];
-local auftrag = north and north.children["category:112"];
-assert(auftrag ~= nil and auftrag.name == "Auftrag" and auftrag.total == 46, "Auftrag counts 46");
--- Open region and zone so the group row exists in the tree, then click it.
+for _, child in ipairs(belfalas.order) do
+	assert(string.sub(child.key, 1, 5) == "area:", "only area nodes below a zone: " .. tostring(child.key));
+end
+assert(belfalas.children["category:491"] == nil, "category nodes must not be tree nodes");
+local belfalasArea = nil;
+for _, child in ipairs(belfalas.order) do if child.total > 0 then belfalasArea = child; break; end end
+assert(belfalasArea ~= nil, "Belfalas needs an area with entries");
 local zonePath = "|0/region:Gondor" .. "1/zone:Belfalas & Dor-en-Ernil";
 window.expanded["|0/region:Gondor"] = true;
 window.expanded[zonePath] = true;
 window:Rebuild();
-local nachbarIndex = nil;
+local areaIndex = nil;
 for index = 1, window.tree:GetItemCount() do
 	local row = window.tree:GetItem(index);
-	if row.label ~= nil and row.label:GetText() == "Nachbar" then nachbarIndex = index; end
+	if row.label ~= nil and row.label:GetText() == belfalasArea.name then areaIndex = index; break; end
 end
-assert(nachbarIndex ~= nil, "the group row must appear in the tree");
+assert(areaIndex ~= nil, "the area row must appear in the tree");
 gameTime = gameTime + 0.2;
-window.tree.selected = nachbarIndex;
+window.tree.selected = areaIndex;
 window.tree.SelectedIndexChanged();
-assert(window.shownResults == 17, "the group lists its 17 entries: " .. tostring(window.shownResults));
-assert(window.resultsHeading:GetText() == "Nachbar", "the heading names the group");
-local sameHeader = false;
-for index = 1, window.results:GetItemCount() do
-	local item = window.results:GetItem(index);
-	local textLabel = rawget(item, "textLabel");
-	if textLabel ~= nil and textLabel:GetText() == "Nachbar" then sameHeader = true; end
+assert(window.shownResults == belfalasArea.total,
+	"the area lists its entries: " .. tostring(window.shownResults) .. " of " .. tostring(belfalasArea.total));
+assert(window.resultsHeading:GetText() == belfalasArea.name, "the heading names the area");
+for _, child in ipairs(root.children["region:Eriador"].children["zone:The North Downs"].order) do
+	assert(string.sub(child.key, 1, 5) == "area:", "no category level under North Downs: " .. tostring(child.key));
 end
-assert(not sameHeader, "the group list carries no section header of the same name");
--- The search finds group nodes too (the tree opens matching branches).
-window:Search("nachbar");
-window.searchExpanded["|0/region:Gondor"] = true;
-window.searchExpanded[zonePath] = true;
-window:Rebuild();
-local foundGroup = nil;
-for _, rowData in ipairs(window.rows) do
-	if rowData.control.label:GetText() == "Nachbar" then foundGroup = rowData.control; end
-end
-assert(foundGroup ~= nil, "the search keeps the matching group node");
-assert(foundGroup.hitsAll == 17, "the group node counts its search hits");
 window.clearButton.Click();
 window.areaPath = false;
 window.expanded = {};
 window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
-print('PASS: groups are third-level tree nodes (Nachbar 17, Umherziehende Bedrohungen 5, Auftrag 46), list without a duplicate header, search finds them');
+print('PASS: geographic tree has only region > zone > optional area, category nodes are gone');
 
 -- 10. Detail rows are list rows: nothing floats over the sections, no row
 -- overlaps the next, the status is one short word right and the meta is cut.
@@ -3356,6 +3336,147 @@ window:SetCharacter("Feldobar", nil, true, 2, false, { "Feldobar", "Meriadoc" })
 assert(window.characterButton:IsVisible() == true, "a refreshed multi-character list shows it again");
 print('PASS: character switch appears only with two characters, lists names with current marked, requests ShowCharacter and cuts long names without overlap');
 ''')
+    lua.execute(r"""
+-- 0.8 structure: topic/type popup, counts matching the list, chips, detail fields.
+local MQL, window, M, S = MagicQuestLog, MagicQuestLog.window, MagicQuestLog.Model, MagicQuestLog.strings;
+local function findRecord(list, id)
+	for _, record in ipairs(list) do if record.id == id then return record end end
+end
+local function popupRow(group, key)
+	local popup = rawget(window, "topicPopupWindow");
+	if popup == nil then return nil end
+	for _, row in ipairs(window.topicRows or {}) do
+		if row:IsVisible() and row.group == group and row.key == key then return row end
+	end
+end
+local function rowCount(row)
+	if row == nil then return nil end
+	return tonumber(string.match(row:GetText(), "(%d+)$"));
+end
+window:SetKind("quests");
+window:ClearFilters();
+window.areaPath = false;
+window.expanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+assert(window.topicButton:GetText() == S.topiclabel .. ": " .. S.filterall .. " ▾",
+	"quest topic button label: " .. tostring(window.topicButton:GetText()));
+assert(window.questFilterChecks.mTaskboard == nil, "task-board hook moved into the topic popup");
+assert(window.topicButton:GetLeft() + window.topicButton:GetWidth() <= window.questFilterButton:GetLeft(),
+	"topic button sits in the header before the filter dialog button");
+window:CloseTopicPopup();
+window.topicButton.Click();
+local popup = rawget(window, "topicPopupWindow");
+assert(popup ~= nil and popup:IsVisible(), "topic button opens the popup");
+local named = 0;
+for _, row in ipairs(window.topicRows or {}) do if row:IsVisible() then named = named + 1; end end
+assert(named >= 15, "all occurring quest topics offered: " .. tostring(named));
+local taskRow, taskCount = popupRow("topic", "task"), rowCount(popupRow("topic", "task"));
+assert(taskRow ~= nil and taskCount ~= nil and taskCount > 0, "task option carries a count");
+taskRow.Click();
+assert(window.questTopics.task == true, "clicking a topic selects it");
+assert(string.find(window.topicButton:GetText(), S.topiclabel .. ": 1 ▾", 1, true) ~= nil,
+	"button names the active selection: " .. tostring(window.topicButton:GetText()));
+window:Rebuild(true);
+assert(window.shownResults == taskCount, "visible list matches the popup count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(taskCount));
+assert(window.root.hits.all == taskCount, "tree counter matches the popup count");
+local taskChip = nil;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() and string.find(chip:GetText(), S.topicNames.task, 1, true) ~= nil then taskChip = chip; end
+end
+assert(taskChip ~= nil, "active topic appears as a chip");
+-- multi-select: event adds its own count; the visible list is the sum.
+local eventCount = rowCount(popupRow("topic", "event"));
+assert(eventCount ~= nil and eventCount > 0, "event option carries a count");
+popupRow("topic", "event").Click();
+assert(window.questTopics.task == true and window.questTopics.event == true, "multi-select keeps both topics");
+window:Rebuild(true);
+assert(window.shownResults == taskCount + eventCount, "two topics list their sum: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(taskCount + eventCount));
+local eventChip = nil;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() and string.find(chip:GetText(), S.topicNames.event, 1, true) ~= nil then eventChip = chip; end
+end
+assert(eventChip ~= nil, "second topic appears as its own chip");
+eventChip.Click();
+gameTime = gameTime + 0.1;
+window.Update();
+assert(window.questTopics.event == nil and window.questTopics.task == true, "removing one chip keeps the other topic");
+window:Rebuild(true);
+assert(window.shownResults == taskCount, "list returns to the remaining topic");
+window:ClearFilters();
+window:CloseTopicPopup();
+-- Deeds: type facet and class facet, counts with all other filters.
+window:SetKind("deeds");
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+assert(window.topicButton:GetText() == S.deedtypelabel .. ": " .. S.filterall .. " ▾",
+	"deed type button label: " .. tostring(window.topicButton:GetText()));
+window:CloseTopicPopup();
+window.topicButton.Click();
+local classTypeRow = popupRow("type", "class");
+local classTypeCount = rowCount(classTypeRow);
+assert(classTypeRow ~= nil and classTypeCount ~= nil and classTypeCount > 0, "deed type option carries a count");
+classTypeRow.Click();
+window:Rebuild(true);
+assert(window.shownResults == classTypeCount, "deed type list matches the popup count: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(classTypeCount));
+assert(window.deedFilters.types["class"] == true, "deed type selection stored");
+local hunterRow = popupRow("class", "Hunter");
+local hunterCount = rowCount(hunterRow);
+assert(hunterRow ~= nil and hunterCount ~= nil and hunterCount > 0, "class facet offered with a count");
+hunterRow.Click();
+window:Rebuild(true);
+assert(window.deedFilters.classes.Hunter == true, "deed class selection stored");
+assert(window.shownResults == hunterCount, "class facet count matches the list: "
+	.. tostring(window.shownResults) .. " vs " .. tostring(hunterCount));
+local typeChip, classChip = false, false;
+for _, chip in ipairs(window.chipButtons) do
+	if chip:IsVisible() then
+		if string.find(chip:GetText(), S.deedTypeNames["class"], 1, true) ~= nil then typeChip = true; end
+		if string.find(chip:GetText(), S.classNames.Hunter, 1, true) ~= nil then classChip = true; end
+	end
+end
+assert(typeChip and classChip, "deed type and class appear as chips");
+window:ClearFilters();
+window:CloseTopicPopup();
+-- Detail fields: min level beside level, deed type, class, localized tab; no invented group label.
+local deed = findRecord(MQL.catalogs.deeds, "700001DA");
+window:ShowDetails(deed);
+local text = window:DetailText();
+assert(string.find(window.detailMetaFull, S.minlevel .. " 39", 1, true) ~= nil,
+	"minimum level beside level in meta: " .. tostring(window.detailMetaFull));
+assert(string.find(text, S.minlevel .. ": 39", 1, true) ~= nil, "minimum level row");
+assert(string.find(text, S.deedtypelabel .. ": " .. S.deedTypeNames["class"], 1, true) ~= nil, "deed type row");
+assert(string.find(text, S.classlabel .. ": " .. S.classNames["Lore-master"], 1, true) ~= nil, "class row");
+assert(string.find(text, S.deedtab .. ": " .. S.deedTabs[9], 1, true) ~= nil, "localized deed tab row");
+assert(string.find(text, S.deedgroup .. ":") == nil, "no invented group label without evidence");
+local noGeo = findRecord(MQL.catalogs.deeds, "70000E38");
+window:ShowDetails(noGeo);
+assert(string.find(window:DetailText(), S.minlevel .. ": 10", 1, true) ~= nil,
+	"anchor 70000E38 keeps its minimum level");
+local quest = findRecord(MQL.catalogs.quests, "7000C71D");
+M.Details(quest);
+window:ShowDetails(quest);
+local qtext = window:DetailText();
+assert(string.find(qtext, S.topiclabel .. ": " .. S.topicNames.event, 1, true) ~= nil, "quest topic row");
+assert(string.find(qtext, S.eventlabel .. ": " .. S.eventNames.yule, 1, true) ~= nil, "event row");
+assert(string.find(qtext, S.minlevel .. ":") == nil, "quest without ml shows no empty minimum-level row");
+for _, language in ipairs({ "de", "en", "fr" }) do
+	local strings = MQL.Strings[language];
+	assert(type(strings.topiclabel) == "string" and type(strings.deedtypelabel) == "string"
+		and type(strings.classification) == "string", "new labels in " .. language);
+	for _, key in ipairs(M.QuestTopics) do assert(strings.topicNames[key] ~= nil, "topic label " .. language .. " " .. key); end
+	for _, key in ipairs(M.DeedTypes) do assert(strings.deedTypeNames[key] ~= nil, "deed type label " .. language .. " " .. key); end
+	for _, key in ipairs(M.DeedClasses) do assert(strings.classNames[key] ~= nil, "class label " .. language .. " " .. key); end
+	for _, key in ipairs({ "Burglar", "Hunter", "Lore-master" }) do assert(strings.deedTabs ~= nil, "deed tabs " .. language); end
+end
+window:ClearFilters();
+window:SetKind("quests");
+print('PASS: header topic/type popup counts match the visible list, multi-select chips remove one by one, new detail fields localized in DE/EN/FR');
+""")
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
     print('PASS: header sits below the title bar, search is labelled "%s"' % values['searchLabelText'])
