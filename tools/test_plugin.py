@@ -3239,37 +3239,37 @@ dropMetrics(window);
 print('PASS: a ruler that works only after VisibleChanged is used from then on; a failed probe is not permanent');
 ''')
     lua.execute(r'''
--- 0.7.1: the deed tab is hidden, the strip holds only the quest tab, and the
--- window always starts on quests. SetKind("deeds") still works for the tests.
+-- 0.8.0: the deed tab is visible again, the strip holds both tabs, and the
+-- window starts on quests. Clicking the deed tab opens the deed tree.
 local MQL = MagicQuestLog;
 local window = MQL.window;
 local fresh = MQL.Window(MQL.strings, MQL.catalogs);
 assert(fresh.kind == "quests", "a fresh window starts on quests");
-assert(not fresh.tabQuest:IsVisible() == false, "the quest tab stays visible");
-assert(fresh.tabDeed:IsVisible() == false, "the deed tab is hidden");
-assert(fresh.tabs:GetHeight() == fresh.tabQuest.root:GetHeight(),
-	"the tab strip is one tab high: " .. tostring(fresh.tabs:GetHeight()));
-assert(fresh.tabPlate:GetHeight() == fresh.tabQuest.root:GetHeight(),
-	"the plate matches the one-tab strip");
-assert(fresh.tabPlateEdge:GetHeight() == fresh.tabQuest.root:GetHeight(),
-	"the plate edge matches the one-tab strip");
-assert(fresh.tabDeed.root.mouseVisible == false, "the hidden deed tab takes no mouse");
-local beforeClick = fresh.kind;
-fresh.tabDeed.Click();
-assert(fresh.kind == beforeClick, "the hidden deed tab cannot switch the kind");
+assert(fresh.tabQuest:IsVisible() == true, "the quest tab is visible");
+assert(fresh.tabDeed:IsVisible() == true, "the deed tab is visible");
+assert(fresh.tabs:GetHeight() == fresh.tabQuest.root:GetHeight() * 2,
+	"the tab strip is two tabs high: " .. tostring(fresh.tabs:GetHeight()));
+assert(fresh.tabPlate:GetHeight() == fresh.tabQuest.root:GetHeight() * 2,
+	"the plate matches the two-tab strip");
+assert(fresh.tabPlateEdge:GetHeight() == fresh.tabQuest.root:GetHeight() * 2,
+	"the plate edge matches the two-tab strip");
+assert(fresh.tabDeed.root.mouseVisible ~= false, "the deed tab takes mouse");
 window:SetKind("quests");
-assert(not window.tabDeed:IsVisible(), "the deed tab stays hidden in the real window");
-assert(window.tabs:GetHeight() == window.tabQuest.root:GetHeight()
+assert(window.tabDeed:IsVisible(), "the deed tab stays visible in the real window");
+assert(window.tabs:GetHeight() == window.tabQuest.root:GetHeight() * 2
 	and window.tabPlate:GetHeight() == window.tabs:GetHeight(),
-	"the live tab strip stays one tab high");
+	"the live tab strip stays two tabs high");
 local questCount = window.root.catalogTotal or window.root.total;
-window:SetKind("deeds");
+window.tabDeed.Click();
 assert(window.kind == "deeds" and window.root.catalogTotal ~= questCount,
-	"SetKind deeds still builds the deed tree directly");
+	"clicking the deed tab opens the deed tree");
 assert(window.root.byId ~= nil and window.root.total > 0, "the deed tree has entries");
-window:SetKind("quests");
-assert(window.kind == "quests", "back to quests");
-print('PASS: deed tab hidden without deleting it, one-tab strip, start kind quests, direct SetKind("deeds") still works');
+assert(window.tabDeed.active == true and window.tabQuest.active == false,
+	"the active deed tab is marked");
+window.tabQuest.Click();
+assert(window.kind == "quests" and window.tabQuest.active == true,
+	"clicking the quest tab returns to quests");
+print('PASS: deed tab visible again, two-tab strip, start kind quests, clicking the tab opens the deed tree');
 
 -- 0.7.1: character switch in the 26 px header row.
 assert(type(rawget(window, "ShowCharacterRequest")) == "function", "Main wires the character request");

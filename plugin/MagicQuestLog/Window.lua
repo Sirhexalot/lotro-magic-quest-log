@@ -143,10 +143,10 @@ local BODY_CHAR_WIDTH, SMALL_CHAR_WIDTH = 8, 7;
 local TAB_WIDTH = 150;
 local TAB_HEIGHT = 34;
 
--- Deeds stay in the catalog, the tree and the filters; only the way into the
--- deed view is temporarily hidden until deed areas are assigned properly.
--- Set to true to bring the deed tab back without touching anything else.
-local SHOW_DEEDS = false;
+-- Deeds share the catalog, the tree and the filters since the structure fields
+-- assign their areas. Kept as a switch so the tab can be hidden again without
+-- touching the deed code.
+local SHOW_DEEDS = true;
 
 -- The four states the window shows. Requirements are a filter setting, not a state.
 local STATUSES = { "open", "running", "done", "all" };
@@ -349,9 +349,6 @@ function Window:Constructor(strings, catalogs)
 	self.detailStrings = {};
 	self.rewardSlots = {};
 
-	-- Start always in quests: a stored kind is deliberately ignored while the
-	-- deed tab is hidden.
-	self.kind = "quests";
 	local stored = MagicQuestLog.Settings.Get();
 	self.filter = stored.filter or "all";
 	self.onlyHits = stored.onlyHits ~= false;
@@ -441,7 +438,7 @@ function Window:Constructor(strings, catalogs)
 	MagicQuestLog.Frame.Layout(self);
 
 	-- Docked tabs: their own small window so they can sit outside the frame while
-	-- still moving with it. With deeds hidden the tab strip is one tab high.
+	-- still moving with it. Each visible tab is one tab high.
 	local tabCount = SHOW_DEEDS and 2 or 1;
 	self.tabs = Tabs();
 	self.tabs:SetSize(TAB_WIDTH, TAB_HEIGHT * tabCount);
