@@ -5,6 +5,8 @@ Author-only notes live in [publish-notes.md](publish-notes.md).
 
 The formatted text for 0.8.3 is [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode);
 the current copy to paste is [lotrointerface.bbcode](lotrointerface.bbcode).
+The prepared BBCode is deliberately compact (about 10 KB / 94 lines): the
+English main description is complete, the German mirror is shorter.
 Older releases keep their own files (`lotrointerface-0.6.0.bbcode`,
 `lotrointerface-0.5.5.bbcode`, ...). The 0.8.3 BBCode contains the English
 description first and the German description below it.
