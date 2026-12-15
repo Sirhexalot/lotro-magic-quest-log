@@ -1,7 +1,13 @@
-# Text for the LOTROInterface download
+# Text for the LOTROInterface download (0.8.3)
 
-Everything here is meant to be pasted into the download form — nothing else.
-Author-only notes live in [publish-notes.md](publish-notes.md). The formatted text actually pasted (BBCode) is [lotrointerface.bbcode](lotrointerface.bbcode).
+Everything here is meant to be pasted into the download form - nothing else.
+Author-only notes live in [publish-notes.md](publish-notes.md).
+
+The formatted text for 0.8.3 is [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode);
+the current copy to paste is [lotrointerface.bbcode](lotrointerface.bbcode).
+Older releases keep their own files (`lotrointerface-0.6.0.bbcode`,
+`lotrointerface-0.5.5.bbcode`, ...). The 0.8.3 BBCode contains the English
+description first and the German description below it.
 
 ## Fields
 
@@ -9,206 +15,189 @@ Author-only notes live in [publish-notes.md](publish-notes.md). The formatted te
 |---|---|
 | Category | LotRO Stand-Alone Plugins → Other |
 | Name | **Magic Quest Log** (must match the `.plugin` file exactly) |
-| Version | 0.6.0 |
-| File | `dist/MagicQuestLog-<version>.zip` |
+| Version | 0.8.3 |
+| File | `dist/MagicQuestLog-0.8.3.zip` (built, not uploaded; 113 files, 17,804,261 bytes, SHA-256 `c942a15abf73bd524fe48ea21c38b8c4b839f36f0095c5d3b051de4b9f96a63c`) |
 | Author | Sirhexalot |
 | Homepage | https://github.com/Sirhexalot/lotro-magic-quest-log |
 
-## Description – short version
+## Description - short version
 
-> Quest and deed atlas for Middle-earth: browse 15,209 quests and 5,534 deeds by
-> area and epic story, read the details without spoilers, see what you have finished, and show
-> the spot on the plugin's own map — all inside the game.
+> Quest and deed atlas for Middle-earth: browse 15,128 quests and 5,530 deeds in
+> English, German and French, sorted by region, zone and optional area with the
+> Epic Story in its own branch, read details without spoilers, follow your
+> progress, and show verified places on the plugin's own map - all inside the
+> game.
 
-## Description – full version
+## Description - full version
 
 ### What is this?
 
 Magic Quest Log is a quest and deed companion that runs inside the game. It shows
-you every quest and deed in Middle-earth, sorted by where it happens, with the
-full text and its steps — and it remembers what you have already done.
-
-No browser tab, no second monitor, no outside program: one window in the game.
+quests and deeds in Middle-earth with clear geography - region > zone > optional
+area, with flat lists below a place - plus the Epic Story by volume and book and
+flat **Other quests** / **Other deeds** branches. Quests and deeds each have
+their own docked tab, tree, filters and counters. The catalog contains 15,128
+quests and 5,530 deeds per language and 638 visible area nodes in 78 zones. No
+browser tab, no second monitor, no outside program: one window in the game.
 
 ### What it does
 
-- **Everything in one tree.** Three levels: region (or epic story), area, then
-  the groups and sub-areas with their own counters. An area lists its quests
-  under the remaining foldable sections.
-- **Search** for any part of a name or an area. Small spelling differences don't
-  matter: "ker izel" finds "Kêr Izel".
-- **No spoilers.** You see level, quest giver, requirements, quest chain and
-  description. Steps and objectives only when you ask for them – for that one
-  quest.
-- **Filter** with four buttons: All, Open, Done, Available. "Available" checks
-  your level and earlier quests.
-- **See your progress.** Anything you finish is counted right away. Every branch
-  shows "done / total", deed counters show "44/75", finished entries get a green
-  check.
-- **Show it on the map.** One click opens the plugin's own map window on the
-  client's map texture, with a pin where the quest giver stands and numbered
-  rings on the objectives – only where the position is known. No guessed pins,
-  no second plugin.
-- **Facts from the game.** LOTRO points of deeds, daily, repeatable, fellowship,
-  instance, time limit.
-- **German, English and French.** The plugin follows your game language.
+- **Three panes and two tabs.** Areas with progress bars on the left, entries or
+  search hits in the middle, the selected entry on the right. Category nodes
+  such as Task, Introduction or Festival are no longer tree levels.
+- **Search** for part of a name, area path or quest giver. Case and accents do
+  not matter; two characters start the search after a short typing pause.
+- **Status quick filters** in one compact segmented row: Not started, In
+  progress, Completed and All, each with a hit count. A compact level band sits
+  beside them and applies on Enter or after a typing pause.
+- **One Filter button, one dialog.** Active dialog filters are counted in the
+  label (for example **Filter (2) ...**); status quick switches do not count.
+  General options, group size, properties and level sit on the left; for quests
+  a multi-select **Topic** list, for deeds **Deed type** and **Class**
+  multi-select lists with live hit counts sit on the right. **Clear all**,
+  **Apply** and **Reset** are included, and active choices appear as removable
+  chips.
+- **Counts stay live and exact.** They follow search, status, level, the chosen
+  area and every other filter except the option's own group. Pending dialog
+  choices survive outer changes, and counts refresh immediately when outer
+  status, search, level, area or chips change while the dialog is open. The
+  numbers match the list built by Apply; geographic scopes exclude Epic Story
+  rows that the tree keeps in the Epic branch.
+- **No spoilers by default.** Description, quest giver, requirements, chain and
+  details come first; objectives and steps stay hidden until **Show objectives**
+  is clicked for that entry.
+- **Details from the game data.** Minimum level beside level, deed type or quest
+  topic, class, origin, event and the localized deed-log tab where the client
+  provides one. Rewards show items, titles, virtues, traits and emotes from the
+  game's own reward table.
+- **A map of its own.** A verified position opens the plugin's own map window on
+  the client's map texture, with a quest-giver pin and numbered objective rings;
+  an objectives switch and ring clicks mark steps. Points inside an inn, cave,
+  instance or cellar become an entrance marker instead of a guessed landscape
+  coordinate. No second plugin or quickslot is needed.
+- **Progress while playing.** Quests and deeds finish live from the quest and
+  advancement channels, stored per character, with no export or restart.
+- **Older progress through LOTRO Companion.** Imports written through the LOTRO
+  Log Book progress page include old completions; several characters can be
+  switched in the header.
+- **Honest counters.** Session plays and one side of mutually exclusive quests
+  are marked and excluded; missing imports are labelled as partial instead of
+  claiming a full total.
+- **German, English and French.** The plugin follows the client language and
+  falls back to English.
 
-Not included: items, crafting recipes, equipment.
+Not included: items, crafting recipes, equipment and character export.
 
-### Installing
+### Companion site
 
-**1.** Unzip the download into the game's `Plugins` folder.
+Open [LOTRO Log Book](https://llb.sirhexalot.de) alongside the game for
+interactive maps, quest givers, landmarks, items, recipes, factions, instances,
+adventures and a travel planner. Start with the
+[quest map](https://llb.sirhexalot.de/en/map/); progress import instructions
+are on the [progress page](https://llb.sirhexalot.de/en/progress/).
 
-That is the folder where your other plugins live — you will see `Compendium`,
-`GaranStuff` or similar in it. If you installed plugins with LOTRO Plugin
-Compendium before, use the path shown in its settings.
+### Installing or updating
 
-After unzipping, `Plugins\MagicQuestLog\MagicQuestLog.plugin` must exist, next to
-`Main.lua` and the `Data` folder.
+1. Close LOTRO before replacing plugin files.
+2. Open `Documents/The Lord of the Rings Online/Plugins`.
+3. Extract `MagicQuestLog-0.8.3.zip` into `Plugins`; replace old plugin files.
+4. Check that `Plugins\MagicQuestLog\MagicQuestLog.plugin` exists (not another
+   nested `MagicQuestLog` folder).
+5. Start LOTRO and type `/plugins load MagicQuestLog` (German:
+   `/zusatzmodule laden MagicQuestLog`).
+6. Type `/mql` to open the window.
 
-**2.** Start the game.
+Keep `PluginData` when updating - it holds saved settings and progress. After a
+game update, restart the game to load a new catalog.
 
-**3.** Load the plugin. Type:
+### Older quests and deeds - LOTRO Companion
 
-```
-/plugins load MagicQuestLog
-```
+1. Log in with your character in LOTRO; in LOTRO Companion (free,
+   [lotrocompanion.sourceforge.net](https://sourceforge.net/projects/lotrocompanion/))
+   open **Misc > Import from LOTRO...**, refresh and start.
+2. Open the [progress page](https://llb.sirhexalot.de/en/progress/) and choose
+   Companion's `characters` folder. It is read only in your browser; nothing is
+   uploaded.
+3. Click **Write into the LOTRO folder** in Chrome/Edge, or download the zip and
+   unpack it into the game's `PluginData` folder.
+4. Open the Magic Quest Log window again; the import is picked up without a
+   restart.
 
-German client: plugin commands are called `Zusatzmodule` there, so type
-`/zusatzmodule laden MagicQuestLog`.
-
-You can also simply restart the game; the plugin then loads by itself.
-
-**4.** Type `/mql` to open the window.
-
-That is all. The map window draws the client's own map texture, so no second
-plugin is needed. Which map a quest is on comes from the game's own map data.
-
-### Your older quests and deeds — and several characters
-
-The plugin counts what you finish **from the moment it is installed**. Quests and
-deeds you completed before that are not in the game's chat messages, so the plugin
-cannot know them by itself. **LOTRO Companion** knows them, and the free web page
-of this plugin hands them over. If you don't care about the old entries, skip
-this; the plugin works fine without it.
-
-1. **LOTRO Companion** (free, <https://sourceforge.net/projects/lotrocompanion/>):
-   log in your character and enter the world, then in Companion click
-   **Import from LOTRO…** under *Misc*, then *Refresh* and *Start*.
-2. Open **<https://llb.sirhexalot.de/spielstand.html>** and choose Companion's
-   `characters` folder. It is read **only in your browser** — nothing is uploaded.
-3. Click **Write into the LOTRO folder** (Chrome, Edge) or **Download as zip** and
-   unpack the zip into the game's `PluginData` folder.
-4. Open the Magic Quest Log window. Done — no restart needed.
-
-The page explains every step for Windows and for Mac (where Companion runs in the
-same Wine setup as the game), including where the folders are.
-
-**Several characters:** load as many as you like. In the plugin, the button at the
-top right switches between all characters of the server you play on. On the web
-page, the menu does the same for the map.
-
-**Collecting deeds above all?** Have a look at
-[Deed Tracker](https://www.lotrointerface.com/downloads/info1139-DeedTracker.html)
-by b414213562 — a mature plugin just for deeds. Magic Quest Log is mainly about
-quests; both work side by side.
+Several imported characters appear in the header switch. Without an import the
+plugin still works and marks totals as known only partially.
 
 ### Screenshots
 
-Uploaded (four is the site's maximum), files in `docs/screenshots/`:
+Files in `docs/screenshots/` available for the download page:
 
-1. `tree-overview.png` — "Everything in one window: regions, the epic story and
-   the special branches, all collapsed at first."
-2. `quest-details.jpg` — "Description and objectives split into steps, with the
-   verified map position underneath."
-3. `progress-characters.jpg` — "Progress page: load LOTRO Companion's folder in
-   your browser, nothing is uploaded"
-4. `map-character-switch.jpg` — "The web map with your progress and a character
-   switch"
-
-Not uploaded any more, but kept: `quest-progress.jpg`, `deed-progress.jpg`,
-`progress-page.jpg`. Still to take: the character switch inside the plugin window.
+1. `tree-overview.png` - tree with regions, zones and areas, Epic Story in its
+   own branch, all collapsed at first.
+2. `quest-details.jpg` - quest details with numbered steps and map button.
+3. `quest-progress.jpg` - quests with finished and open entries and counters.
+4. `deed-progress.jpg` - deeds by region and zone with finished entries.
+5. `progress-characters.jpg` - LOTRO Log Book progress page with character and
+   export to the plugin.
+6. `map-character-switch.jpg` - web map with progress and character switch.
 
 ### Good to know
 
-- The window and the small icon at the screen edge remember their place. Clicking
-  the icon opens or hides the window.
-- If the plugin does not appear after installing, refresh the list:
-  `/plugins refresh` (German: `/zusatzmodule aktualisieren`), then load it.
-- The catalogs are large (about 100 MB in total, three languages). The first load
-  after a game start takes a moment.
+- Window and start icon remember placement and visibility; clicking the icon
+  opens or hides the window.
+- If the plugin does not appear, use `/plugins refresh` (German:
+  `/zusatzmodule aktualisieren`) and load it again.
+- The unpacked catalog with three languages is about 119 MB; the release archive
+  is about 17 MB. Detail blocks load when an entry is opened.
+- The map uses the client's own map textures; no MoorMap installation or second
+  plugin is needed.
+- Progress and settings stay in the game's `PluginData` folder and are never in
+  the download archive.
 
 ### Changes
 
-0.5.0 - the tree like the game, and a short login.
+**0.8.3** - filter dialog counts stay correct when outer filters change while
+the dialog is open. Status quick switches and status chips, level fields/Apply
+and the level chip, search changes/clear, area selection in the tree and All
+areas, facet chips and outer Clear filters refresh the live numbers immediately.
+Pending dialog selections (topics, deed types/classes, groups, rewards) survive
+outer changes and match the list built by Apply; closing without Apply discards
+the draft; untouched dialog level fields follow an outer level change.
+Geographic facet scopes exclude Epic Story rows so counts equal the tree/list.
+Outer refreshes use one lightweight facet pass, with the 0.8.2 and per-option
+model-call budgets respected.
 
-- Landscapes first, then "Weitere Inhalte" with the epic story by volume and book,
-  festivals, crafting, instances, missions and "Other quests". Books and chapters
-  sort numerically.
-- The catalog is split, so the plugin loads in about a third of the time; details
-  are read when an entry is opened.
-- "Show objectives" sits right under the description.
-- The MoorMap button works again.
+**0.8.2** - filter interactions are fast again: area canonicalization and
+derived record flags are computed once per dataset, accents fold in one pass,
+and live facet counts share lightweight match passes (deed types and classes
+together, topic toggles need no pass). Under an active narrowing (search, level
+band, dialog filter or a status other than All), branches with 0 hits are hidden
+automatically; the chosen area and path stay visible (dimmed when empty). No
+Hits only toggle or extra tree build is added.
 
-0.4.0 - the game's own maps.
+**0.8.1** - one Filter button opens one dialog for quests and deeds with live
+Topic, Deed type and Class counts, Clear all, Apply and Reset; the separate
+header Topic/Deed-type popup and Hits only toggle are gone. The header stays one
+row with segmented statuses, compact level band and removable chips. Catalog
+rebuilt from the 2026-12-15 schema-2 build: 15,128 quests and 5,530 deeds per
+language, 638 visible area nodes in 78 zones, 8 hidden client test/placeholder
+nodes filtered, 21 old area keys resolved through area aliases (527 quests and
+12 deeds moved to canonical places); repeated area names are compared by key and
+parent, never split at a colon.
 
-- Which map a quest is on now comes from the game's own map data; more quests,
-  quest givers and deeds have a map.
-- Objectives on request: a "Show objectives" button right under the description,
-  for quests and deeds.
-- One text size in the whole window.
+**0.8.0** - the Deeds tab is visible again; tree and filters use explicit
+structure fields: region > zone > optional area, Epic Story in its own branch,
+flat Other quests / Other deeds branches, no category nodes. Catalog rebuilt
+from the 2026-12-15 build (15,128 quests, 5,530 deeds per language); character
+switch in the compact header row.
 
-0.3.1 - faster window, working chat command.
+**0.7.x** - 0.7.0 docked Quests/Deeds tabs, three panes, status counts and level
+bounds, reward item icons, own map window with entrance markers, detail blocks
+and automatic hiding of empty branches while narrowing. 0.7.1 character switch
+in the header; deeds temporarily hidden until areas were assigned.
 
-- /mql works for the whole session again.
-- Expanding, folding, searching and opening the window do less work; live
-  completions show without rereading the import.
-- /mql zeit shows timing in the chat.
+**0.6.0** - live deeds from advancement-channel messages; catalog from the
+published pinned source; shared names never guessed.
 
-0.3.0 - what the LOTRO Log Book shows, now in the plugin.
-
-- No spoilers: objectives per quest on request; MoorMap points at the quest giver.
-- Quest giver, requirements, quest chain, LOTRO points, daily/repeatable,
-  "available" filter.
-- Tree with two levels and foldable sections; four filter buttons.
-- More positions: 12,010 quests with an objective, 6,621 with the giver's place.
-
-0.2.0 - progress from LOTRO Companion, several characters.
-
-- Your older progress now comes from LOTRO Companion through the plugin's web page:
-  choose Companion's folder there, write the result into the game's PluginData
-  folder. It is read in your browser only. The separate tool from 0.1.x is gone; it
-  needed an update after every game update.
-- A character switch in the window: every character of your server that has
-  progress. Each import shows its date.
-- A new import is picked up whenever you open the window.
-- Live progress is kept per character. Progress from 0.1.x is taken over.
-
-0.1.2 - the counters show what is still possible.
-
-- A session play is never written to the journal, so it is now marked and left out of
-  the counters instead of standing there as permanently open.
-- Of two quests that rule each other out only one can be taken. Once one is finished
-  the other is marked "not possible" and no longer counted - for example the alternate
-  ninth chapter of volume IV. A chapter group that showed 6 of 8 now reads 6/6.
-
-0.1.1 — long names and a duplicate area fixed.
-
-- A long quest or deed name now wraps onto a second line and the row grows with
-  it. Before, the second line was drawn underneath the next row and could not be
-  read ("Rückeroberung des Agarnaith: Mokál Rukh").
-- Territories no longer appear twice in the tree: "Agarnaith", "Lhingris",
-  "Ambarûl", "Khûd Zagin", "Imhûlar", "Urash Dâr", "Lossarnach", "Osgiliath",
-  "Pinnath Gelin", "Anfalas" and "Ringló Vale" were listed once as a zone and once
-  as an area inside a neighbouring zone. 530 quests moved to the plain zone.
-
-0.1.0 — first release.
-
-- 15,209 quests (483 test entries hidden) and 5,534 deeds per language, with
-  descriptions, step objectives and over 8,400 verified map positions.
-- Tree by area and epic story, accent-insensitive search, detail pane with steps
-  and counts, start icon, remembered window placement.
-- Progress from the quest channel while playing, so what you just finished shows
-  up without any export or restart.
-- MoorMap integration through a quickslot, because a plugin cannot run a slash
-  command itself.
+**Earlier** - 0.5.5 quest type/group filter; 0.5.4 shared area/topic tree; 0.5.3
+duplicate class deeds once; 0.5.2 monster-play deeds excluded; 0.5.1 import and
+accented-name fixes; 0.5.0 landscape navigation, Epic volumes/books, split
+catalog and objectives on request; 0.1.0-0.4.0 first releases.

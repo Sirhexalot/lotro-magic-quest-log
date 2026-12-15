@@ -3,9 +3,10 @@
 Not for the download page. The text that goes there is in
 [lotrointerface.md](lotrointerface.md).
 
-Current upload description (0.6.0): [lotrointerface-0.6.0.bbcode](lotrointerface-0.6.0.bbcode),
-identical to [lotrointerface.bbcode](lotrointerface.bbcode). The 0.5.5 file is
-historical.
+Current prepared upload description (0.8.3): [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode),
+identical to [lotrointerface.bbcode](lotrointerface.bbcode). The 0.6.0 and 0.5.5
+files are historical. The 0.8.3 description is ready for the form, but nothing
+has been uploaded or published yet.
 
 The 0.6.0 archive is built, not yet uploaded:
 `dist/MagicQuestLog-0.6.0.zip`, 87 files, 16.4 MiB, SHA-256
@@ -19,8 +20,8 @@ The 0.8.0 archive is built, not uploaded (15 December 2026):
 `6b4a6c03815e3ab6fd646132dca2308b37d5aa8553d3b1b0fb1fbb174d28a5f0`.
 Its catalog comes from the published build 2026-12-15 (15,128 quests and 5,530
 deeds per language, `Structure.lua` included). `Data/Progress.lua` is left out.
-The Deeds tab is visible again. Before any upload the public description
-(currently 0.6.0) needs a new version; nothing has been uploaded or published.
+The Deeds tab is visible again. The public description was still 0.6.0 at that
+time; nothing has been uploaded or published.
 
 The 0.8.1 archive is built, not uploaded (15 December 2026):
 `dist/MagicQuestLog-0.8.1.zip`, 113 files, 17.0 MiB (17,800,510 bytes), SHA-256
@@ -30,7 +31,7 @@ and 5,530 deeds per language, 724 area-tree keys with 8 hidden client nodes
 filtered, 21 `area_aliases`; `Structure.lua` included). The filter redesign has
 one Filter button and one dialog with live topic/deed-type/class counts.
 `Data/Progress.lua` is left out. Nothing has been uploaded or published; the
-public description (currently 0.6.0) still needs a new version before any upload.
+public description was still 0.6.0 at that time.
 
 The 0.8.2 archive is built, not uploaded (15 December 2026):
 `dist/MagicQuestLog-0.8.2.zip`, 113 files, 17.0 MiB (17,802,668 bytes), SHA-256
@@ -42,8 +43,8 @@ dataset-level normalization/flags and one combined facet pass per update;
 empty branches with 0 hits are hidden automatically when narrowed, while the
 chosen area and its path stay visible. `Data/Progress.lua` is left out; its
 installed hash is unchanged (`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`).
-Nothing has been uploaded or published; the public description (currently
-0.6.0) still needs a new version before any upload.
+Nothing has been uploaded or published; the public description was still 0.6.0
+at that time.
 
 The 0.8.3 archive is built, not uploaded (15 December 2026):
 `dist/MagicQuestLog-0.8.3.zip`, 113 files, 17.0 MiB (17,804,261 bytes), SHA-256
@@ -56,10 +57,13 @@ its live counts whenever an outer filter changes while the dialog is open
 pending dialog choices survive and match the list built by Apply. Geographic
 facet scopes exclude epic-story rows so counts equal the tree/list. `Data/Progress.lua`
 is left out; its installed hash is unchanged
-(`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`). Nothing has
-been uploaded or published; the public description (currently 0.6.0) still
-needs a new version before any upload.
-The 0.5.5 BBCode file and the older Markdown below are historical, not the current upload source.
+(`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`).
+The 0.8.3 LOTROInterface BBCode is prepared at
+`packaging/lotrointerface-0.8.3.bbcode` (mirrored as
+`packaging/lotrointerface.bbcode`), with `lotrointerface.md` updated to version
+0.8.3. The archive remains built, not uploaded; nothing has been uploaded or
+published.
+The 0.6.0 and 0.5.5 BBCode files and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,
 two ZIP destinations and troubleshooting. The public page was fetched again and
