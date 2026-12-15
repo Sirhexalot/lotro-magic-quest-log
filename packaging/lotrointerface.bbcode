@@ -1,94 +1,43 @@
-[center][size=5][color=#E0B062][b]Magic Quest Log[/b][/color][/size]
-[i]Quests and deeds, right inside LOTRO[/i]
+[size=4][b]Magic Quest Log 0.8.3[/b][/size]
+[i]Quests and deeds right inside LOTRO[/i]
 
-[i]Deutsche Kurzfassung weiter unten.[/i][/center]
+[b]15,128 quests | 5,530 deeds | 638 areas in 78 zones | EN, DE, FR[/b]
 
-[b]15,128 quests | 5,530 deeds | 638 areas in 78 zones | English, German and French[/b]
+Quest and deed companion inside LOTRO: browse by region, zone and optional area, follow the Epic Story and check your progress without spoilers.
 
-Magic Quest Log is a quest and deed companion that runs inside the game. Browse Middle-earth by region, zone and area, follow the Epic Story by volume and book, read details without spoilers, and see what your character has finished.
-
-[size=4][color=#E0B062][b]What it does[/b][/color][/size]
-
+[size=4][b]What it does[/b][/size]
 [list]
-[*][b]Two docked tabs, three panes:[/b] Quests and Deeds each have their own tree, filters and counters; the left pane holds the area tree, the middle shows entries or search hits, and the right shows details. Geography is region > zone > optional area with flat lists below a place; [b]Other quests[/b] and [b]Other deeds[/b] are flat branches, the Epic Story has its own branch by volume and book, and category nodes are gone.
-[*][b]Search[/b] by part of a name, area path or quest giver; case and accents do not matter, and two characters start the search after a short pause.
-[*][b]Quick filters and one Filter button:[/b] Not started, In progress, Completed and All form a compact status row with hit counts; a compact level band applies on Enter or after a pause. [b]Filter ...[/b] opens one dialog for quests and deeds - general options, group size, properties and level on the left; Topic for quests or Deed type and Class for deeds on the right, with live hit counts, Clear all, Apply, Reset and removable chips. Pending dialog choices survive outer changes; counts refresh immediately when status, search, level, area or chips change while the dialog is open, and match the list Apply builds.
-[*][b]No spoilers by default:[/b] description, quest giver, requirements, chain and details come first; objectives and steps appear only after [b]Show objectives[/b]. Details include minimum level beside level, deed type or quest topic, class, origin, event and the localized deed-log tab where available; rewards show items, titles, virtues, traits and emotes.
-[*][b]A map of its own:[/b] a verified position opens the plugin's map window on the client's map texture, with a quest-giver pin and numbered objective rings; points inside rooms become entrance markers. No second plugin, no quickslot, no MoorMap needed.
-[*][b]Progress and characters:[/b] quests and deeds finish live from the game's quest and advancement channels; older progress comes from LOTRO Companion through the LOTRO Log Book progress page, and the header switch changes between imported characters. Session plays, monster-play deeds and one side of mutually exclusive quests stay out of the counters.
-[*][b]Languages:[/b] the plugin follows the client language (English, German, French) and falls back to English.
+[*][b]Two docked tabs, three panes:[/b] Quests and Deeds each keep tree, filters and counters. Region > zone > optional area; flat Other quests/deeds; Epic Story by volume and book.
+[*][b]Search[/b] by name, area path or quest giver, ignoring case and accents.
+[*][b]One Filter dialog:[/b] status row (Not started, In progress, Completed, All) with hit counts and level band; general, group size, properties and level left; Topic or Deed type + Class with live counts right; Clear all, Apply, Reset, removable chips. Counts follow outer changes; pending choices survive.
+[*][b]No spoilers:[/b] objectives on request; minimum level, deed type/quest topic, class, localized deed-log tab and rewards.
+[*][b]Own map:[/b] verified positions, quest-giver pin, numbered objective rings, entrance markers for rooms; no second plugin, quickslot or MoorMap.
+[*][b]Progress:[/b] live from quest/advancement messages; older via LOTRO Companion and website; character switch in header. Session plays, monster-play deeds and excluded alternatives stay out of counters.
 [/list]
 
+Not included: items, crafting recipes, equipment, character export. English, German and French follow the client language.
 
-Not included: items, crafting recipes, equipment and character export.
+[size=4][b]Website and installation[/b][/size]
+[url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url]: [url=https://llb.sirhexalot.de/en/map/][b]quest map[/b][/url] and [url=https://llb.sirhexalot.de/en/progress/][b]progress page[/b][/url] with import help.
 
-Open [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url] alongside the game for interactive maps, quest givers, landmarks, items, recipes, factions, instances and a travel planner. Start with the [url=https://llb.sirhexalot.de/en/map/][b]quest map[/b][/url]; import instructions are on the [url=https://llb.sirhexalot.de/en/progress/][b]progress page[/b][/url].
+1. Close LOTRO, extract [b]MagicQuestLog-0.8.3.zip[/b] into [b]Documents/The Lord of the Rings Online/Plugins[/b] (replace old files).
+2. Check [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font] (no nested folder).
+3. Start LOTRO, enter [font=Courier New]/plugins load MagicQuestLog[/font] (German: [font=Courier New]/zusatzmodule laden MagicQuestLog[/font]), then [font=Courier New]/mql[/font].
+4. Keep PluginData when updating; restart after a game update for a new catalog.
 
-[size=4][color=#E0B062][b]Installing or updating[/b][/color][/size]
-[list=1]
-[*]Close LOTRO and open [b]Documents/The Lord of the Rings Online/Plugins[/b].
-[*]Extract [b]MagicQuestLog-0.8.3.zip[/b] into Plugins and replace old plugin files.
-[*]Check that [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font] exists, with no extra nested MagicQuestLog folder.
-[*]Start LOTRO and enter [font=Courier New]/plugins load MagicQuestLog[/font] (German: [font=Courier New]/zusatzmodule laden MagicQuestLog[/font]).
-[*]Open the window with [font=Courier New]/mql[/font]. Keep [b]PluginData[/b] when updating; after a game update, restart the game to load a new catalog.
-[/list]
+[b]Older progress:[/b] in LOTRO Companion (free, [url=https://sourceforge.net/projects/lotrocompanion/]lotrocompanion.sourceforge.net[/url]) use Misc > Import from LOTRO...; on the progress page choose Companion's characters folder (read only in your browser, no upload) and write the import into PluginData.
 
-
-[b]Older quests and deeds - LOTRO Companion:[/b] log in with your character, in LOTRO Companion (free, [url=https://sourceforge.net/projects/lotrocompanion/]lotrocompanion.sourceforge.net[/url]) use [b]Misc > Import from LOTRO...[/b], open the [url=https://llb.sirhexalot.de/en/progress/][b]progress page[/b][/url], choose Companion's [font=Courier New]characters[/font] folder (read only in your browser, nothing uploaded), then click [b]Write into the LOTRO folder[/b] or unpack the downloaded zip into [b]PluginData[/b]. Reopen the plugin window to pick up the import.
-
-[b]Screenshots[/b] in [font=Courier New]docs/screenshots/[/font]: tree-overview.png, quest-details.jpg, quest-progress.jpg, deed-progress.jpg, progress-characters.jpg, map-character-switch.jpg.
-
-[size=4][color=#E0B062][b]Good to know[/b][/color][/size]
-
+[size=4][b]Good to know and changes[/b][/size]
 [list]
-[*]Window and start icon remember placement and visibility; clicking the icon toggles the window.
-[*]If the plugin is missing from the list, run [font=Courier New]/plugins refresh[/font] (German: [font=Courier New]/zusatzmodule aktualisieren[/font]) and load it again.
-[*]The unpacked three-language catalog is about 119 MB; the release archive is about 17 MB. Detail blocks load when an entry is opened.
-[*]Settings and progress stay in the game's PluginData folder and are never part of the download archive.
+[*]Window/icon remember placement and visibility; if missing, run [font=Courier New]/plugins refresh[/font] (German: [font=Courier New]/zusatzmodule aktualisieren[/font]). Catalog unpacked about 119 MB, archive about 17 MB; progress/settings stay in PluginData, never in the archive.
+[*][b]0.8.3:[/b] filter dialog counts refresh immediately on outer status/search/level/area/chip changes; pending choices survive and match Apply list; geographic counts exclude Epic rows.
+[*][b]0.8.2:[/b] faster filters via once-per-dataset normalization and combined facet passes; 0-hit branches hidden automatically while narrowing (chosen area stays; no Hits only toggle).
+[*][b]0.8.1:[/b] one Filter dialog with live Topic/Deed type/Class counts; schema-2 catalog with 15,128 quests, 5,530 deeds per language, 638 areas in 78 zones, 8 hidden nodes filtered, 21 aliases resolved.
 [/list]
 
+[size=4][b]Deutsch - Kurzfassung[/b][/size]
+Magic Quest Log 0.8.3: Aufgaben und Taten im Spiel. Zwei Reiter, Baum Region > Zone > optionales Untergebiet, flache Zweige Weitere Aufgaben/Taten, epische Geschichte nach Band und Buch. Suche ohne Akzente, Statusfilter, ein Filterdialog (Thema bzw. Taten-Typ und Klasse, Live-Zahlen, Chips). Details mit Mindeststufe, Typ/Thema, Klasse, Tat-Log-Reiter, Belohnungen; eigene Karte ohne MoorMap. Live-Fortschritt, aeltere Staende per Companion, Charakterwechsel. DE/EN/FR.
 
-[size=4][color=#E0B062][b]Changes[/b][/color][/size]
-[b]0.8.3:[/b] filter dialog counts refresh immediately when outer status, search, level, area or chips change while the dialog is open; pending choices survive and match the list Apply builds; geographic scopes no longer count Epic Story rows, so counts equal the tree/list.
+[b]Installation (DE):[/b] 1. LOTRO schliessen, [b]MagicQuestLog-0.8.3.zip[/b] in [b]Documents/The Lord of the Rings Online/Plugins[/b] entpacken (alte ersetzen). 2. Pfad [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font] pruefen. 3. LOTRO starten, [font=Courier New]/zusatzmodule laden MagicQuestLog[/font] (englisch [font=Courier New]/plugins load MagicQuestLog[/font]), dann [font=Courier New]/mql[/font]. PluginData behalten; nach Spiel-Update neu starten.
 
-[b]0.8.2:[/b] faster filter dialog via once-per-dataset normalization/flags and lightweight combined facet passes; branches with 0 hits are hidden automatically while a search, level band, filter or status other than All narrows the tree (chosen area and path stay visible; no Hits only toggle).
-
-[b]0.8.1:[/b] one Filter button and dialog with live Topic, Deed type and Class counts; schema-2 catalog with 15,128 quests and 5,530 deeds per language, 638 area nodes in 78 zones, 8 hidden client nodes filtered and 21 area aliases resolved.
-
-[b]0.8.0 and earlier:[/b] Deeds tab visible again with region > zone > optional area and flat Other branches; docked tabs, own map window; live deeds from the advancement channel and catalog from the published pinned source.
-
-
-[center][size=4][color=#E0B062][b]Deutsch[/b][/color][/size]
-
-[size=5][color=#E0B062][b]Magic Quest Log[/b][/color][/size]
-[i]Aufgaben und Taten nachschlagen, direkt in LOTRO[/i][/center]
-
-[b]15.128 Aufgaben | 5.530 Taten | 638 Gebiete in 78 Zonen | Englisch, Deutsch und Französisch[/b]
-
-Magic Quest Log bringt Aufgaben und Taten in ein Fenster im Spiel. Stöbere nach Region > Zone > optionalem Untergebiet (dazu flache Zweige Weitere Aufgaben/Taten und die epische Geschichte nach Band und Buch), lies Details ohne Spoiler und prüfe deinen Fortschritt.
-
-
-[list]
-[*]Zwei angedockte Reiter mit eigenem Baum, Filtern und Zählern; Suche nach Name, Gebietspfad oder Auftraggeber ohne Rücksicht auf Akzente.
-[*]Status-Schnellfilter (Nicht begonnen, Begonnen, Erledigt, Alle) mit Trefferzahlen und kompaktem Stufenband. Ein [b]Filter ...[/b]-Knopf öffnet einen Dialog mit Allgemein, Gruppe, Merkmalen und Stufe links sowie Thema bzw. Taten-Typ und Klasse rechts - mit Live-Zahlen, Alle abwählen, Übernehmen, Zurücksetzen und entfernbaren Chips. Äußere Änderungen bei offenem Dialog aktualisieren die Zahlen sofort; pending Auswahlen bleiben erhalten.
-[*]Keine Spoiler standardmäßig: Ziele und Schritte erst per [b]Ziele einblenden[/b]. Details mit Mindeststufe, Typ/Thema, Klasse, Herkunft, Ereignis und Tat-Log-Reiter; Belohnungen aus der Spieltabelle.
-[*]Eigene Karte mit belegten Positionen, Auftraggeber-Nadel, nummerierten Zielen und Eingangsmarkierung für Innenräume; kein MoorMap oder zweites Plugin nötig.
-[*]Live-Fortschritt aus Aufgaben- und Fortschrittskanal, älterer Fortschritt per LOTRO Companion über die Webseite, Charakterwechsel in der Kopfzeile. Session-Play, Monster-Spiel-Taten und eine Seite sich ausschließender Aufgaben zählen nicht mit.
-[*]Sprache folgt dem Client: Deutsch, Englisch, Französisch. Nicht enthalten: Gegenstände, Rezepte, Ausrüstung, Charakterexport.
-[/list]
-
-
-Mehr unter [url=https://llb.sirhexalot.de][b]LOTRO Log Book[/b][/url]: [url=https://llb.sirhexalot.de/de/karte/][b]Aufgabenkarte[/b][/url] und [url=https://llb.sirhexalot.de/en/progress/][b]Importanleitung[/b][/url].
-
-[b]Installation:[/b] LOTRO schließen, [b]MagicQuestLog-0.8.3.zip[/b] in [b]Documents/The Lord of the Rings Online/Plugins[/b] entpacken (alt ersetzen), Pfad [font=Courier New]Plugins\MagicQuestLog\MagicQuestLog.plugin[/font] prüfen, mit [font=Courier New]/zusatzmodule laden MagicQuestLog[/font] laden (englisch [font=Courier New]/plugins load MagicQuestLog[/font]) und mit [font=Courier New]/mql[/font] öffnen. [b]PluginData[/b] beim Update behalten; nach einem Spiel-Update das Spiel neu starten. Ältere Abschlüsse über LOTRO Companion und die [url=https://llb.sirhexalot.de/en/progress/][b]Fortschrittsseite[/b][/url] (Ordner [font=Courier New]characters[/font], nur im Browser gelesen) importieren.
-
-[b]Gut zu wissen:[/b] Fenster und Start-Symbol merken Platz/Sichtbarkeit; bei fehlendem Eintrag [font=Courier New]/zusatzmodule aktualisieren[/font] und neu laden; Katalog entpackt ca. 119 MB, Archiv ca. 17 MB; Einstellungen/Fortschritt bleiben in PluginData und sind nie im Archiv.
-
-[b]Änderungen:[/b]
-[b]0.8.3:[/b] Dialogzahlen aktualisieren sich bei äußerer Filteränderung, pending Auswahlen bleiben, geografische Zähler ohne Epik-Zeilen.
-
-[b]0.8.2:[/b] schnelle Filter durch einmalige Normalisierung und kombinierte leichte Facetten-Durchläufe; leere Zweige werden bei aktivem Narrowing automatisch ausgeblendet, gewähltes Gebiet bleibt, kein Nur-Treffer-Schalter.
-
-[b]0.8.1:[/b] ein Filterdialog mit Live-Zahlen, Schema-2-Katalog mit 638 Gebieten in 78 Zonen, 8 ausgeblendeten Knoten und 21 Aliasen.
-
-[b]0.8.0 und früher:[/b] Taten-Reiter, Geografie mit flachen Zweigen, eigene Karte, Live-Taten.
+[b]Aenderungen:[/b] 0.8.3 Dialogzahlen und pending Auswahlen korrigiert, geografische Zaehler ohne Epik-Zeilen; 0.8.2 schnelle Filter und leere Zweige automatisch ausgeblendet; 0.8.1 ein Filterdialog und Schema-2-Katalog mit 638 Gebieten in 78 Zonen.
