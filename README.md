@@ -436,7 +436,10 @@ only files with the generator header are replaced.
 
 Result: 15,128 quests and 5,530 deeds per language, identical ids and identical
 tree structure in all three languages (verified). 574 test/developer quests are
-hidden (91 of them placeholders) and 6 deeds.
+hidden (91 of them placeholders) and 6 deeds. The schema-3 build 2026-12-15 also
+carries the epic story model: 10 chains, 61 book sections, 908 stations and
+1,554 epic quests (1,551 visible plus 3 hidden placeholders), stored as `ep` on
+each visible epic Lua quest and checked against the JSON by `verify_catalog.py`.
 
 Some territories used to stand twice in the tree, once as a zone and once as an
 area inside a neighbouring zone: `zone:Agarnaith` next to
@@ -644,6 +647,31 @@ down to the plugin's own loader. What a headless test cannot judge — row heigh
 how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.9.0** — the Epic Story now uses the catalogue's own schema-3 station model.
+The plugin reads `ep` from `Quests_*.lua` and evaluates progress once for the
+tree, list, filters, details and counters: a raw completed quest fulfils its
+station, one fulfilled variant fulfils the same station (variants never become
+their own chapters or rows), and a fulfilled station transitively fulfils the
+`implies` stations of its chain as *completed by chain* (`aus Kette erledigt`),
+never as raw completions. Side content is shown separately and never counted or
+fulfilled by a chain; prologue stations stay visible but do not count progress;
+`start` marks Before the Shadow as the starting epic; order follows
+`chain_order`, `book_order` and station `order`. A station appears once as a
+group with its chapters, instances and variants in the details. Countable tree
+and epic counters count fulfilled stations; the general quest/deed catalogue
+counters stay raw and unchanged. Raw progress, imports and `Data/Progress.lua`
+are untouched, and `ep` is preserved on every path. Catalogue schema 3 is
+accepted alongside schema 2 by the rebuild tools; `verify_catalog.py` checks the
+complete epic model (10 chains, 61 books, 908 stations, 1,554 epic quests
+including 3 hidden placeholders, variants, transitive earlier implies, side
+rules and exact Lua/JSON equality). Catalogue rebuilt from the published
+schema-3 build 2026-12-15. The old name/category/precondition epic heuristic
+remains only as a fallback for synthetic data without `ep`. Tests cover the
+neutral catalogue-derived regression fixture (762 raw epic quests, 507 direct
+stations, 512 fulfilled, the 5 implied stations, 60 station-fulfilled variants),
+parallel branches, off-spine chapters, side and prologue handling, sorting,
+station details and tree/list/filter/counter consistency.
 
 **0.8.3** — fixed stale filter dialog counts when an outer filter changed while
 the dialog was open (for example removing the Not started / × Nicht begonnen

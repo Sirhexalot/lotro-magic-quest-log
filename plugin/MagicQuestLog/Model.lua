@@ -644,6 +644,178 @@ function M.CanonicalPlaceKey(key, aliases)
 	return key;
 end
 
+M._epicStatic = setmetatable({}, { __mode = "k" });
+
+--- Authoritative epic story model from the catalogue's per-quest `ep` table.
+--- The old name/category/precondition heuristics (M.EpicChains) stay only as a
+--- fallback for synthetic datasets without `ep`.
+function M.EpicStatic(records)
+	local cached = records ~= nil and M._epicStatic[records] or nil;
+	if cached ~= nil then return cached; end;
+	local model = { hasEpic = false, stations = {}, stationList = {}, chains = {}, chainList = {},
+		books = {}, byMember = {} };
+	for _, record in ipairs(records or {}) do
+		local ep = record.ep;
+		if type(ep) == "table" then
+			model.hasEpic = true;
+			local path = record.p or {};
+			local chainLabel = path[2] and path[2].n or nil;
+			local bookLabel = path[3] and path[3].n or chainLabel;
+			local chain = model.chains[ep.c];
+			if chain == nil then
+				chain = { id = ep.c, order = tonumber(ep.co) or 9999, start = ep.st == true,
+					labelPart = chainLabel, books = {}, bookList = {} };
+				model.chains[ep.c] = chain;
+				model.chainList[#model.chainList + 1] = chain;
+			end;
+			if chain.labelPart == nil then chain.labelPart = chainLabel; end;
+			if ep.st == true then chain.start = true; end;
+			local book = chain.books[ep.b];
+			if book == nil then
+				book = { id = ep.b, order = tonumber(ep.bo) or 0, kind = ep.bk or "other",
+					labelPart = bookLabel, stations = {} };
+				chain.books[ep.b] = book;
+				chain.bookList[#chain.bookList + 1] = book;
+				model.books[ep.b] = book;
+			end;
+			if book.labelPart == nil then book.labelPart = bookLabel; end;
+			if ep.r ~= "side" and type(ep.s) == "string" and ep.s ~= "" then
+				local station = model.stations[ep.s];
+				if station == nil then
+					station = { id = ep.s, chain = ep.c, chainOrder = tonumber(ep.co) or chain.order,
+						start = ep.st == true, book = ep.b, bookOrder = tonumber(ep.bo) or book.order,
+						bookKind = ep.bk or book.kind, chapter = ep.ch, order = tonumber(ep.o) or 0,
+						countsProgress = ep.cp ~= false, implies = ep.i or {},
+						members = {}, chainInfo = chain, bookInfo = book };
+					model.stations[ep.s] = station;
+					model.stationList[#model.stationList + 1] = station;
+					book.stations[#book.stations + 1] = station;
+				end;
+				if station.chapter == nil then station.chapter = ep.ch; end;
+				station.members[#station.members + 1] = record;
+				model.byMember[record.id] = station;
+			else
+				record.epicSide = true;
+			end;
+		end;
+	end;
+	for _, station in ipairs(model.stationList) do
+		local best, fallback = nil, nil;
+		for _, member in ipairs(station.members) do
+			local ep = member.ep or {};
+			fallback = fallback or member;
+			if ep.r == "chapter" and member.x ~= 1 and member.mp ~= 1 and best == nil then best = member; end;
+		end;
+		station.primary = best or fallback;
+		for _, member in ipairs(station.members) do member.epicStation = station; end;
+	end;
+	table.sort(model.stationList, function(a, b)
+		if a.chainOrder ~= b.chainOrder then return a.chainOrder < b.chainOrder; end;
+		if a.order ~= b.order then return a.order < b.order; end;
+		return tostring(a.id) < tostring(b.id);
+	end);
+	table.sort(model.chainList, function(a, b)
+		if a.order ~= b.order then return a.order < b.order; end;
+		return tostring(a.id) < tostring(b.id);
+	end);
+	for _, chain in ipairs(model.chainList) do
+		table.sort(chain.bookList, function(a, b)
+			if a.order ~= b.order then return a.order < b.order; end;
+			return tostring(a.id) < tostring(b.id);
+		end);
+	end;
+	if records ~= nil then M._epicStatic[records] = model; end;
+	return model;
+end
+
+--- Shared progress evaluation for tree, list, filter, details and counters.
+--- Raw progress is only read: completed quest ids stay raw, no variant or
+--- implied station is ever written back into it.
+function M.EpicEvaluate(records, completed, running, aliasDone)
+	local model = M.EpicStatic(records);
+	model.direct, model.fulfilled, model.implied = {}, {}, {};
+	model.directCount, model.fulfilledCount, model.impliedCount = 0, 0, 0;
+	for _, station in ipairs(model.stationList) do
+		station.direct, station.fulfilled, station.implied, station.anyRunning = nil, nil, nil, nil;
+	end;
+	if completed == nil then
+		for _, record in ipairs(records or {}) do
+			if type(record.ep) == "table" then
+				record.epicRaw, record.epicDirect, record.epicFulfilled = nil, nil, nil;
+				record.epicImplied, record.epicState = nil, nil;
+			end;
+		end;
+		return model;
+	end;
+	local function rawDone(record)
+		return completed[record.id] == true or (aliasDone ~= nil and aliasDone[record.id] == true);
+	end;
+	for _, station in ipairs(model.stationList) do
+		local directHit, anyRunning = false, false;
+		for _, member in ipairs(station.members) do
+			if rawDone(member) then directHit = true; end;
+			if running ~= nil and running[member.id] ~= nil then anyRunning = true; end;
+		end;
+		if directHit then
+			model.direct[station.id] = true;
+			model.fulfilled[station.id] = true;
+		end;
+		station.anyRunning = anyRunning;
+	end;
+	local changed = true;
+	while changed do
+		changed = false;
+		for stationId in pairs(model.fulfilled) do
+			local station = model.stations[stationId];
+			if station ~= nil then
+				for _, earlier in ipairs(station.implies or {}) do
+					if model.fulfilled[earlier] == nil and model.stations[earlier] ~= nil then
+						model.fulfilled[earlier] = true;
+						changed = true;
+					end;
+				end;
+			end;
+		end;
+	end;
+	for _, station in ipairs(model.stationList) do
+		station.direct = model.direct[station.id] == true;
+		station.fulfilled = model.fulfilled[station.id] == true;
+		station.implied = station.fulfilled and not station.direct;
+		if station.direct then model.directCount = model.directCount + 1; end;
+		if station.fulfilled then model.fulfilledCount = model.fulfilledCount + 1; end;
+		if station.implied then
+			model.impliedCount = model.impliedCount + 1;
+			model.implied[station.id] = true;
+		end;
+	end;
+	for _, record in ipairs(records or {}) do
+		if type(record.ep) == "table" then
+			local ep = record.ep;
+			local station = model.byMember[record.id];
+			local raw = rawDone(record);
+			local ran = running ~= nil and running[record.id] ~= nil;
+			record.epicRaw = raw;
+			if station ~= nil and ep.r ~= "side" then
+				record.epicStation = station;
+				record.epicDirect = station.direct;
+				record.epicFulfilled = station.fulfilled;
+				record.epicImplied = station.implied;
+				if station.direct then record.epicState = "done";
+				elseif station.implied then record.epicState = "implied";
+				elseif station.anyRunning or ran then record.epicState = "running";
+				else record.epicState = "open"; end;
+			else
+				record.epicSide = true;
+				record.epicDirect, record.epicFulfilled, record.epicImplied = false, false, false;
+				if raw then record.epicState = "done";
+				elseif ran then record.epicState = "running";
+				else record.epicState = "open"; end;
+			end;
+		end;
+	end;
+	return model;
+end
+
 M._placesDone = setmetatable({}, { __mode = "k" });
 M._metaDone = setmetatable({}, { __mode = "k" });
 
@@ -719,6 +891,8 @@ function M.Build(records, query, strings, completed, context, options)
 	end
 
 	local key = M.ContextKey(context);
+	local recordsTable = records or {};
+	local epicModel = M.EpicStatic(recordsTable);
 	local function display(record)
 		if record.displayKey ~= key then
 			record.displayName = M.Display(record.name, context, strings);
@@ -730,22 +904,31 @@ function M.Build(records, query, strings, completed, context, options)
 				for _, placeKey in ipairs(record[field] or {}) do captions[#captions + 1] = placeName(placeKey); end
 			end
 			record.pathText = M.Normalize(table.concat(captions, "\1"));
-			if record.epic then
+			if type(record.ep) == "table" and epicModel.hasEpic then
+				record.sortKey = M.SortKey(record.displayName);
+				if record.ep.r == "side" then
+					record.section = strings.epicSide or "Side content";
+					record.sectionKind = "group";
+					record.sectionKey = "9";
+				else
+					record.section = "";
+					record.sectionKind = "group";
+					record.sectionKey = string.format("0%09d", tonumber(record.ep.o) or 999999999);
+				end;
+			elseif record.epic then
 				-- List section below the area for epic rows; chapter order is decided
 				-- by the website's reading order below, not by an alphabet.
 				record.section, record.sectionKind = M.Section(record.p, context, strings);
+				record.sectionKey = M.SectionSortKey(record.section);
+				-- Fallback reading order for synthetic data without `ep`.
+				if record.section == "" then
+					record.sectionKey = record.epicKey or M.EpicOrderKey(record.displayName);
+				end;
 			else
 				-- Geographic lists are flat: categories are no list headings either.
 				record.section, record.sectionKind = "", "group";
-			end
-			record.sectionKey = M.SectionSortKey(record.section);
-			-- The epic story's rows sit directly in their book and follow the
-			-- website's reading order instead of the alphabet. A prologue block
-			-- already carries its order (M.EpicChains); the rest is decided by
-			-- the chapter number and the side-content rank.
-			if record.epic and record.section == "" then
-				record.sectionKey = record.epicKey or M.EpicOrderKey(record.displayName);
-			end
+				record.sectionKey = M.SectionSortKey(record.section);
+			end;
 			record.sortKey = M.SortKey(record.displayName);
 			record.displayKey = key;
 		end
@@ -783,7 +966,6 @@ function M.Build(records, query, strings, completed, context, options)
 	-- Canonicalization and the derived content flags depend only on the loaded
 	-- catalogs and the structure table, never on search or filter state. They
 	-- are computed once per dataset instead of on every filter or tree pass.
-	local recordsTable = records or {};
 	local placesDone = records ~= nil and M._placesDone[recordsTable] or nil;
 	if records ~= nil and (placesDone == nil or placesDone.aliases ~= aliases
 		or placesDone.hidden ~= hiddenPlaces) then
@@ -819,10 +1001,9 @@ function M.Build(records, query, strings, completed, context, options)
 		end
 		byId[record.id] = record;
 	end
-	-- The prologue order is a property of the catalogue, not of this pass: it is
-	-- worked out once and kept on the records, so a filter or search rebuild
-	-- never repeats it.
-	if records ~= nil and records.epicChains == nil then
+	-- The old name/category/precondition heuristic is only a fallback for
+	-- synthetic datasets without schema-3 ep data.
+	if records ~= nil and not epicModel.hasEpic and records.epicChains == nil then
 		M.EpicChains(records);
 		records.epicChains = true;
 	end
@@ -837,6 +1018,7 @@ function M.Build(records, query, strings, completed, context, options)
 			end
 		end
 	end
+	M.EpicEvaluate(recordsTable, completed, running, aliasDone);
 
 	-- One facet (the original API) or several facet groups in one catalog pass
 	-- (the dialog needs deed types and classes together; one pass keeps every
@@ -892,7 +1074,8 @@ function M.Build(records, query, strings, completed, context, options)
 		node._itemIds[record.id] = true;
 		node.items[#node.items + 1] = record;
 	end
-	local function contribute(child, record, shown, counts, finished, eligible, underway, flags)
+	local function contribute(child, record, shown, counts, finished, eligible, underway, flags, countProgress)
+		if countProgress == nil then countProgress = true; end;
 		if capture then
 			if flags ~= nil then
 				if not child._hitIds then child._hitIds = {}; end
@@ -901,7 +1084,7 @@ function M.Build(records, query, strings, completed, context, options)
 					addHit(child, flags, record);
 				end
 			end
-			if counts then
+			if counts and countProgress then
 				if not child._progressIds then child._progressIds = {}; end
 				if not child._progressIds[record.id] then
 					child._progressIds[record.id] = true;
@@ -922,7 +1105,7 @@ function M.Build(records, query, strings, completed, context, options)
 					elseif counts then child.hits.open = child.hits.open + 1; end
 				end
 			end
-			if counts then
+			if counts and countProgress then
 				if not child._progressIds then child._progressIds = {}; end
 				if not child._progressIds[record.id] then
 					child._progressIds[record.id] = true;
@@ -931,7 +1114,7 @@ function M.Build(records, query, strings, completed, context, options)
 				end
 			end
 		end
-		if shown and counts then
+		if shown and counts and countProgress then
 			if not child._totalIds then child._totalIds = {}; end
 			if not child._totalIds[record.id] then
 				child._totalIds[record.id] = true;
@@ -957,10 +1140,22 @@ function M.Build(records, query, strings, completed, context, options)
 	-- Shared matching for the tree and for facet counts, so both apply search,
 	-- group/merit filters, topics, deed type/class/reward filters and the level
 	-- band in exactly the same order. A facet count skips only its own group.
-	local function matchRecord(record, skipTopics, skipTypes, skipClasses)
+	local function matchRecord(record, skipTopics, skipTypes, skipClasses, ownOnly)
 		local shown = needle == "" or string.find(record.searchText, needle, 1, true) ~= nil
 			or string.find(record.pathText, needle, 1, true) ~= nil
 			or (record.giverSearch and string.find(record.giverSearch, needle, 1, true) ~= nil);
+		if not shown and not ownOnly and needle ~= "" and record.epicStation ~= nil
+			and record.epicStation.primary == record then
+			for _, member in ipairs(record.epicStation.members) do
+				if member ~= record then
+					display(member);
+					shown = string.find(member.searchText or "", needle, 1, true) ~= nil
+						or string.find(member.pathText or "", needle, 1, true) ~= nil
+						or (member.giverSearch and string.find(member.giverSearch, needle, 1, true) ~= nil);
+					if shown then break; end;
+				end;
+			end;
+		end;
 		-- The old half of a duplicate stays in the catalog for progress and
 		-- lookup, but never appears a second time in the tree.
 		if record.replaced_by ~= nil then shown = false; end
@@ -1003,20 +1198,63 @@ function M.Build(records, query, strings, completed, context, options)
 		return shown;
 	end
 
+	local themeName = strings.themeEpic or M.Display("@themeEpic", context, strings);
+	local chainNameCache, bookNameCache = {}, {};
+	local function chainDisplayName(info)
+		local name = chainNameCache[info.id];
+		if name == nil then
+			local caption = info.labelPart ~= nil and M.Display(info.labelPart, context, strings) or tostring(info.id);
+			name = M.EpicLabel(caption, themeName);
+			chainNameCache[info.id] = name;
+		end;
+		return name;
+	end
+	local function bookDisplayName(info, chainLabel)
+		local name = bookNameCache[info.id];
+		if name == nil then
+			local caption = info.labelPart ~= nil and M.Display(info.labelPart, context, strings) or tostring(info.id);
+			name = M.EpicLabel(caption, chainLabel);
+			bookNameCache[info.id] = name;
+		end;
+		return name;
+	end
+
 	for _, record in ipairs(recordsTable) do
 		local name = display(record);
 		-- The state is worked out for every record, not only for the ones the
 		-- search keeps: a stale flag would otherwise be shown later.
-		local finished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
-		local counts = attainable(record, finished);
-		-- The footer names the whole catalog, never the filtered set. This tally
-		-- follows the same countable set as the per-node progress and ignores
-		-- search, level, facets and status.
-		if counts and record.replaced_by == nil then
+		local rawFinished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
+		local rawCounts = attainable(record, rawFinished);
+		-- The footer and the general catalog counter keep counting raw entries,
+		-- unchanged by the station grouping of the epic story branch.
+		if rawCounts and record.replaced_by == nil then
 			root.catalogTotal = (root.catalogTotal or 0) + 1;
-			if finished then root.catalogDone = (root.catalogDone or 0) + 1; end
-		end
-		local underway = running[record.id] ~= nil and not finished;
+			if rawFinished then root.catalogDone = (root.catalogDone or 0) + 1; end;
+		end;
+		local underwayRaw = running[record.id] ~= nil and not rawFinished;
+		local epicRecord = epicModel.hasEpic and type(record.ep) == "table";
+		local stationPrimary = epicRecord and record.epicStation ~= nil and record.ep.r ~= "side";
+		local skipDisplay = stationPrimary and record.epicStation.primary ~= record;
+		local finished, counts, underway = rawFinished, rawCounts, underwayRaw;
+		if completed ~= nil and stationPrimary then
+			finished = record.epicFulfilled == true;
+			if finished then
+				counts = true;
+				record.excluded, record.excludedBy = false, false;
+			else
+				counts = rawCounts;
+			end;
+			underway = not finished and (record.epicState == "running");
+		end;
+		-- General (non-epic) totals keep the raw record count for filter "all".
+		if facets == nil and filter == "all" and not options.countOnly then
+			local rawShown = matchRecord(record, false, false, false, true);
+			if rawShown and rawCounts then
+				root.total = root.total + 1;
+				if rawFinished then root.done = root.done + 1; end;
+			end;
+		end;
+		if not skipDisplay then
 		if facets ~= nil then
 			for _, f in ipairs(facets) do
 				local shown = matchRecord(record, f.skip == "topics", f.skip == "types", f.skip == "classes");
@@ -1085,34 +1323,61 @@ function M.Build(records, query, strings, completed, context, options)
 			if options.countOnly then
 				if shown then root.total = root.total + 1; end
 			elseif shown or (navigation and record.replaced_by == nil) then
-			if shown and counts then
+			if filter ~= "all" and shown and counts then
 				root.total = root.total + 1;
-				if finished then root.done = root.done + 1; end
+				if finished then root.done = root.done + 1; end;
 			end
 			local attached = false;
 			local parts = record.p or {};
+			local countProgress = true;
+			if epicRecord then
+				if record.epicSide then countProgress = false;
+				elseif record.epicStation ~= nil then countProgress = record.epicStation.countsProgress == true;
+				end;
+			end;
 			if record.epic then
-				local node = root;
-				local depth = 0;
-				for _, part in ipairs(parts) do
-					depth = depth + 1;
-					if depth > 3 then break; end
-					local child = node.children[part.k];
-					if child == nil then
-						local caption = M.Display(part.n, context, strings);
-						local rank = nil;
-						if depth > 1 then
-							caption = M.EpicLabel(caption, node.name);
-							rank = M.EpicNodeRank(part, caption, depth);
-						end
-						child = ensureNode(node, part.k, caption, rank);
-					end
-					contribute(child, record, shown, counts, finished, eligible, underway, flags);
-					node = child;
-				end
-				if depth > 0 then
-					if shown then addItem(node, record); end
+				if epicRecord then
+					local ep = record.ep;
+					local themeNode = ensureNode(root, "theme:epic", themeName, nil);
+					local chainInfo = epicModel.chains[ep.c];
+					local chainLabel = chainInfo ~= nil and chainDisplayName(chainInfo) or tostring(ep.c);
+					local chainNode = ensureNode(themeNode, "epicchain:" .. tostring(ep.c), chainLabel,
+						chainInfo ~= nil and chainInfo.order or 9999);
+					contribute(themeNode, record, shown, counts, finished, eligible, underway, flags, countProgress);
+					contribute(chainNode, record, shown, counts, finished, eligible, underway, flags, countProgress);
+					local target = chainNode;
+					local bookInfo = chainInfo ~= nil and chainInfo.books[ep.b] or epicModel.books[ep.b];
+					if bookInfo ~= nil and bookInfo.kind ~= "arc" then
+						local bookNode = ensureNode(chainNode, "epicbook:" .. tostring(ep.b),
+							bookDisplayName(bookInfo, chainLabel), bookInfo.order or 0);
+						contribute(bookNode, record, shown, counts, finished, eligible, underway, flags, countProgress);
+						target = bookNode;
+					end;
+					if shown then addItem(target, record); end;
 					attached = true;
+				else
+					local node = root;
+					local depth = 0;
+					for _, part in ipairs(parts) do
+						depth = depth + 1;
+						if depth > 3 then break; end
+						local child = node.children[part.k];
+						if child == nil then
+							local caption = M.Display(part.n, context, strings);
+							local rank = nil;
+							if depth > 1 then
+								caption = M.EpicLabel(caption, node.name);
+								rank = M.EpicNodeRank(part, caption, depth);
+							end
+							child = ensureNode(node, part.k, caption, rank);
+						end
+						contribute(child, record, shown, counts, finished, eligible, underway, flags, true);
+						node = child;
+					end
+					if depth > 0 then
+						if shown then addItem(node, record); end
+						attached = true;
+					end
 				end
 			else
 				local zones = record.zn or {};
@@ -1126,9 +1391,9 @@ function M.Build(records, query, strings, completed, context, options)
 						end
 						if regionKey ~= nil then
 							local regionNode = ensureNode(root, regionKey, placeName(regionKey), nil);
-							contribute(regionNode, record, shown, counts, finished, eligible, underway, flags);
+							contribute(regionNode, record, shown, counts, finished, eligible, underway, flags, true);
 							local zoneNode = ensureNode(regionNode, zoneKey, placeName(zoneKey), nil);
-							contribute(zoneNode, record, shown, counts, finished, eligible, underway, flags);
+							contribute(zoneNode, record, shown, counts, finished, eligible, underway, flags, true);
 							-- Parent from Structure/area_tree is authoritative; the prefix
 							-- is only a fallback for small synthetic catalogues without a
 							-- Structure index. Keys are never split at a colon: a zone
@@ -1149,7 +1414,7 @@ function M.Build(records, query, strings, completed, context, options)
 							if #matched > 0 then
 								for _, areaKey in ipairs(matched) do
 									local areaNode = ensureNode(zoneNode, areaKey, placeName(areaKey), nil);
-									contribute(areaNode, record, shown, counts, finished, eligible, underway, flags);
+									contribute(areaNode, record, shown, counts, finished, eligible, underway, flags, true);
 									if shown then addItem(areaNode, record); end
 								end
 							elseif shown then
@@ -1162,10 +1427,11 @@ function M.Build(records, query, strings, completed, context, options)
 			end
 			if not attached then
 				local otherNode = ensureNode(root, otherKey, otherName, 900);
-				contribute(otherNode, record, shown, counts, finished, eligible, underway, flags);
+				contribute(otherNode, record, shown, counts, finished, eligible, underway, flags, true);
 				if shown then addItem(otherNode, record); end
 			end
 			end
+		end
 		end
 	end
 	if options.countOnly then return root.total; end
@@ -1395,6 +1661,25 @@ function M.Parts(record, strings, context, opts)
 	if record.sessionPlay then notes[#notes + 1] = strings.sessionnote; end
 	if record.chronicle or M.IsChronicle(record) then notes[#notes + 1] = strings.chroniclenote; end
 	if record.monsterPlay then notes[#notes + 1] = strings.monsternote; end
+	if record.epicSide and strings.epicSideNote ~= nil then notes[#notes + 1] = strings.epicSideNote; end
+	local epicGroup = nil;
+	local station = record.epicStation;
+	if station ~= nil and (#station.members > 1 or station.countsProgress == false) then
+		local lines = {};
+		for _, member in ipairs(station.members) do
+			local role = member.ep ~= nil and member.ep.r or "chapter";
+			local label;
+			if role == "instance" then label = strings.epicInstance or "Instance";
+			elseif member == station.primary then label = strings.epicChapter or "Chapter";
+			else label = strings.epicVariant or "Variant"; end;
+			local shownName = member.displayName or M.Display(member.name, context or {}, strings);
+			local line = label .. ": " .. shownName;
+			if member.epicRaw == true then line = line .. "  (" .. (strings.reqdone or "done") .. ")"; end;
+			lines[#lines + 1] = line;
+		end;
+		epicGroup = { lines = lines,
+			note = station.countsProgress == false and strings.epicPrologueNote or nil };
+	end;
 	if record.excluded then
 		-- Resolve returns two values; the second would become the next table slot.
 		notes[#notes + 1] = M.Resolve(string.format(strings.alternativenote,
@@ -1508,6 +1793,8 @@ function M.Parts(record, strings, context, opts)
 		deedGroupText = deedGroupText;
 		facts = table.concat(facts, "  ·  ");
 		notes = notes;
+		epic = epicGroup;
+		epicState = record.epicState;
 		requirements = requirements;
 		chain = chain;
 		description = description;
@@ -1548,6 +1835,11 @@ function M.Detail(record, strings, context, opts)
 	if p.deedGroupText ~= nil then classification[#classification + 1] = strings.deedgroup .. ": " .. p.deedGroupText; end
 	if #classification > 0 then
 		parts[#parts + 1] = strings.classification .. "\n" .. table.concat(classification, "\n");
+	end
+	if p.epic ~= nil then
+		local block = (strings.epicStation or "Epic station") .. "\n" .. table.concat(p.epic.lines, "\n");
+		if p.epic.note ~= nil then block = block .. "\n" .. p.epic.note; end;
+		parts[#parts + 1] = block;
 	end
 	if #p.requirements > 0 then
 		parts[#parts + 1] = strings.requirements .. "\n" .. table.concat(p.requirements, "\n");

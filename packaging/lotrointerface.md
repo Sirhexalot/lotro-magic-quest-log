@@ -1,8 +1,10 @@
-# Text for the LOTROInterface download (0.8.3)
+# Text for the LOTROInterface download (archive 0.9.0; description/BBCode still 0.8.3)
 
 Everything here is meant to be pasted into the download form - nothing else.
 Author-only notes live in [publish-notes.md](publish-notes.md).
 
+The 0.9.0 archive is built but not uploaded; its prepared description and
+BBCode remain the historical 0.8.3 text, and no new 0.9.0 BBCode was created.
 The formatted text for 0.8.3 is [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode);
 the current copy to paste is [lotrointerface.bbcode](lotrointerface.bbcode).
 The final 0.8.3 BBCode is the text supplied by Adrian, saved unchanged ("so
@@ -21,8 +23,9 @@ Older releases keep their own files (`lotrointerface-0.6.0.bbcode`,
 |---|---|
 | Category | LotRO Stand-Alone Plugins → Other |
 | Name | **Magic Quest Log** (must match the `.plugin` file exactly) |
-| Version | 0.8.3 |
-| File | `dist/MagicQuestLog-0.8.3.zip` (built, not uploaded; 113 files, 17,804,261 bytes, SHA-256 `c942a15abf73bd524fe48ea21c38b8c4b839f36f0095c5d3b051de4b9f96a63c`) |
+| Version | 0.9.0 |
+| File | `~/.cache/llb-dist/MagicQuestLog-0.9.0.zip` (built, not uploaded; 113 files, 18,021,267 bytes, SHA-256 `bb8585abc7cc8672dfc17d08a6ec551d5fb701af4201c97975cc1b0f839aea33`) |
+| Description/BBCode | historical 0.8.3 text, unchanged; no 0.9.0 BBCode created |
 | Author | Sirhexalot |
 | Homepage | https://github.com/Sirhexalot/lotro-magic-quest-log |
 

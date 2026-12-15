@@ -658,6 +658,7 @@ for _, record in ipairs(MQL.catalogs.quests) do
 	end
 end
 assert(target ~= nil, "expected a quest matching Zügellosen");
+if target.epicStation ~= nil then target = target.epicStation.primary; end
 window.searchBox:SetText("Zügellosen");
 window.query = "Zügellosen";
 local path = "|";
@@ -748,7 +749,7 @@ local completed = window.completed;
 local sessionRecord, excludedRecord = nil, nil;
 for _, record in ipairs(MQL.catalogs.quests) do
 	if record.x == 1 and sessionRecord == nil then sessionRecord = record; end
-	if excludedRecord == nil and completed ~= nil and record.ex ~= nil then
+	if excludedRecord == nil and completed ~= nil and record.ex ~= nil and record.ep == nil then
 		for _, other in ipairs(record.ex) do
 			if completed[other] == true and completed[record.id] ~= true then
 				excludedRecord = record;
@@ -810,75 +811,106 @@ for _, record in ipairs(MQL.catalogs.quests) do
 	end
 end
 assert(paired == nil or paired.excluded ~= true, "a finished entry must never be marked as ruled out");
--- The two entries reported from the game: "Ein Schlag auf den Kopf" is ruled out by
--- the chapter this character played, "Endlich, der Schatz" is a session play. Both
--- sit in the same epic chapter group, which must count only what is still doable.
+-- The two entries reported from the game: the station of "Ein Schlag auf den Kopf"
+-- is fulfilled directly by its variant "Die Stunde Saurons"; "Endlich, der Schatz"
+-- is a session-play side entry and never fulfils a station. The station appears
+-- once, the side entry separately with its session note, and neither creates extra
+-- station counters.
 local ersatz, interlude = nil, nil;
 for _, record in ipairs(MQL.catalogs.quests) do
 	if record.id == "70048CDF" then ersatz = record; end
 	if record.id == "70048CDC" then interlude = record; end
-end
+end;
 assert(ersatz ~= nil and interlude ~= nil, "expected the two entries from the game");
 local root = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, completed, {});
--- The tree has two levels; the chapter group is a list section of its book.
-local function leafOf(record)
-	local node = root;
-	for index, part in ipairs(record.p) do
-		if index > 3 then break; end
-		node = node.children[part.k];
-	end
+local stationPrimary = ersatz.epicStation.primary;
+local stationDone = ersatz.epicStation.fulfilled;
+assert(stationPrimary == ersatz and stationDone == true and ersatz.epicState == "done",
+	"the station is fulfilled directly by its played variant");
+assert(ersatz.epicRaw ~= true and ersatz.excluded ~= true,
+	"the station row is not marked impossible; raw status stays on the variant");
+assert(interlude.epicSide == true and interlude.epicStation == nil and interlude.sessionPlay == true);
+local function epicBookNode(rootNode, record)
+	local ep = record.ep;
+	local node = rootNode.children["theme:epic"].children["epicchain:" .. ep.c];
+	if node == nil then return nil; end;
+	if ep.bk ~= "arc" then node = node.children["epicbook:" .. ep.b]; end;
 	return node;
-end
-local group = leafOf(interlude);
-assert(group ~= nil and leafOf(ersatz) == group,
-	"both entries must share one chapter group (the third tree level)");
-local counted, listed = 0, 0;
-for _, record in ipairs(group.items) do
-	if record.section == interlude.section then
-		listed = listed + 1;
-		if not (record.sessionPlay or record.excluded) then counted = counted + 1; end
-	end
-end
-assert(counted == listed - 2, "the two entries must be the only uncounted ones: "
-	.. tostring(counted) .. " of " .. tostring(listed));
-local bookCountable = 0;
-for _, record in ipairs(group.items) do
-	if not (record.sessionPlay or record.excluded) then bookCountable = bookCountable + 1; end
-end
-assert(group.total == bookCountable, "the book must count only what can still be done: "
-	.. tostring(group.total) .. " of " .. tostring(bookCountable));
-bookCounted, bookListed = counted, listed;
-assert(ersatz.excluded == true, "the alternate chapter must be ruled out");
-assert(interlude.sessionPlay == true, "the interlude must be a session play");
--- Rows say so: dimmed text with a short label, and no status mark that would claim
--- the entry is still open.
+end;
+local bookNode = epicBookNode(root, ersatz);
+assert(bookNode ~= nil, "the vol4 book-9 node exists");
+assert(epicBookNode(root, interlude) == bookNode, "the side interlude hangs in the same book node");
+local stationRows, stationText, variantRows = 0, nil, 0;
+for _, record in ipairs(bookNode.items) do
+	if record.ep ~= nil and record.ep.s == "epic:vol4:book-9:1" then
+		stationRows = stationRows + 1;
+		if record.epicStation.primary == record then stationText = record.displayName; end;
+	end;
+	if record.id == "70048CEF" then variantRows = variantRows + 1; end;
+	if record.ep ~= nil and record.ep.r == "side" then
+		assert(record.section == MQL.strings.epicSide, "side entries carry their own section");
+	end;
+end;
+assert(stationRows == 1 and variantRows == 0, "station once, variant never its own row");
+assert(stationText == ersatz.displayName, "the station row is the primary chapter");
+local expectedStationTotal = 0;
+for _, station in ipairs(MQL.Model.EpicStatic(MQL.catalogs.quests).stationList) do
+	if station.book == "epic:vol4:book-9" and station.countsProgress then expectedStationTotal = expectedStationTotal + 1; end;
+end;
+assert(bookNode.total == expectedStationTotal, "book counter counts countable stations: "
+	.. tostring(bookNode.total) .. " expected " .. tostring(expectedStationTotal));
+local sideCounted = 0;
+for _, record in ipairs(bookNode.items) do
+	if record.ep ~= nil and record.ep.r == "side" then sideCounted = sideCounted + 1; end;
+end;
+assert(sideCounted > 0, "side entries are visible in the book list");
+local sessionSidePrimary = nil;
+for _, record in ipairs(MQL.Model.EpicStatic(MQL.catalogs.quests).stationList) do
+	if record.id == "epic:vol4:book-9:1" then sessionSidePrimary = record; end;
+end;
+bookCounted = bookNode.done or 0;
+bookListed = bookNode.total or 0;
+-- The station details name chapter and variant in one group.
+window:Rebuild();
+window.expanded = {};
+window.areaPath = false;
+window.searchBox:SetText("Ein Schlag auf den Kopf");
+window.query = "Ein Schlag auf den Kopf";
+window:Rebuild();
+local stationRow = nil;
+for index = 1, window.results:GetItemCount() do
+	local row = window.results:GetItem(index);
+	local shown = row.text and row.text:GetText() or "";
+	if string.find(shown, ersatz.displayName, 1, true) == 1 then stationRow = row; break; end;
+end;
+assert(stationRow ~= nil, "searching a station variant finds its single station row");
+window:ShowDetails(ersatz);
+assert(string.find(window:DetailText(), MQL.strings.epicStation, 1, true) ~= nil,
+	"station group heading in the details");
+assert(string.find(window:DetailText(), "Die Stunde Saurons", 1, true) ~= nil,
+	"the variant name appears in the station group details");
+assert(window.detailStatusText:GetText() == MQL.strings.statusdone,
+	"direct station completion shows done");
+-- Side entry: visible row, session label, no status mark, own section is not counted.
 window.expanded = {};
 window.searchBox:SetText("Endlich, der Schatz");
 window.query = "Endlich, der Schatz";
-local interludePath = "|";
-for depth, part in ipairs(interlude.p) do
-	interludePath = interludePath .. (depth - 1) .. "/" .. part.k;
-	window.expanded[interludePath] = true;
-end
+window.filter = "all";
 window:Rebuild();
 local interludeRow = nil;
 for index = 1, window.results:GetItemCount() do
 	local row = window.results:GetItem(index);
 	local shown = row.text and row.text:GetText() or "";
 	if string.find(shown, interlude.displayName, 1, true) == 1
-		and string.find(shown, "(" .. MQL.strings.sessionplay .. ")", 1, true) then interludeRow = row; break; end
-end
-assert(interludeRow ~= nil, "the session play row must carry its label");
-assert(interludeRow.status == false, "a session play must not carry a status mark");
+		and string.find(shown, "(" .. MQL.strings.sessionplay .. ")", 1, true) then interludeRow = row; break; end;
+end;
+assert(interludeRow ~= nil, "the session play side row must carry its label");
+assert(interludeRow.status == false, "a side session play must not carry a status mark");
 window:ShowDetails(interlude);
 assert(string.find(window:DetailText(), MQL.strings.sessionnote, 1, true),
-	"the details must explain why it is not counted");
-window:ShowDetails(ersatz);
-assert(string.find(MQL.Model.Normalize(window:DetailText()),
-	MQL.Model.Normalize(MQL.strings.alternative), 1, true),
-	"the details must say the entry is not possible");
-assert(string.find(window:DetailText(), ersatz.excludedByName, 1, true),
-	"the details must name the finished alternative");
+	"the details must explain why the session play is not counted");
+assert(string.find(window:DetailText(), MQL.strings.epicSideNote, 1, true),
+	"the side details explain they are shown separately and not counted");
 -- The epic chronicle is a reading page, no task. LOTRO Log Book keeps it as side
 -- content: visible, but no chapter and never counted (epik-kapitel.js). The plugin
 -- follows that, so a chronicle is neither done nor open.
@@ -890,7 +922,7 @@ for _, record in ipairs(MQL.catalogs.quests) do
 end
 assert(isildur ~= nil and chapterIsildur ~= nil, "expected the chronicle and its chapter");
 assert(chronicles == 12, "expected 12 chronicle entries, got " .. tostring(chronicles));
-assert(isildur.chronicle == true, "the chronicle must carry its flag");
+assert(isildur.chronicle == true and isildur.epicSide == true, "the chronicle is a side entry with its flag");
 for _, record in ipairs(MQL.catalogs.quests) do
 	assert((record.chronicle == true) == MQL.Model.IsChronicle(record),
 		"only a chronicle name carries the flag: " .. tostring(record.name));
@@ -904,23 +936,20 @@ local plainRoot = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, window.c
 local chronicleRoot = MQL.Model.Build(MQL.catalogs.quests, "", MQL.strings, withChronicle, {}, { navigation = true, capture = true });
 assert(chronicleRoot.catalogTotal == plainRoot.catalogTotal, "the chronicle adds no catalog total");
 assert(chronicleRoot.catalogDone == plainRoot.catalogDone, "a finished chronicle adds no done count");
-local function bookOf(root, record)
-	local node = root;
-	for index, part in ipairs(record.p) do
-		if index > 3 then break; end
-		node = node.children[part.k];
-	end
-	return node;
-end
-local bookPlain, bookChronicle = bookOf(plainRoot, isildur), bookOf(chronicleRoot, isildur);
+local bookPlain, bookChronicle = epicBookNode(plainRoot, isildur), epicBookNode(chronicleRoot, isildur);
 assert(bookPlain.progress.total == bookChronicle.progress.total,
 	"the chronicle adds no book total: " .. tostring(bookChronicle.progress.total));
 assert(bookPlain.progress.done == bookChronicle.progress.done,
 	"a finished chronicle adds no book done count");
-local counted = 0;
-for _, record in ipairs(bookChronicle.items) do if not record.chronicle then counted = counted + 1; end end
-assert(bookChronicle.progress.total == counted, "the book counts only its tasks: "
-	.. tostring(bookChronicle.progress.total) .. " of " .. tostring(#bookChronicle.items));
+local stationCount = 0;
+for _, record in ipairs(bookChronicle.items) do
+	if record.ep ~= nil and record.ep.s ~= nil and record.epicStation ~= nil
+		and record.epicStation.primary == record and record.epicStation.countsProgress then
+		stationCount = stationCount + 1;
+	end;
+end;
+assert(bookChronicle.progress.total == stationCount, "the book counts its countable stations: "
+	.. tostring(bookChronicle.progress.total) .. " of " .. tostring(stationCount));
 -- No status list holds it; "all" keeps it findable.
 for _, status in ipairs({ "open", "done", "running", "available" }) do
 	for _, record in ipairs(chronicleRoot.lists[status] or {}) do
@@ -2865,9 +2894,9 @@ window.allAreas = false;
 window:Rebuild(true);
 print('PASS: free tree space switches to all areas; the 26 px foot expands every level and collapses back, keeping area and scroll');
 
--- 15. The epic story's book follows the website's reading order in the middle
--- list too: chapters first, side content (chronicle, expedition, instance)
--- behind them, and a prologue before chapter 1.
+-- 15. The epic story's book follows the schema-3 station order in the middle
+-- list: one row per countable station first, side content in its own section
+-- behind the stations, never as extra chapter rows.
 window:ClearFilters();
 window.expanded = {};
 window.searchExpanded = {};
@@ -2876,13 +2905,14 @@ window.treeCacheKey = false;
 window:Rebuild(true);
 local epicRoot = window.root.children["theme:epic"];
 assert(epicRoot ~= nil and #epicRoot.order == 10, "the epic story keeps its ten groups");
-local bandTwo = epicRoot.children["volume:II"];
+local bandTwo = epicRoot.children["epicchain:epic:vol2"];
 assert(bandTwo ~= nil and bandTwo.name == "Band II", "the second volume is its own level");
-local moria = bandTwo.children["category:72"];
+local moria = bandTwo.children["epicbook:epic:vol2:book-1"];
 assert(moria ~= nil and moria.name == "Buch 1: Die Mauern von Moria",
 	"the book is the third tree level: " .. tostring(moria and moria.name));
+assert(moria.progress.total == 13, "Moria book 1 counts 13 stations: " .. tostring(moria.progress.total));
 window.expanded["|0/theme:epic"] = true;
-window.expanded["|0/theme:epic1/volume:II"] = true;
+window.expanded["|0/theme:epic1/epicchain:epic:vol2"] = true;
 window:Rebuild();
 local bookIndex = nil;
 for index = 1, window.tree:GetItemCount() do
@@ -2893,35 +2923,50 @@ assert(bookIndex ~= nil, "the epic book must appear in the tree");
 gameTime = gameTime + 0.2;
 window.tree.selected = bookIndex;
 window.tree.SelectedIndexChanged();
-assert(window.shownResults == 39, "the book lists its 39 entries: " .. tostring(window.shownResults));
+assert(window.shownResults == 24, "the book lists 13 stations plus 11 side rows: " .. tostring(window.shownResults));
 local ordered = {};
+local sideHeaderIndex, stationRowsListed, sideRowsListed = nil, 0, 0;
 for index = 1, window.results:GetItemCount() do
 	local item = window.results:GetItem(index);
+	local headerLabel = rawget(item, "textLabel");
+	if headerLabel ~= nil and headerLabel:GetText() == MQL.strings.epicSide then sideHeaderIndex = index; end;
 	local textLabel = rawget(item, "text");
-	if textLabel ~= nil then ordered[#ordered + 1] = textLabel:GetText(); end
-end
-assert(#ordered == 39, "every entry gets its row: " .. tostring(#ordered));
+	if type(textLabel) == "table" then
+		ordered[#ordered + 1] = textLabel:GetText();
+		if sideHeaderIndex == nil then stationRowsListed = stationRowsListed + 1; else sideRowsListed = sideRowsListed + 1; end;
+	end;
+end;
+assert(#ordered == 24, "every entry gets its row: " .. tostring(#ordered));
+assert(sideHeaderIndex ~= nil and stationRowsListed == 13 and sideRowsListed == 11,
+	"13 station rows before the side header, 11 side rows after: "
+	.. tostring(stationRowsListed) .. "/" .. tostring(sideRowsListed));
 assert(ordered[1] == "Buch 1 - Kapitel 1: Fremde in Hulsten", ordered[1]);
-assert(ordered[28] == "Kapitel 13: Endlich in Khazad-dûm!", ordered[28]);
-assert(ordered[29] == "Chronik: Der Untergang Morias",
-	"side content starts behind the chapters: " .. ordered[29]);
-assert(ordered[#ordered] == "Instanz: Vor den Türen von Durin", ordered[#ordered]);
-for index = 29, #ordered do
-	assert(string.find(ordered[index], "Kapitel", 1, true) == nil,
-		"no chapter after the side content: " .. ordered[index]);
-end
+assert(ordered[13] == "Kapitel 13: Endlich in Khazad-dûm!", ordered[13]);
+local sideShown = false;
+for _, record in ipairs(moria.items) do
+	if record.ep ~= nil and record.ep.s ~= nil and record.epicStation.primary ~= record then
+		error("variant row listed in the epic book: " .. record.id);
+	end;
+	if record.ep ~= nil and record.ep.r == "side" and record.displayName == "Chronik: Der Untergang Morias" then
+		sideShown = true;
+	end;
+	local raw = rawget(record, "ep");
+	assert(raw ~= nil, "ep must stay on epic records");
+end;
+assert(sideShown, "the chronicle stays visible as a side row");
 window.areaPath = false;
 window.expanded = {};
 window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
-print('PASS: the epic book lists its chapters in reading order and the chronicle, expedition and instance rows behind them');
+print('PASS: the epic book lists one row per station in order and side content in its own section behind the stations (variants never separate rows)');
 
--- 16. The volume's prologue is one block of its own band, read along the
--- client's prerequisites, with the foreword last and its instance behind it.
+-- 16. The volume's prologue is one block of its own band. Its entries are side
+-- content (shown separately, not counted in the book's station progress); the
+-- Before the Shadow prologue stations stay visible but count no progress either.
 window.expanded = {};
 window.expanded["|0/theme:epic"] = true;
-window.expanded["|0/theme:epic1/volume:II"] = true;
+window.expanded["|0/theme:epic1/epicchain:epic:vol2"] = true;
 window.treeCacheKey = false;
 window:Rebuild(true);
 local prologIndex = nil;
@@ -2939,28 +2984,34 @@ end
 assert(prologIndex ~= nil, "the second volume's prologue is a node of its own");
 window.tree.selected = prologIndex;
 window.tree.SelectedIndexChanged();
-assert(window.shownResults == 12, "the prologue lists its twelve entries: " .. tostring(window.shownResults));
+assert(window.shownResults == 12, "the prologue lists its twelve side entries: " .. tostring(window.shownResults));
 local prologRows = {};
+local prologSideHeader = false;
 for index = 1, window.results:GetItemCount() do
 	local item = window.results:GetItem(index);
+	local headerLabel = rawget(item, "textLabel");
+	if headerLabel ~= nil and headerLabel:GetText() == MQL.strings.epicSide then prologSideHeader = true; end;
 	local textLabel = rawget(item, "text");
-	if textLabel ~= nil then prologRows[#prologRows + 1] = textLabel:GetText(); end
+	if type(textLabel) == "table" then prologRows[#prologRows + 1] = textLabel:GetText(); end;
 end
+assert(prologSideHeader, "the prologue side entries carry the side section header");
 assert(#prologRows == 12, "every prologue entry gets its row: " .. tostring(#prologRows));
-assert(prologRows[1] == "Vorwort: Bollwerk des Westens", prologRows[1]);
-assert(prologRows[#prologRows - 1] == "Vorwort: Die Gefährten brechen auf", prologRows[#prologRows - 1]);
-assert(prologRows[#prologRows] == "Instanz: Die Gefährten brechen auf", prologRows[#prologRows]);
+assert(prologRows[1] == "Instanz: Die Gefährten brechen auf", prologRows[1]);
+assert(prologRows[#prologRows] == "Vorwort: Welcher Weg für die Elben?", prologRows[#prologRows]);
 local seenNames = {};
 for _, name in ipairs(prologRows) do
 	assert(seenNames[name] == nil, "the prologue names no entry twice: " .. name);
 	seenNames[name] = true;
 end
+local prologNode = window.root.children["theme:epic"].children["epicchain:epic:vol2"].children["epicbook:epic:vol2:prologue"];
+assert(prologNode.progress.total == 0 and prologNode.progress.done == 0,
+	"side-only prologue counts no chapter progress");
 window.areaPath = false;
 window.expanded = {};
 window.searchExpanded = {};
 window.treeCacheKey = false;
 window:Rebuild(true);
-print('PASS: the prologue is its volume\'s own block and reads along its prerequisite chain, the foreword last with its instance behind it');
+print('PASS: the volume prologue keeps its separate side entries visible while its book counts no chapter progress; side rows never count as stations');
 
 -- 17. The catalog counts everything a character can complete and says so at the
 -- footer. Repeatable (rp = -1), limited repeatable (rp > 1), daily (dy) and
@@ -4441,13 +4492,105 @@ print('PASS: 0.8.3 outer changes (chip/status/level/search/area/clear) refresh o
 print('PASS: 0.8.3 outer-change budget: one lightweight facet pass per change, one tree build only where the outer action rebuilds the tree; deeds use one combined pass');
 print('PASS: filtered deed tree (Class: Hunter) keeps only branches with hits; zero regions hidden; no Hits-only toggle');
 print('PASS: schema 2 window state resolves old area paths through aliases and never draws hidden area nodes');
+-- 0.9.0 schema 3 epic station model in the window: implied status is distinct,
+-- variants search to their single station row, side/prologue counters stay zero.
+window:ClearFilters();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:SetKind("quests");
+window:Rebuild(true);
+local impliedPrimary, variantPrimary, variantOther = nil, nil, nil;
+for _, record in ipairs(MQL.catalogs.quests) do
+	if record.id == "700001C2" then impliedPrimary = record; end;
+	if record.id == "70048CDF" then variantPrimary = record; end;
+	if record.id == "70048CEF" then variantOther = record; end;
+end;
+assert(impliedPrimary ~= nil and variantPrimary ~= nil and variantOther ~= nil);
+assert(impliedPrimary.epicState == "implied" and impliedPrimary.epicRaw ~= true,
+	"precondition: implied station is not raw completed");
+window.searchBox:SetText(impliedPrimary.displayName);
+window.query = impliedPrimary.displayName;
+window.filter = "all";
+window:Rebuild();
+assert(window.shownResults == 1, "implied station search lists one row: " .. tostring(window.shownResults));
+local impliedRow = window.results:GetItem(1);
+assert(impliedRow.state == "implied" and impliedRow.status ~= false,
+	"implied row carries its distinct state");
+assert(string.find(impliedRow.text:GetText(), "(" .. MQL.strings.epicimplied .. ")", 1, true) ~= nil,
+	"implied row names its chain completion: " .. impliedRow.text:GetText());
+window:ShowDetails(impliedPrimary);
+assert(window.detailStatusText:GetText() == MQL.strings.epicimplied,
+	"detail status names chain completion, never raw done: " .. window.detailStatusText:GetText());
+assert(window.detailStatus:IsVisible(), "implied station shows a fulfilled status mark");
+assert(string.find(window:DetailText(), MQL.strings.statusdone, 1, true) == nil,
+	"detail text never claims raw done for an implied station");
+window.filter = "done";
+window:RenderResults();
+local doneSeen = false;
+for index = 1, window.results:GetItemCount() do
+	local item = window.results:GetItem(index);
+	local textLabel = rawget(item, "text");
+	if type(textLabel) == "table" and string.find(textLabel:GetText(), impliedPrimary.displayName, 1, true) then doneSeen = true; end;
+end;
+assert(doneSeen, "effective epic completion appears under Completed");
+window.filter = "open";
+window:RenderResults();
+local openSeen = false;
+for index = 1, window.results:GetItemCount() do
+	local item = window.results:GetItem(index);
+	local textLabel = rawget(item, "text");
+	if type(textLabel) == "table" and string.find(textLabel:GetText(), impliedPrimary.displayName, 1, true) then openSeen = true; end;
+end;
+assert(not openSeen, "implied station is not listed as open");
+-- searching a variant name finds the one station row
+window.filter = "all";
+window.searchBox:SetText("Die Stunde Saurons");
+window.query = "Die Stunde Saurons";
+window:Rebuild();
+assert(window.shownResults == 1, "variant search lists the station once: " .. tostring(window.shownResults));
+local variantRow = window.results:GetItem(1);
+assert(variantRow.text ~= false and string.find(variantRow.text:GetText(), variantPrimary.displayName, 1, true) == 1,
+	"variant search resolves to the station primary row");
+assert(variantRow.state == "done", "station fulfilled by a played variant is done");
+assert(variantOther.id ~= variantPrimary.id and variantOther.epicStation.primary == variantPrimary);
+window:ShowDetails(variantPrimary);
+assert(string.find(window:DetailText(), MQL.strings.epicStation, 1, true) ~= nil
+	and string.find(window:DetailText(), "Die Stunde Saurons", 1, true) ~= nil,
+	"station details group the primary chapter and its variant");
+-- Before the Shadow prologue book is visible with a 0/0 counter
+window.searchBox:SetText("");
+window.query = "";
+window.expanded = { ["|0/theme:epic"] = true,
+	["|0/theme:epic1/epicchain:epic:before-the-shadow"] = true };
+window.treeCacheKey = false;
+window:Rebuild(true);
+local prologNode = window.root.children["theme:epic"]
+	.children["epicchain:epic:before-the-shadow"].children["epicbook:epic:before-the-shadow:prologue"];
+assert(prologNode ~= nil and prologNode.progress.total == 0);
+local prologRow = nil;
+for _, rowData in ipairs(window.rows) do
+	local control = rowData.control;
+	if control.label ~= nil and control.label:GetText() == "Prolog" then prologRow = control; end;
+end;
+assert(prologRow ~= nil and prologRow.count:GetText() == MQL.Model.Counter(prologNode.progress),
+	"prologue row counter shows its non-counted state: " .. tostring(prologRow and prologRow.count:GetText()));
+assert(prologRow.count:GetText() == "0/0", "Before the Shadow prologue counts no progress");
+window:ClearFilters();
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window.treeCacheKey = false;
+window:Rebuild(true);
+print('PASS: schema 3 epic window keeps implied completions distinct, resolves variant searches to one station row, groups details and shows non-counted prologues as 0/0');
 """)
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])
     print('PASS: start icon toggles the window; position and visibility are stored and honoured')
     print('PASS: header sits below the title bar, search is labelled "%s"' % values['searchLabelText'])
     print('PASS: expanding reuses the cached tree (no re-sort); a new search rebuilds exactly once')
     print('PASS: counters show "%s" with progress and claim nothing without it' % values['counterSample'])
-    print('PASS: session plays and ruled-out alternatives stay out of the counters (the reported chapter group counts %s of %s entries)'
+    print('PASS: session plays and ruled-out alternatives stay out of the counters (the reported chapter group counts %s of %s stations)'
           % (values['bookCounted'], values['bookListed']))
     print('PASS: a progress file for another character is ignored instead of being shown as ours')
     print('PASS: several characters: import per character, switch, old live data taken over, new import read on opening')

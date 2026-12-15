@@ -6,7 +6,9 @@ Not for the download page. The text that goes there is in
 Current prepared upload description (0.8.3): [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode),
 identical to [lotrointerface.bbcode](lotrointerface.bbcode). The 0.6.0 and 0.5.5
 files are historical. The 0.8.3 description is ready for the form, but nothing
-has been uploaded or published yet.
+has been uploaded or published yet. The 0.9.0 archive is built below; no new
+LOTROInterface BBCode was created for it, the 0.8.3 description/BBCode stays the
+prepared historical version.
 
 The 0.6.0 archive is built, not yet uploaded:
 `dist/MagicQuestLog-0.6.0.zip`, 87 files, 16.4 MiB, SHA-256
@@ -68,6 +70,22 @@ yellow headings, [list] features, [list=1] installation and changelogs. It is
 Fully Latin-1/ISO-8859-1 encodable with normal German umlauts/ß and French
 accents (no characters outside Latin-1, no em dashes/typographic quotes). The
 archive remains built, not uploaded; nothing has been uploaded or published.
+The 0.9.0 archive is built, not uploaded (15 December 2026):
+`~/.cache/llb-dist/MagicQuestLog-0.9.0.zip`, 113 files, 17.2 MiB
+(18,021,267 bytes), SHA-256
+`bb8585abc7cc8672dfc17d08a6ec551d5fb701af4201c97975cc1b0f839aea33`.
+Catalog rebuilt from the published schema-3 build 2026-12-15 (15,128 quests and
+5,530 deeds per language; 10 epic chains, 61 book sections, 908 stations and
+1,554 epic quests including 3 hidden placeholders; `ep` in `Quests_*.lua`
+matches the 1,551 visible JSON epic records per language; `Structure.lua` has
+8 hidden keys excluded and 21 area aliases). The plugin implements the schema-3
+epic station model (variants, transitive implies, side separated and uncounted,
+prologues visible but uncounted, Before the Shadow start chain, station groups),
+keeps raw progress unchanged, and keeps `ep` on every path. `Data/Progress.lua`
+is left out of the archive; the installed/main `Data/Progress.lua` SHA-256 stays
+`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`.
+Nothing has been uploaded or published; no 0.9.0 LOTROInterface BBCode was
+created and the game playtest remains open.
 The 0.6.0 and 0.5.5 BBCode files and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,

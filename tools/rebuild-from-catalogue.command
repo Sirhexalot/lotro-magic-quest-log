@@ -132,6 +132,15 @@ for entry in manifest['files']:
     print('  ok', name)
 PY
 
+python3 - "$BUILD_DIR/neutral/catalogue.json" <<'PY'
+import json, sys
+catalogue = json.load(open(sys.argv[1], encoding='utf-8'))
+if catalogue.get('kind') != 'catalogue' or catalogue.get('schema') not in (2, 3):
+    raise SystemExit('ERROR: unsupported neutral catalogue schema: %r'
+                     % catalogue.get('schema'))
+print('  ok neutral catalogue schema %s' % catalogue['schema'])
+PY
+
 echo "3/4 write the Lua catalogue"
 rm -rf "$BUILD_DIR/lua"
 (cd "$EXPORTER" && python3 -m llb.writers.lua_writer \
@@ -151,13 +160,24 @@ for stale in "$TARGET"/Quests_*.lua "$TARGET"/Deeds_*.lua "$TARGET"/QuestDetails
 	rm -f "$stale"
 done
 cp "$BUILD_DIR/lua"/*.lua "$BUILD_DIR/lua/manifest.json" "$TARGET"/
+python3 - "$TARGET/manifest.json" "$ROOT/plugin/MagicQuestLog/MagicQuestLog.plugin" <<'PY'
+import json, re, sys
+path, plugin = sys.argv[1], sys.argv[2]
+manifest = json.load(open(path, encoding='utf-8'))
+match = re.search(r'<Version>([^<]+)</Version>', open(plugin, encoding='utf-8').read())
+if match is None:
+    raise SystemExit('ERROR: no plugin version in %s' % plugin)
+manifest['plugin_version'] = match.group(1).strip()
+open(path, 'w', encoding='utf-8', newline='\n').write(
+    json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+PY
 
 if [ ! -x "$VENV/bin/python" ]; then
 	echo "Setting up a Python environment with lupa once ($VENV)..."
 	python3 -m venv "$VENV"
 	"$VENV/bin/python" -m pip install --quiet --upgrade pip lupa
 fi
-"$VENV/bin/python" "$HERE/verify_catalog.py"
+MQL_NEUTRAL="$BUILD_DIR/neutral" "$VENV/bin/python" "$HERE/verify_catalog.py"
 "$VENV/bin/python" "$HERE/test_plugin.py"
 
 python3 - "$TARGET/manifest.json" "$BUILD_DIR/build-manifest.json" <<'PY'

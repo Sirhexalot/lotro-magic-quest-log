@@ -78,7 +78,7 @@ local function makeRowStatus(parent)
 	dot:SetVisible(false);
 	mark.dot = dot;
 	function mark:SetState(state)
-		if state == "done" then
+		if state == "done" or state == "implied" then
 			self:SetBackground(ICONS.done);
 			self.dot:SetVisible(false);
 		elseif state == "running" then
@@ -1487,8 +1487,14 @@ function Window:AddEntry(record, records, limit, index, stripe)
 		row.state = "chronicle";
 	elseif self.completed and not record.sessionPlay and not record.excluded and not record.monsterPlay then
 		local state = "open";
-		if self.completed[record.id] == true then state = "done";
-		elseif self.running and self.running[record.id] ~= nil then state = "running"; end
+		if record.epicStation ~= nil or record.epicSide then
+			if record.epicState == "done" then state = "done";
+			elseif record.epicState == "implied" then state = "implied";
+			elseif record.epicState == "running" then state = "running"; end
+		else
+			if self.completed[record.id] == true then state = "done";
+			elseif self.running and self.running[record.id] ~= nil then state = "running"; end
+		end
 		local mark = makeRowStatus(row);
 		mark:SetState(state);
 		row.status = mark;
@@ -1508,7 +1514,11 @@ function Window:AddEntry(record, records, limit, index, stripe)
 		if place ~= nil then name = name .. "   · " .. Model.Display(place.n, self.context, self.strings); end
 	end
 	if record.twin and record.g ~= nil then name = name .. "  –  " .. Model.CleanMarkup(record.g); end
-	if self.running and self.running[record.id] ~= nil and not (self.completed and self.completed[record.id]) then
+	if self.completed and record.epicState == "implied" then
+		name = name .. "   (" .. (self.strings.epicimplied or "completed by chain") .. ")";
+	end
+	if self.running and self.running[record.id] ~= nil
+		and not (self.completed and (self.completed[record.id] or record.epicFulfilled)) then
 		-- Still behind the name, never a column of its own; the word is plain text,
 		-- the ring and its dot already carry the state.
 		name = name .. "   (" .. self.strings.inprogress .. ")";
@@ -1516,7 +1526,8 @@ function Window:AddEntry(record, records, limit, index, stripe)
 	if record.chronicle then label:SetForeColor(self.dim)
 	elseif record.sessionPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.sessionplay .. ")";
 	elseif record.monsterPlay then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.monsterplay .. ")";
-	elseif record.excluded then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.alternative .. ")"; end
+	elseif record.excluded then label:SetForeColor(self.dim); name = name .. "   (" .. self.strings.alternative .. ")";
+	elseif self.completed and record.epicState == "implied" then label:SetForeColor(Theme.Accent); end
 	label:SetText(name);
 	row.label, row.text = false, label;
 	local level = makeLabel(row, self.small, self.dim, self.strings.level .. " " .. (Model.LevelText(record) or "–"));
@@ -2980,18 +2991,27 @@ function Window:ShowDetails(record, keepObjectives)
 	-- Status is only claimed when progress is known. The word is short so the
 	-- fixed right-hand column never wraps: Offen / Begonnen / Erledigt.
 	local chronicle = record.chronicle == true or Model.IsChronicle(record);
-	local done = self.completed and self.completed[record.id] == true;
-	local running = self.running and self.running[record.id] ~= nil and not done;
+	local epicState = nil;
+	if self.completed and (record.epicStation ~= nil or record.epicSide) then epicState = record.epicState; end
+	local implied = epicState == "implied";
+	local done = self.completed and (epicState == "done"
+		or (epicState == nil and self.completed[record.id] == true)) and true or false;
+	local running = self.running and self.running[record.id] ~= nil and not done and not implied;
+	if record.epicStation ~= nil and self.completed and not done and not implied and epicState == "running" then
+		running = true;
+	end
 	-- A chronicle carries no status: neither "Erledigt" nor "Offen" would be true
 	-- for a reading page. The word names what the entry is.
 	self.detailStatus:SetVisible(self.completed ~= false and not chronicle);
-	self.detailStatus:SetDone(done);
+	self.detailStatus:SetDone(done or implied);
 	self.detailStatusText:SetVisible(self.completed ~= false);
 	self.detailStatusText:SetText(chronicle and self.strings.chronicle
-		or (done and self.strings.statusdone
-			or (running and self.strings.statusrunning or self.strings.statusopen)));
+		or (implied and (self.strings.epicimplied or "completed by chain")
+			or (done and self.strings.statusdone
+				or (running and self.strings.statusrunning or self.strings.statusopen))));
 	self.detailStatusText:SetForeColor(chronicle and self.dim
-		or (done and Theme.Done or (running and Theme.Running or Theme.Weak)));
+		or (implied and Theme.Accent
+			or (done and Theme.Done or (running and Theme.Running or Theme.Weak))));
 
 	Model.Details(record);
 	local parts = Model.Parts(record, self.strings, self.context, {
@@ -3080,6 +3100,17 @@ function Window:ShowDetails(record, keepObjectives)
 	if #facts > 0 then
 		heading(self.strings.classification);
 		for _, row in ipairs(facts) do self:AddDetailRow(row[1], row[2]); end
+		close(12);
+	end
+	if parts.epic ~= nil then
+		heading(self.strings.epicStation or "Epic station");
+		for _, line in ipairs(parts.epic.lines) do
+			self:AddDetailText(line, nil, nil, false, 4, 22);
+		end
+		if parts.epic.note ~= nil then
+			self:AddDetailGap(4);
+			self:AddDetailText(parts.epic.note, self.dim, self.small);
+		end
 		close(12);
 	end
 	-- Objectives: hidden until asked for; the switch is shared with the map.
@@ -3178,6 +3209,12 @@ function Window:ShowMap()
 	if record.chronicle then
 		-- Side content: the map shows no done ring for a reading page.
 		state = "gray";
+	elseif self.completed and (record.epicStation ~= nil or record.epicSide) and record.epicState ~= nil then
+		if record.epicState == "done" then state = "done";
+		elseif record.epicState == "implied" then state = "gray";
+		elseif record.epicState == "running" then state = "running";
+		else state = "open"; end;
+		if record.sessionPlay or record.monsterPlay then state = "gray"; end;
 	elseif self.completed and self.completed[record.id] == true then
 		state = "done";
 	elseif record.sessionPlay or record.excluded or record.monsterPlay then

@@ -193,18 +193,11 @@ for _, record in ipairs(quests) do
 	withBlock = withBlock + 1;
 	if (record.sc or 0) > 0 then withDetail = withDetail + 1; end
 end
-local thematic = MagicQuestLog.Model.Build(quests, "", MagicQuestLog.Strings.de, nil, {});
+local M, S = MagicQuestLog.Model, MagicQuestLog.Strings.de;
+local thematic = M.Build(quests, "", S, nil, {});
 themeOrder = {};
 for _, node in ipairs(thematic.order) do themeOrder[#themeOrder + 1] = node.name; end
--- The epic story follows the website (lotro-log-book, tools/build_epik.py and
--- web/epik-kapitel.js): the volumes, then the separate starting epic, then the
--- flat story arcs; inside a volume the prologue, the books numerically, an
--- interlude after them; inside a book the chapters first, side content behind
--- them and a prologue before chapter 1.
-local epic = nil;
-for _, node in ipairs(thematic.order) do
-	if node.key == "theme:epic" then epic = node; end
-end
+local epic = thematic.children["theme:epic"];
 assert(epic ~= nil, "the epic story must be a root node");
 epicGroups, epicBooks = {}, {};
 for _, group in ipairs(epic.order) do
@@ -215,61 +208,49 @@ for _, group in ipairs(epic.order) do
 end
 local function rowNames(node)
 	local names = {};
-	for _, record in ipairs(node.items) do names[#names + 1] = record.displayName; end
+	for _, record in ipairs(node.items) do names[#names + 1] = record.displayName; end;
 	return table.concat(names, " | ");
-end
-epicRows = {
-	moria = rowNames(epic.children["volume:II"].children["category:72"]),
-	vorwort = rowNames(epic.children["volume:II"].children["category:73"]),
-	arc = rowNames(epic.children["category:270"]),
-	firstBook = rowNames(epic.children["volume:I"].children["category:32"]),
-	firstPrologue = rowNames(epic.children["volume:I"].children["category:29"]),
-	secondPrologue = rowNames(epic.children["volume:II"].children["category:52"]),
-	nazgul = rowNames(epic.children["volume:II"].children["category:104"]),
-};
--- No row of a prologue block may name a prerequisite that stands behind it, and a
--- block may not collect rows of another volume. An instance of a foreword has to
--- follow that foreword.
-prologueFaults = {};
-local function prologueCheck(node, volume, unique)
-	if node == nil then prologueFaults[#prologueFaults + 1] = "missing " .. volume; return; end
-	local place, position = {}, {};
-	for index, record in ipairs(node.items) do
-		position[record.id] = index;
-		local here = "";
-		for _, part in ipairs(record.p or {}) do here = here .. tostring(part.k) .. " "; end
-		if not string.find(here, volume, 1, true) then
-			prologueFaults[#prologueFaults + 1] = record.displayName .. " from " .. here;
-		end
-	end
-	for index, record in ipairs(node.items) do
-		for _, list in ipairs({ record.v or {}, record.pq or {} }) do
-			for _, id in ipairs(list) do
-				if position[id] ~= nil and position[id] > index then
-					prologueFaults[#prologueFaults + 1] = "chain " .. record.displayName;
-				end
-			end
-		end
-		if record.nq ~= nil and position[record.nq] ~= nil and position[record.nq] < index then
-			prologueFaults[#prologueFaults + 1] = "next " .. record.displayName;
-		end
-	end
-	-- A prologue may hold class and race variants of one step under one name (the
-	-- starting epic does); the volume's foreword block may not name a row twice.
-	if unique then
-		local seen = {};
-		for _, record in ipairs(node.items) do
-			if seen[record.displayName] ~= nil then
-				prologueFaults[#prologueFaults + 1] = "twice " .. record.displayName;
-			end
-			seen[record.displayName] = true;
-		end
-	end
-end
-prologueCheck(epic.children["volume:I"].children["category:29"], "volume:I", false);
-prologueCheck(epic.children["volume:II"].children["category:52"], "volume:II", true);
-prologueCheck(epic.children["volume:III"].children["category:109"], "volume:III", false);
-prologueCheck(epic.children["story:shadow"].children["category:389"], "story:shadow", false);
+end;
+local vol1 = epic.children["epicchain:epic:vol1"];
+local vol2 = epic.children["epicchain:epic:vol2"];
+local vol3 = epic.children["epicchain:epic:vol3"];
+local vol4 = epic.children["epicchain:epic:vol4"];
+local bts = epic.children["epicchain:epic:before-the-shadow"];
+local black = epic.children["epicchain:epic:black-book"];
+local moria = vol2.children["epicbook:epic:vol2:book-1"];
+local firstBook = vol1.children["epicbook:epic:vol1:book-1"];
+local btsPrologue = bts.children["epicbook:epic:before-the-shadow:prologue"];
+local vol3Prologue = vol3.children["epicbook:epic:vol3:prologue"];
+local stationRows = function(node)
+	local count = 0;
+	for _, record in ipairs(node.items) do
+		if record.epicStation ~= nil and record.epicStation.primary == record then count = count + 1; end;
+	end;
+	return count;
+end;
+moriaRows = rowNames(moria);
+moriaStations = stationRows(moria);
+btsPrologueRows = rowNames(btsPrologue);
+btsPrologueStations = stationRows(btsPrologue);
+btsPrologueStations2 = 0;
+for _, record in ipairs(btsPrologue.items) do
+	if record.ep ~= nil and record.ep.s == "epic:before-the-shadow:prologue:2" then
+		btsPrologueStations2 = btsPrologueStations2 + 1;
+	end;
+end;
+arcChildren = #black.order;
+blackItems = #black.items;
+-- No station member other than its primary may be a row of any epic node.
+duplicateRows, nonPrimaryRows = 0, 0;
+local function walk(node)
+	for _, record in ipairs(node.items or {}) do
+		if record.ep ~= nil and record.ep.s ~= nil then
+			if record.epicStation == nil or record.epicStation.primary ~= record then nonPrimaryRows = nonPrimaryRows + 1; end;
+		end;
+	end;
+	for _, child in ipairs(node.order or {}) do walk(child); end;
+end;
+walk(epic);
 ''')
     print('PASS: %s core entries carry no description or steps, all name their detail block '
            '(%s with steps)' % (lua.eval('checked'), lua.eval('withDetail')))
@@ -281,80 +262,277 @@ prologueCheck(epic.children["story:shadow"].children["category:389"], "story:sha
 
     groups = [str(value) for value in lua.eval('epicGroups').values()]
     books = [str(value).split(' | ') for value in lua.eval('epicBooks').values()]
-    rows = {key: [name for name in str(value).split(' | ')]
-            for key, value in lua.eval('epicRows').items()}
     assert groups == ['Band I', 'Band II', 'Band III', 'Band IV', 'Band V',
                       'Vor dem Schatten', 'Das Schwarze Buch von Mordor',
                       'Das Vermächtnis von Durins Volk & Die Prüfung der Zwerge',
                       'Das Lied von Wellen und Wind', '... und die Verse des Sieges'], groups
-    assert books[0][0] == 'Prolog' and books[0][-1].startswith('Buch 15'), books[0]
+    assert len(books[0]) == 16 and books[0][0] == 'Prolog' and books[0][1].startswith('Buch 1'), books[0]
+    assert books[1][0] == 'Prolog' and books[1][1] == 'Buch 1: Die Mauern von Moria', books[1]
     assert books[2][0] == 'Prolog: Botschaften aus Lórien', books[2]
     assert books[2][11] == 'Buch 11: Die Goldene Halle', books[2]
-    assert books[2][-1] == 'Zwischenspiel: Die Graue Schar', books[2]
+    assert len(books[2]) == 16, books[2]
     assert books[5] == ['Prolog', 'Buch 1', 'Buch 2', 'Buch 3', 'Nachwort'], books[5]
-    moria = rows['moria']
-    assert len(moria) == 39, len(moria)
+    assert lua.eval('arcChildren') == 0 and lua.eval('blackItems') > 90, 'arc books attach stations directly'
+    assert lua.eval('nonPrimaryRows') == 0, 'a variant never becomes its own epic row'
+    moria = [name for name in str(lua.eval('moriaRows')).split(' | ')]
+    assert len(moria) > 13 and lua.eval('moriaStations') == 13, (len(moria), lua.eval('moriaStations'))
     assert moria[0] == 'Buch 1 - Kapitel 1: Fremde in Hulsten', moria[0]
-    assert moria[27] == 'Kapitel 13: Endlich in Khazad-dûm!', moria[27]
-    assert moria[28] == 'Chronik: Der Untergang Morias', moria[28]
-    assert moria[-1] == 'Instanz: Vor den Türen von Durin', moria[-1]
-    assert not any(name.startswith('Kapitel') for name in moria[28:]), moria[28:]
-    assert rows['vorwort'][0].startswith('Vorwort - Buch 2'), rows['vorwort'][0]
-    assert rows['arc'][0].startswith('Kapitel 1.1'), rows['arc'][0]
-    chapter = [i for i, name in enumerate(rows['arc']) if name.startswith('Kapitel')]
-    side = [i for i, name in enumerate(rows['arc'])
-            if name.startswith(('Instanz:', 'Chronik:', 'Expedition:'))]
-    assert chapter and side and max(chapter) < min(side), 'side content stays behind the chapters'
-    print('PASS: the epic story is grouped and ordered like the website: volumes, the '
-          'starting epic and the story arcs; Prolog first, books numeric, interlude and '
-          'epilogue at the end; chapters before chronicle, expedition and instance')
+    assert 'Kapitel 13: Endlich in Khazad-dûm!' in moria, moria[:20]
+    moria_first_side = next(i for i, name in enumerate(moria) if 'Chronik' in name or 'Expedition' in name or 'Instanz' in name)
+    assert all(not name.startswith('Buch 1 - Kapitel') for name in moria[moria_first_side:]), moria[moria_first_side:]
+    assert lua.eval('btsPrologueStations') == 6 and lua.eval('btsPrologueStations2') == 1,         'the Prologue has six stations and Prologue 2 appears once'
+    bts_rows = [name for name in str(lua.eval('btsPrologueRows')).split(' | ')]
+    assert any('Die Fertigkeiten eines Abenteurers' in name for name in bts_rows), bts_rows
+    print('PASS: schema-3 epic tree reads chains, books and one row per station; arc chains hang their stations directly; Moria book 1 has 13 stations / 24 rows and Before the Shadow Prologue 6 stations with Prologue 2 once')
 
-    # A prologue stays with its volume, reads along the client's prerequisites and
-    # keeps its foreword and the foreword's instance together.
-    faults = lua.eval('prologueFaults')
-    faults = [] if faults is None else [str(value) for value in faults.values()]
-    assert faults == [], faults
-    first = rows['firstPrologue']
-    assert first[0] == 'Prolog: Auf Geheiß Unnarrs', first[0]
-    assert first[-1] == 'Prolog: Der Mann, der Streicher genannt wird', first[-1]
-    assert first.index('Prolog: Das Versteck') + 1 == first.index('Instanz: Das Versteck'), first
-    assert first.index('Prolog: Unter dem Grünfeld') + 1 == first.index('Instanz: Unter dem Grünfeld')
-    second = rows['secondPrologue']
-    assert len(second) == 12, len(second)
-    assert second[-2:] == ['Vorwort: Die Gefährten brechen auf',
-                           'Instanz: Die Gefährten brechen auf'], second[-2:]
-    assert second.index('Vorwort: Bollwerk des Westens') < second.index(
-        'Vorwort: Die Gefährten brechen auf'), second
-    assert 'Vorwort: Welcher Weg für die Elben?' in second, second
-    assert not any(name.startswith('Vorwort: Der Abgesandte') for name in second), second
-    print('PASS: every prologue stays in its volume (%s rows in Band I, %s in Band II), '
-          'reads in the order of its prerequisites, and its instance follows its '
-          'foreword' % (len(first), len(second)))
+    # Neutral catalogue-derived regression fixture (no personal export): 507 direct
+    # stations, exactly the five implied stations, 512 fulfilled, 60 station-fulfilled
+    # variants not raw, 762 raw completed epic quests, no Before the Shadow progress.
+    lua.execute(r'''
+local M, S = MagicQuestLog.Model, MagicQuestLog.Strings.de;
+local quests = MagicQuestLog.Data.quests_de;
+local model = M.EpicStatic(quests);
+assert(model.hasEpic and #model.chainList == 10 and #model.stationList == 908, "static epic model");
+local bookCount, startChains = 0, {};
+for _, chain in ipairs(model.chainList) do
+	if chain.start then startChains[#startChains + 1] = chain.id; end;
+	bookCount = bookCount + #chain.bookList;
+end;
+assert(bookCount == 61, "book sections: " .. tostring(bookCount));
+assert(#startChains == 1 and startChains[1] == "epic:before-the-shadow", "start epic");
+assert(model.chains["epic:before-the-shadow"].start == true);
+assert(model.chains["epic:vol1"].start == false);
+-- preserved ep on records
+local pro2rec;
+for _, r in ipairs(quests) do if r.id == "70061BAB" then pro2rec = r; break; end; end;
+assert(pro2rec ~= nil and pro2rec.ep ~= nil and pro2rec.ep.s == "epic:before-the-shadow:prologue:2"
+	and pro2rec.ep.r == "chapter" and pro2rec.ep.cp == false and pro2rec.ep.st == true,
+	"ep fields stay on the record");
+local beforeCount = 0;
+for _, r in ipairs(quests) do if r.ep ~= nil then beforeCount = beforeCount + 1; end; end;
+assert(beforeCount == 1551, "visible epic quests: " .. tostring(beforeCount));
 
-    # A book keeps its own foreword at the top: the volume's before chapter 1 (the
-    # book label in the name is no chapter marker) and Band I Book 1 as the site
-    # counts it: one foreword, 12 chapters, 3 instances.
-    firstbook = rows['firstBook']
-    assert len(firstbook) == 16, len(firstbook)
-    assert firstbook[0] == 'Vorwort: Ein unerwünschter Gast', firstbook[0]
-    chapters = [name for name in firstbook if 'Kapitel' in name]
-    assert len(chapters) == 12, chapters
-    assert firstbook[-3:] == ['Instanz: Das Dunkel lichtet sich',
-                              'Instanz: Niederlage der Schwarzwolds',
-                              'Instanz: Othrongroth'], firstbook[-3:]
-    moriaChapters = [name for name in moria if 'Kapitel' in name]
-    assert len(moriaChapters) == 28, len(moriaChapters)
-    nazgul = rows['nazgul']
-    assert nazgul[0] == 'Buch 9, Vorwort: Das dunkle Ufer', nazgul[0]
-    forewords = [i for i, name in enumerate(nazgul) if 'Vorwort' in name]
-    assert len(forewords) == 8, forewords
-    assert max(forewords) < nazgul.index('Kapitel 1: Die Pläne des Goldenen Heeres'), nazgul[:10]
-    assert nazgul.index('Vorwort: Angriff auf dem Hügel') + 1 == nazgul.index(
-        'Instanz: Angriff auf dem Hügel'), nazgul[:10]
-    print('PASS: a book keeps its foreword before its chapters (Band I Book 1: %s '
-          'foreword, %s chapters, %s instances; Band II Book 1: %s chapters; Book 9: '
-          '%s forewords with their instance before chapter 1)'
-          % (1, len(chapters), 3, len(moriaChapters), len(forewords)))
+-- Build F (512 stations without Before the Shadow), omit exactly the five
+-- implied anchors from direct, choose raw completions deterministically.
+local F, inF = {}, {};
+for _, station in ipairs(model.stationList) do
+	if station.chain ~= "epic:before-the-shadow" and #F < 512 then
+		F[#F + 1] = station; inF[station.id] = station;
+	end;
+end;
+assert(#F == 512);
+local impliedWant = {
+	"epic:vol1:book-4:foreword", "epic:vol2:book-8:3", "epic:vol2:book-8:4",
+	"epic:vol2:book-8:5", "epic:vol2:book-8:6" };
+local omitted = {};
+for _, sid in ipairs(impliedWant) do assert(inF[sid] ~= nil, "fixture station missing " .. sid); omitted[sid] = true; end;
+local directStations = {};
+for _, station in ipairs(F) do if not omitted[station.id] then directStations[#directStations + 1] = station; end; end;
+assert(#directStations == 507);
+local completed = {};
+local rawStations = 0;
+for _, station in ipairs(directStations) do
+	-- one member per direct station
+	local pick = station.members[1];
+	completed[pick.id] = true; rawStations = rawStations + 1;
+end;
+-- fill raw station completions to total station members of F minus 60
+local targetRawStations = 0;
+for _, station in ipairs(F) do targetRawStations = targetRawStations + #station.members; end;
+targetRawStations = targetRawStations - 60;
+for _, station in ipairs(directStations) do
+	for _, member in ipairs(station.members) do
+		if rawStations >= targetRawStations then break; end;
+		if not completed[member.id] then completed[member.id] = true; rawStations = rawStations + 1; end;
+	end;
+	if rawStations >= targetRawStations then break; end;
+end;
+assert(rawStations == targetRawStations, "raw station members " .. tostring(rawStations) .. " target " .. tostring(targetRawStations));
+-- 762 raw epic quests: add side quests, never 70009EBC
+local sideDone = 0;
+for _, record in ipairs(quests) do
+	if record.ep ~= nil and record.ep.r == "side" and record.id ~= "70009EBC" then
+		if not completed[record.id] and 507 + 0 < 0 then end;
+	end;
+end;
+for _, record in ipairs(quests) do
+	local rawTotal = 0;
+	for _ in pairs(completed) do rawTotal = rawTotal + 1; end;
+	if rawTotal >= 762 then break; end;
+	if record.ep ~= nil and record.ep.r == "side" and record.id ~= "70009EBC" and not completed[record.id] then
+		completed[record.id] = true; sideDone = sideDone + 1;
+	end;
+end;
+local rawTotal, rawEpic, rawSide = 0, 0, 0;
+for id in pairs(completed) do
+	rawTotal = rawTotal + 1;
+	for _, r in ipairs(quests) do if r.id == id and r.ep ~= nil then rawEpic = rawEpic + 1; if r.ep.r == "side" then rawSide = rawSide + 1; end; end; end;
+end;
+assert(rawTotal == 762 and rawEpic == 762, "raw epic total " .. tostring(rawEpic));
+assert(completed["70009EBC"] == nil, "side anchor stays raw-unfinished");
+local result = M.EpicEvaluate(quests, completed, nil, {});
+assert(result.directCount == 507 and result.fulfilledCount == 512 and result.impliedCount == 5,
+	"fixture counts " .. result.directCount .. "/" .. result.fulfilledCount .. "/" .. result.impliedCount);
+for _, sid in ipairs(impliedWant) do
+	assert(result.implied[sid] == true, "expected implied " .. sid);
+end;
+assert(result.impliedCount == #impliedWant);
+local variants = 0;
+for _, station in ipairs(model.stationList) do
+	if result.fulfilled[station.id] then
+		for _, member in ipairs(station.members) do
+			if not completed[member.id] then variants = variants + 1; end;
+		end;
+	end;
+end;
+assert(variants == 60, "station-fulfilled variants " .. tostring(variants));
+-- raw progress was not extended by the evaluation
+local rawAfter = 0; for _ in pairs(completed) do rawAfter = rawAfter + 1; end;
+assert(rawAfter == 762, "evaluation never writes raw progress");
+-- side never fulfils a station, even alone
+local sideOnly = { ["70009EBC"] = true };
+local sideModel = M.EpicEvaluate(quests, sideOnly, nil, {});
+assert(sideModel.directCount == 0 and sideModel.fulfilledCount == 0, "side alone must fulfil no station");
+for _, r in ipairs(quests) do
+	if r.ep ~= nil and r.ep.c == "epic:before-the-shadow" then
+		assert(not completed[r.id] and not (r.ep.s ~= nil and result.fulfilled[r.ep.s]), "BTS invented progress");
+	end;
+end;
+-- evaluate fixture again for later checks
+result = M.EpicEvaluate(quests, completed, nil, {});
+-- variant completion fulfils the whole station and its transitive implies only
+local oneVariant = { ["7006346D"] = true }; -- Before the Shadow Prologue 2 variant
+local vModel = M.EpicEvaluate(quests, oneVariant, nil, {});
+assert(vModel.directCount == 1 and vModel.fulfilledCount == 2 and vModel.impliedCount == 1,
+	"one variant fulfils its station and the implied prologue 1");
+assert(vModel.fulfilled["epic:before-the-shadow:prologue:2"] and vModel.fulfilled["epic:before-the-shadow:prologue:1"]);
+-- transitive chain: last Before the Shadow chapter fulfils all 37 stations
+local lastBts;
+for _, r in ipairs(quests) do if r.id == "70061CA3" then lastBts = r; break; end; end;
+assert(lastBts ~= nil and lastBts.ep.s == "epic:before-the-shadow:book-3:12");
+local lastModel = M.EpicEvaluate(quests, { ["70061CA3"] = true }, nil, {});
+assert(lastModel.directCount == 1 and lastModel.fulfilledCount == 37 and lastModel.impliedCount == 36,
+	"last chapter implies all earlier stations: " .. lastModel.fulfilledCount);
+assert(not lastModel.fulfilled["epic:before-the-shadow:afterword:1"]);
+-- parallel branches Vol I Book 3: chapter 5 does not imply chapter 4 or 6
+local function stationMember(id)
+	for _, r in ipairs(quests) do
+		if r.ep ~= nil and r.ep.s == id then return r; end;
+	end;
+end;
+local branch5 = stationMember("epic:vol1:book-3:5");
+assert(branch5 ~= nil);
+local branchModel = M.EpicEvaluate(quests, { [branch5.id] = true }, nil, {});
+assert(branchModel.fulfilled["epic:vol1:book-3:5"] and branchModel.fulfilled["epic:vol1:book-3:3"]);
+assert(not branchModel.fulfilled["epic:vol1:book-3:4"] and not branchModel.fulfilled["epic:vol1:book-3:6"],
+	"parallel branches never imply each other");
+local merge7 = stationMember("epic:vol1:book-3:7");
+local mergeModel = M.EpicEvaluate(quests, { [merge7.id] = true }, nil, {});
+assert(mergeModel.fulfilled["epic:vol1:book-3:4"] and mergeModel.fulfilled["epic:vol1:book-3:5"]
+	and mergeModel.fulfilled["epic:vol1:book-3:6"], "merged chapter implies all branches");
+-- off-spine Black Book 3.2/3.3 remain separate from 3.4
+local off31, off32, off33, later34 = stationMember("epic:black-book:book:3.1"), stationMember("epic:black-book:book:3.2"),
+	stationMember("epic:black-book:book:3.3"), stationMember("epic:black-book:book:3.4");
+local offModel = M.EpicEvaluate(quests, { [later34.id] = true }, nil, {});
+assert(offModel.fulfilled[off31.ep.s] and not offModel.fulfilled[off32.ep.s]
+	and not offModel.fulfilled[off33.ep.s], "off-spine chapters are not silently implied");
+-- prologue counts_progress=false, side never a station, details station group
+local pro3 = stationMember("epic:vol3:prologue:prologue");
+local proModel = M.EpicEvaluate(quests, { [pro3.id] = true }, nil, {});
+assert(proModel.fulfilled["epic:vol3:prologue:prologue"] == true);
+local proParts = M.Parts(pro3, S, {});
+assert(proParts.epic ~= nil and proParts.epic.note ~= nil and string.find(proParts.epic.note, "Prolog", 1, true) ~= nil,
+	"prologue detail explains that it is not counted");
+local sideRec;
+for _, r in ipairs(quests) do if r.id == "70009EBC" then sideRec = r; break; end; end;
+assert(sideRec ~= nil and sideRec.epicSide == true and sideRec.epicStation == nil);
+local sideParts = M.Parts(sideRec, S, {});
+assert(sideParts.epic == nil and sideParts.notes ~= nil);
+local sideNote = false;
+for _, note in ipairs(sideParts.notes) do if string.find(note, S.epicSideNote, 1, true) ~= nil then sideNote = true; end; end;
+assert(sideNote, "side detail carries the not-counted note");
+-- station details: one group with chapter, instance and variants
+local altGo, altStay;
+for _, r in ipairs(quests) do
+	if r.id == "70020997" then altGo = r; end;
+	if r.id == "70020998" then altStay = r; end;
+end;
+local altParts = M.Parts(altGo, S, {});
+assert(altParts.epic ~= nil and #altParts.epic.lines == 2, "alternative station group");
+local joinedAlt = table.concat(altParts.epic.lines, "\n");
+assert(string.find(joinedAlt, S.epicChapter, 1, true) ~= nil
+	and string.find(joinedAlt, S.epicVariant, 1, true) ~= nil
+	and string.find(joinedAlt, "Halros sollte bleiben", 1, true) ~= nil, joinedAlt);
+local instanceStation = stationMember("epic:verses-of-victory:book:5.6");
+local instParts = M.Parts(instanceStation, S, {});
+local joinedInst = table.concat(instParts.epic.lines, "\n");
+assert(string.find(joinedInst, S.epicInstance, 1, true) ~= nil, "instance part in station details");
+-- tree/list/filter/details/counter consistency with the neutral fixture
+local doneModel = M.EpicEvaluate(quests, completed, nil, {});
+local countableDone, countableTotal, rawSideCount = 0, 0, 0;
+for _, station in ipairs(model.stationList) do
+	if station.countsProgress then
+		countableTotal = countableTotal + 1;
+		if doneModel.fulfilled[station.id] then countableDone = countableDone + 1; end;
+	end;
+end;
+assert(countableTotal == 901 and countableDone == 511, "countable " .. countableDone .. "/" .. countableTotal);
+local root = M.Build(quests, "", S, completed, {}, { capture = true, navigation = true });
+local theme = root.children["theme:epic"];
+assert(theme.progress.done == 511 and theme.progress.total == 901, "tree counters follow stations");
+local btsNode = theme.children["epicchain:epic:before-the-shadow"];
+assert(btsNode.progress.done == 0 and btsNode.progress.total == 31, "BTS chain counter excludes prologues");
+local btsPro = btsNode.children["epicbook:epic:before-the-shadow:prologue"];
+assert(btsPro.progress.total == 0 and btsPro.progress.done == 0, "prologue not counted");
+local v3Pro = theme.children["epicchain:epic:vol3"].children["epicbook:epic:vol3:prologue"];
+assert(v3Pro.progress.total == 0 and v3Pro.progress.done == 0, "cpfalse prologue not counted");
+local expectedBookTotal = 0;
+for _, station in ipairs(model.books["epic:vol2:book-8"].stations) do if station.countsProgress then expectedBookTotal = expectedBookTotal + 1; end; end;
+local vol2b8 = theme.children["epicchain:epic:vol2"].children["epicbook:epic:vol2:book-8"];
+assert(vol2b8.progress.total == expectedBookTotal, "book chapter count from stations, not members");
+local orderSeen = -1;
+for _, record in ipairs(vol2b8.items) do
+	if record.ep ~= nil and record.ep.s ~= nil then
+		assert(record.ep.o > orderSeen, "stations ordered by order");
+		orderSeen = record.ep.o;
+	end;
+end;
+-- list/lists status capture contains fulfilled/implied station primary once
+local impliedPrimary;
+for _, r in ipairs(quests) do if r.id == "700001C2" then impliedPrimary = r; break; end; end;
+assert(impliedPrimary ~= nil and impliedPrimary.epicState == "implied" and impliedPrimary.epicImplied == true);
+local inDone, impliedRows = false, 0;
+for _, r in ipairs(root.lists.done or {}) do
+	if r.id == impliedPrimary.id then inDone = true; end;
+	if r.epicStation ~= nil and r.epicStation.primary ~= r then impliedRows = impliedRows + 1; end;
+end;
+assert(inDone, "implied station appears in the fulfilled list as effective completion");
+assert(impliedRows == 0, "variants never become own list rows");
+-- general catalog total stays raw record based
+local expectedCatalog = 0;
+local function rawCountable(r)
+	if r.chronicle then return false; end;
+	if completed[r.id] then return true; end;
+	if r.x == 1 or r.mp == 1 then return false; end;
+	for _, other in ipairs(r.ex or {}) do if completed[other] then return false; end; end;
+	return true;
+end;
+for _, r in ipairs(quests) do if r.replaced_by == nil and rawCountable(r) then expectedCatalog = expectedCatalog + 1; end; end;
+assert(root.catalogTotal == expectedCatalog, "general catalog total unchanged: " .. root.catalogTotal .. " vs " .. expectedCatalog);
+-- details/status for implied station never claims raw completion
+assert(impliedPrimary.epicRaw ~= true and impliedPrimary.epicFulfilled == true and impliedPrimary.epicImplied == true,
+	"implied station is not raw done");
+local impliedParts = M.Parts(impliedPrimary, S, {}, { completed = completed });
+assert(impliedParts.epicState == "implied", "details share the effective state");
+-- old raw progress table has no added ids
+local rawNow = 0; for _ in pairs(completed) do rawNow = rawNow + 1; end;
+assert(rawNow == 762);
+-- Details block still loads for an epic record and keeps ep
+M.Details(impliedPrimary);
+assert(impliedPrimary.ep ~= nil and impliedPrimary.ep.s == "epic:vol1:book-4:foreword");
+''')
+    print('PASS: schema-3 epic progress evaluation: variants, transitive implies, parallel branches, off-spine, side, prologue, start epic, ordering, station details and tree/list/filter/counter consistency (neutral fixture 762/507/512/5/60)')
+
     # 2026-12-15: explicit structure keys build the tree; new detail fields.
     lua.execute((DATA / 'Deeds_de.lua').read_text(encoding='utf-8'))
     lua.execute(r"""

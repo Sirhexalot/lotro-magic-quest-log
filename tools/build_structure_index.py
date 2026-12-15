@@ -30,7 +30,7 @@ def lua_string(value: str) -> str:
 def build(catalogue_dir: Path) -> str:
     catalogue = json.loads((catalogue_dir / 'catalogue.json').read_text(encoding='utf-8'))
     schema = catalogue.get('schema')
-    if schema not in (1, 2):
+    if schema not in (1, 2, 3):
         raise ValueError('unsupported catalogue schema: %r' % (schema,))
     tree = catalogue.get('area_tree') or []
     parents = {}

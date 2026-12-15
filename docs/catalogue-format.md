@@ -1,6 +1,6 @@
 # Katalogformat: `catalogue.json`
 
-Stand: 08.12.2026. Der neutrale Katalog ist die gemeinsame Bau-Eingabe für
+Stand: 15.12.2026 (Schema 3). Der neutrale Katalog ist die gemeinsame Bau-Eingabe für
 Plugin und Website. Der Builder entscheidet einmal, was die Daten sagen; die
 beiden Konsumenten formatieren daraus nur noch ihre eigene Datei.
 
@@ -30,7 +30,8 @@ Aufgaben (`quests`):
 `scaling`, `giver_position`, `next_quest`, `previous_quests`, `repeatable`,
 `daily_reset`, `time_limit`, `fellowship`, `instance`, `lotro_points`,
 `reputation` (`faction_id`/`tier`), `giver`, `requires_quests`, `requires_any`,
-`min_level`, `requires_other`, `session_play`, `mutually_exclusive`.
+`min_level`, `requires_other`, `session_play`, `mutually_exclusive`, und bei
+Epik-Quests `epic` (Schema 3, siehe unten).
 
 Taten (`deeds`) haben denselben Kern ohne die aufgaben-spezifischen Felder,
 zusätzlich `replaced_by`.
@@ -68,6 +69,39 @@ Einträge.
 und dem Elternknoten. `area_names` bildet den englischen Gebietsnamen auf die
 drei Sprachen ab (dieselbe Zuordnung, die die Website vorher aus `areas.json`
 gelesen hat).
+
+## Schema 3: Epische Ketten und Stationen
+
+Schema 3 ist additiv gegenüber Schema 2; `catalogue.json` und die Detail-/
+Edges-Dateien tragen `schema: 3`. Neu sind:
+
+- `epic_chains`: 10 Ketten `{id, order, start, books:[{id, order, kind, stations:[id…]}]}`
+  mit `order` 1–10, Startkette `epic:before-the-shadow` (`start: true`) und
+  insgesamt 61 Buchabschnitten (inklusive leerer Bücher).
+- `epic_stations`: 908 Stationen `{id, chain, chain_order, book, book_order,
+  book_kind, chapter, kind, order, members:[quest_id…], implies:[station_id…],
+  counts_progress}`. `order` läuft je Kette 1..n; `implies` nennt nur streng
+  frühere Stationen derselben Kette und ist transitiv.
+- optionales Quest-Feld `epic` nur an Epik-Quests, identisch in DE/EN/FR und
+  auch an den 3 versteckten Platzhaltern: `chain`, `chain_order`,
+  `start?: true`, `book`, `book_order`, `book_kind`, `role` (`chapter`/`instance`/
+  `side`), bei Side `side_kind`, `station`, `chapter`, `order`,
+  `counts_progress`, `variants?: [quest_id…]` (alle anderen IDs derselben
+  Station) und `implies?: [station_id…]`. Side-Quests tragen keine
+  Stations-/Fortschrittsfelder und nie `counts_progress: true`.
+- Lua: `Quests_<lang>.lua` trägt pro Epik-Quest ein kompaktes `ep` (`c`, `co`,
+  `st`, `b`, `bo`, `bk`, `r`, `sk`, `s`, `ch`, `o`, `cp`, `v`, `i`; leere Listen
+  weggelassen). Die versteckten 3 Platzhalter bleiben wie alle versteckten
+  Einträge aus Lua heraus; die 1.551 sichtbaren `ep` stimmen Feld für Feld mit
+  dem JSON überein.
+
+Konsumregel: Roh erledigte Quest mit `station` erfüllt diese Station; eine
+erfüllte Variante erfüllt dieselbe Station, nie eigene Kapitel; erfüllte Station
+erfüllt alle `implies`-Stationen (transitiv) als „aus Kette erledigt“; Side
+getrennt und nie über Kette erfüllt; `counts_progress: false` (Prologe)
+sichtbar, nicht gezählt; `start: true` = Startkette Before the Shadow; Ordnung
+nach `chain_order`/`book_order`/`order`. Der vollständige Vertrag und die
+Quellen staan in `lotro-dat-exporter/docs/catalogue-epic.md`.
 
 ## Kanten
 

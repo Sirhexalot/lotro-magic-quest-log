@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 15.12.2026, Version 0.8.3. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.9.0. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -9,7 +9,7 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 |---|---|
 | `Main.lua` | Start, Client-Sprache, Katalogimport, `/mql`, Start-Icon, Fensteraufbau |
 | `Window.lua` | Fenster, Reiter Aufgaben und Taten (`SHOW_DEEDS = true`), Baum, Suche, einzeilige Filterleiste mit einem Filterknopf und Chips, ein Filterdialog (Allgemein/Stufe/Thema bzw. Belohnungen/Taten-Typ/Klasse mit Trefferzahlen), Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung, Auflösen alter Area-Pfade über `area_aliases` |
-| `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, epische Reihenfolge, Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg`; löst `area_aliases` auf und filtert `hidden`-Keys, Elternbeziehung statt Doppelpunkt-Zerlegung |
+| `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig (Schema-3-Ketten/Bücher/Stationen aus `ep`) und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, gemeinsame Epik-Fortschrittsauswertung (Stationen, Varianten, transitive `implies`, Side/Prolog), Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg`; löst `area_aliases` auf und filtert `hidden`-Keys, Elternbeziehung statt Doppelpunkt-Zerlegung |
 | `Map.lua` | eigenes Kartenfenster: Client-Textur, Kartenrahmen, Markierungen, Eingangsbogen |
 | `Frame.lua` | gemeinsamer Fensterrahmen und flache Bedienelemente |
 | `Tooltip.lua` | Gegenstands- und Hinweis-Tooltips |
@@ -39,14 +39,46 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 ## Erzeugung und Prüfung
 
 `tools/rebuild-from-catalogue.command` schreibt den Katalog aus dem
-veröffentlichten neutralen Katalog (Schema 2) neu und erzeugt dabei auch
-`Structure.lua`. `tools/build_structure_index.py` akzeptiert Schema 2, lässt
-hidden Knoten aus `labels`/`parents` heraus und schreibt `hidden` und `aliases`
-in `Structure.lua`. `tools/verify_catalog.py` prüft das Schema-2-Manifest,
-hidden Keys außerhalb des sichtbaren Index, Alias-Ziele und Area-Eltern; es
-verlangt nicht mehr, dass Area- und Zonennamen global eindeutig sind.
-`tools/make_release.py` baut daraus das ZIP. Die sieben Suiten stehen im README
-unter „Checks“; sie brauchen die `lupa`-Umgebung unter `.venv/`.
+veröffentlichten neutralen Katalog (Schema 3 additiv neben Schema 2) neu,
+prüft Manifest, Größe und SHA-256 jeder Datei und erzeugt dabei auch
+`Structure.lua`. `tools/build_structure_index.py` akzeptiert Schema 1/2/3,
+lässt hidden Knoten aus `labels`/`parents` heraus und schreibt `hidden` und
+`aliases` in `Structure.lua`. `tools/verify_catalog.py` prüft das Manifest,
+hidden Keys außerhalb des sichtbaren Index, Alias-Ziele und Area-Eltern; bei
+Schema-3-Daten zusätzlich das vollständige Epikmodell (10 Ketten, 61
+Buchabschnitte, 908 Stationen, 1.554 Epik-Quests inklusive 3 versteckter
+Platzhalter, identische `ep`-Felder in DE/EN/FR, Rollen/Reihenfolgen/Buch- und
+Stationszugehörigkeit, Varianten, transitive frühere `implies`, Side ohne
+Stationsfortschritt und exakte Gleichheit von Lua-`ep` und JSON). Es verlangt
+nicht, dass Area- und Zonennamen global eindeutig sind. `tools/make_release.py`
+baut daraus das ZIP. Die sieben Suiten stehen im README unter „Checks“; sie
+brauchen die `lupa`-Umgebung unter `.venv/`.
+
+## Epik-Kettenmodell und Schema 3 (0.9.0)
+
+- `ep` bleibt auf jedem Aufgaben-Datensatz unverändert erhalten; der Plugin-
+  Fortschritt wird ausschließlich daraus abgeleitet (`Model.EpicStatic`,
+  `Model.EpicEvaluate`) und nie in Rohprogress oder Importsätze geschrieben.
+- Eine roh erledigte Quest erfüllt ihre Station (`ep.s`); eine erfüllte Variante
+  erfüllt dieselbe Station, Varianten erscheinen nie als eigene Zeilen/Kapitel.
+  Eine erfüllte Station erfüllt alle Stationen aus `ep.i` (bereits transitiv) als
+  „aus Kette erledigt“ (`epicState == "implied"`), getrennt von rohem „Erledigt“.
+- Side-Quests (`ep.r == "side"`) werden im Abschnitt „Nebeninhalt“ getrennt
+  gezeigt, nie gezählt und nie über eine Kette erfüllt. Stationen mit
+  `counts_progress == false` (Prologe) bleiben sichtbar, zählen aber nicht.
+  `start: true` markiert die Startkette Before the Shadow. Die Reihenfolge folgt
+  `chain_order`, `book_order` und Station-`order`; Buchzähler zählen Stationen,
+  nicht Mitglieder. Eine Station erscheint einmal als Gruppe, ihre Details
+  nennen Kapitel, Instanzen und Varianten.
+- Allgemeine Aufgaben-/Tatenzähler (Fußzeile „Katalog“, nicht-epische Zweige)
+  bleiben roh und unverändert; Baum und Epikfilter zählen erfüllte zählbare
+  Stationen. Die alte Namens-/Kategorien-/Voraussetzungsheuristik
+  (`M.EpicChains`) läuft nur noch für synthetische Daten ohne `ep`.
+- Tests: `tools/test_struktur.py` (Epikmodell, neutraler Katalog-Teststand
+  762/507/512/5/60, Varianten, Transitivität, parallele Zweige, Side/Prolog,
+  Startkette, Stationsdetails, Sortierung, Konsistenz),
+  `tools/test_plugin.py` (Fenster, implizite Statusanzeige, Variantensuche,
+  Stationsdetails, 0/0-Prolog, Filterlisten).
 
 
 ## Filterdialog (0.8.1)
