@@ -187,8 +187,8 @@ def main():
     assert icon.group(1) == 'Resources/pluginicon.tga', icon.group(1)
     assert (PLUGIN / icon.group(1)).is_file(), 'the .plugin icon is missing'
     version = re.search(r'<Version>([^<]+)</Version>', text)
-    assert version is not None and version.group(1) == '0.8.2', version
-    print('PASS: .plugin points at Resources/pluginicon.tga, version 0.8.2')
+    assert version is not None and version.group(1) == '0.8.3', version
+    print('PASS: .plugin points at Resources/pluginicon.tga, version 0.8.3')
     return 0
 
 

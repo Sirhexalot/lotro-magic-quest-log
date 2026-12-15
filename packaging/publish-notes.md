@@ -44,6 +44,21 @@ chosen area and its path stay visible. `Data/Progress.lua` is left out; its
 installed hash is unchanged (`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`).
 Nothing has been uploaded or published; the public description (currently
 0.6.0) still needs a new version before any upload.
+
+The 0.8.3 archive is built, not uploaded (15 December 2026):
+`dist/MagicQuestLog-0.8.3.zip`, 113 files, 17.0 MiB (17,804,261 bytes), SHA-256
+`c942a15abf73bd524fe48ea21c38b8c4b839f36f0095c5d3b051de4b9f96a63c`.
+Catalog unchanged from 0.8.2 (schema-2 build 2026-12-15, 15,128 quests and 5,530
+deeds per language, `Structure.lua` included, 21 `area_aliases`, 8 hidden client
+area keys filtered through the structure index). The filter dialog now refreshes
+its live counts whenever an outer filter changes while the dialog is open
+(status/chips, level, search, area selection/All areas, outer Clear filters);
+pending dialog choices survive and match the list built by Apply. Geographic
+facet scopes exclude epic-story rows so counts equal the tree/list. `Data/Progress.lua`
+is left out; its installed hash is unchanged
+(`0fb7f4448964eb715295d258714cdfb0175af4d1c305ab7e61e972d3865b10e2`). Nothing has
+been uploaded or published; the public description (currently 0.6.0) still
+needs a new version before any upload.
 The 0.5.5 BBCode file and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,

@@ -51,11 +51,15 @@ Its **Progress** page also brings your older progress into the plugin (see below
   lists, each with live hit counts and **Clear all**. Counts follow the search,
   status, level, other filters, chosen area and every group except the option's
   own group; toggling in the dialog updates the numbers without rebuilding the
-  list. **Apply** commits and saves every dialog value (including topics, deed
-  filters, rewards, level band and requirements); **Reset** clears the dialog and
-  only takes effect on Apply. Active filters appear as removable chips that clear
-  one at a time immediately. Bounds are stored as whole numbers in text, so a
-  German client's decimal comma cannot break the settings file.
+  list. While the dialog is open, outer changes (status, search, level band,
+  chosen area, removing/adding chips or Clear filters) refresh the live numbers
+  immediately: pending dialog choices stay selected and the numbers follow the
+  list that Apply would build. **Apply** commits and saves every dialog value
+  (including topics, deed filters, rewards, level band and requirements);
+  **Reset** clears the dialog and only takes effect on Apply. Active filters
+  appear as removable chips that clear one at a time immediately. Bounds are
+  stored as whole numbers in text, so a German client's decimal comma cannot
+  break the settings file.
 - **Structure and filter stay apart.** The model always keeps every area; a
   search, level band, dialog filter or a status other than *all* narrows what
   the tree draws. Each visible branch then names its hits alone (no second
@@ -640,6 +644,22 @@ down to the plugin's own loader. What a headless test cannot judge — row heigh
 how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.8.3** — fixed stale filter dialog counts when an outer filter changed while
+the dialog was open (for example removing the Not started / × Nicht begonnen
+chip with a chosen area). Every outer path now refreshes the open dialog's
+counts: status quick switches and status chips, level fields/Apply and the
+level chip, search changes/clear, area selection in the tree and All areas,
+facet chips and outer Clear filters. Pending dialog selections (topics, deed
+types/classes, groups and rewards) survive those outer changes; closing without
+Apply still discards the draft, and untouched dialog level fields follow an
+outer level change. Geographic facet scopes (region/zone/area) no longer count
+epic-story rows that the tree and list place in the epic branch, so dialog
+counts equal the list built by Apply. Outer refreshes use one lightweight facet
+pass (deed types and classes together), with the 0.8.2 Model.Build budget
+unchanged; regression tests cover the reported quest flow, the deeds analogue,
+English strings, pending groups/rewards, close/reopen and the outer-change
+call budget.
 
 **0.8.2** — filter interactions are fast again and empty branches disappear.
 The 0.8.1 dialog recomputed full catalogue passes on every option click (two

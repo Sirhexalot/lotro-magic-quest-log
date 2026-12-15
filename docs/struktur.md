@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 15.12.2026, Version 0.8.2. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.8.3. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -92,6 +92,32 @@ unter „Checks“; sie brauchen die `lupa`-Umgebung unter `.venv/`.
   Durchlauf. Übernehmen und Chips bauen einmal den Baum. Der Regressionstest
   in `tools/test_plugin.py` prüft das harte `Model.Build`-Aufrufbudget und die
   exakte Gleichheit der kombinierten Zählung mit `FacetCounts`.
+
+## Offener Filterdialog und äußere Änderungen (0.8.3)
+
+- Solange der Filterdialog sichtbar ist (`Window:FilterDialogOpen`), aktualisiert
+  `Window:RefreshOpenFilterCounts` die Trefferzahlen nach jeder äußeren
+  Filteränderung: Status-Schnellschalter und Status-Chips (`SetFilter`), Stufe
+  anwenden/leeren und der Stufen-Chip (`ApplyLevel`), Suche/Suche leeren
+  (`Search`), Gebietswahl im Baum (Zeilenklick) und „Alle Gebiete“
+  (`ShowAllAreas`), Filter-Chips (`RequestRebuild` sofort), außen
+  „Filter zurücksetzen“ (`ClearFilters`) sowie Fortschritts-/Kontextwechsel
+  (`SetProgress`, `SetContext`). Der Dialog bleibt offen, die pending Auswahl
+  in seinen Controls bleibt erhalten.
+- `DialogState` liest die pending Facetten/Gruppen/Belohnungen weiter aus den
+  Dialog-Controls; die äußere Lage kommt aus Status, Suche, Gebiet und Stufe.
+  `SyncFilterDialogLevel` übernimmt eine äußere Stufenänderung in die
+  Dialog-Stufenfelder, solange diese nicht als pending bearbeitet wurden; eine
+  pending Stufe bleibt stehen und gilt beim Übernehmen. Schließen ohne
+  Übernehmen verwirft den Entwurf wie bisher.
+- Geografische Facettenbereiche (`region:`/`zone:`/`area:`) zählen keine
+  Epik-Zeilen, weil diese im Baum und in der Liste unter „Epische Geschichte“
+  hängen; damit entsprechen die Dialogzahlen der Liste, die Übernehmen baut.
+- Die Aktualisierung löst keinen zusätzlichen Baum-Build aus: eine äußere
+  Status-/Gebiets-/Chip-Änderung kostet einen leichten Facetten-Durchlauf
+  (Aufgaben-Thema bzw. Taten-Typ und -Klasse kombiniert); Suche, Stufe und
+  äußeres Zurücksetzen bauen wie bisher einmal den Baum. Tests:
+  `tools/test_plugin.py`, `tools/test_features.py`.
 
 ## Katalog-Schema 2 und Area-Migration (0.8.1)
 
