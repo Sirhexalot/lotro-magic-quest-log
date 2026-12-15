@@ -1558,13 +1558,15 @@ function Window:AddNode(node, depth, parentPath)
 	local path = parentPath .. depth .. "/" .. tostring(node.key);
 	local hasChildren = #node.order > 0;
 	local searching = self.query ~= "";
-	-- Two layers stay apart: the tree keeps every area (structure), while the
-	-- filter only changes the hit numbers and which branches are shown. The
-	-- chosen area always stays visible, so the window's state never goes away.
+	-- While anything narrows the list, branches without hits disappear (the
+	-- filter/suche/stufe/status owns the visible tree). The chosen area and the
+	-- path down to it always stay visible, so the window's state never goes
+	-- away; the chosen empty branch stays dimmed.
 	local narrowing = self:HasNarrowing();
 	local hits = (node.hits ~= nil and node.hits[self:HitStatus()]) or 0;
-	local dimmed = narrowing and hits == 0;
 	local keep = self:KeepsPath(path);
+	if narrowing and hits == 0 and not keep then return; end
+	local dimmed = narrowing and hits == 0;
 	self.areaNodes[path] = node;
 	-- An empty branch is collapsed; only a branch with content opens on a click.
 	local open = false;
@@ -3499,17 +3501,21 @@ end
 --- so each option counts the entries it would show. An optional state table
 --- carries the dialog's draft values for the dialog's live counts; without it
 --- the applied window state is used, exactly as before.
-function Window:FacetCounts(skip, field, state)
+function Window:FacetCountsMany(specs, state)
 	local state = state or {};
 	local function value(key, fallback)
 		local found = state[key];
 		if found == nil then return fallback; end
 		return found;
 	end
-	local counts = {};
 	local scopeNode = self.areaPath and self.areaNodes[self.areaPath] or nil;
-	local facet = { skip = skip, field = field, counts = counts,
-		scopeKey = scopeNode and scopeNode.key or nil };
+	local scopeKey = scopeNode and scopeNode.key or nil;
+	local facets, results = {}, {};
+	for index, spec in ipairs(specs) do
+		local counts = {};
+		facets[index] = { skip = spec.skip, field = spec.field, counts = counts, scopeKey = scopeKey };
+		results[index] = counts;
+	end
 	local kind = value("kind", self.kind);
 	local filter = value("filter", self.filter);
 	local questFilters = value("questFilters", self.kind == "quests" and self.questFilters or nil);
@@ -3524,9 +3530,14 @@ function Window:FacetCounts(skip, field, state)
 		questTopics = kind == "quests" and questTopics or nil,
 		deedFilters = kind == "deeds" and deedFilters or nil,
 		available = value("available", filter == "available") == true,
-		facet = facet,
+		facets = facets,
 	});
-	return counts;
+	return results;
+end
+
+function Window:FacetCounts(skip, field, state)
+	local results = self:FacetCountsMany({ { skip = skip, field = field } }, state);
+	return results[1];
 end
 
 --- One clickable check row of the filter dialog: a drawn box, the localized
@@ -3705,7 +3716,7 @@ function Window:BuildFilterWindow()
 				if row.group == group then row:SetChecked(false, true); end
 			end
 			self.filterPreparing = false;
-			self:UpdateFilterCounts();
+			self:UpdateFilterCounts(group);
 		end;
 	end
 
@@ -3835,20 +3846,35 @@ end
 
 --- Recalculate the facet hit numbers from the dialog's draft without touching
 --- the tree or the middle list; only "Apply" rebuilds.
-function Window:UpdateFilterCounts()
+function Window:UpdateFilterCounts(changedGroup)
 	if self.filterPreparing then return; end
 	local state = self:DialogState();
 	if self.kind == "quests" then
+		-- Topic counts skip the topic group itself, so ticking a topic row cannot
+		-- change any number in the dialog. Other controls still recalculate once.
+		if changedGroup == "topic" then return; end
 		local counts = self:FacetCounts("topics", "tp", state);
 		for _, row in ipairs(self.filterFacetRows or {}) do
 			if row.group == "topic" then row:SetCount(counts[row.key] or 0); end
 		end
 	else
-		local typeCounts = self:FacetCounts("types", "ty", state);
-		local classCounts = self:FacetCounts("classes", "cl", state);
+		-- Deed type counts skip the type group and class counts skip the class
+		-- group: toggling one group only changes the other group's numbers.
+		-- When both need new numbers, one combined pass counts both groups.
+		local wantTypes = changedGroup ~= "type";
+		local wantClasses = changedGroup ~= "class";
+		if not wantTypes and not wantClasses then return; end
+		local specs = {};
+		if wantTypes then specs[#specs + 1] = { skip = "types", field = "ty" }; end
+		if wantClasses then specs[#specs + 1] = { skip = "classes", field = "cl" }; end
+		local results = self:FacetCountsMany(specs, state);
+		local typeCounts, classCounts = {}, {};
+		local position = 0;
+		if wantTypes then position = position + 1; typeCounts = results[position] or {}; end
+		if wantClasses then position = position + 1; classCounts = results[position] or {}; end
 		for _, row in ipairs(self.filterFacetRows or {}) do
-			if row.group == "type" then row:SetCount(typeCounts[row.key] or 0);
-			elseif row.group == "class" then row:SetCount(classCounts[row.key] or 0); end
+			if row.group == "type" and wantTypes then row:SetCount(typeCounts[row.key] or 0);
+			elseif row.group == "class" and wantClasses then row:SetCount(classCounts[row.key] or 0); end
 		end
 	end
 end
@@ -3860,7 +3886,7 @@ function Window:EnsureFilterFacetRow(index)
 	if row == nil then
 		row = self:MakeFilterCheckRow(self.questFilterWindow, "", self.filterLayout.rightWidth, true, function(changed)
 			if changed.filterPreparing then return; end
-			self:UpdateFilterCounts();
+			self:UpdateFilterCounts(changed.group);
 		end);
 		pool[index] = row;
 	end

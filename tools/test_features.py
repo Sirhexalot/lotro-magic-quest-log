@@ -227,6 +227,46 @@ assert(dfilter({ ["class"] = true }, { Hunter = true }) == 1, "class facet ANDs 
 assert(dfilter({ slayer = true, ["class"] = true }) == 3, "selected deed types ORed")
 assert(dfilter({ slayer = true }, { Burglar = true }) == 0, "class facet excludes deeds without that class")
 assert(dfilter(nil, nil, nil, { ["category:9"] = true }) == 3, "old kinds table is not a filter")
+-- 0.8.2: one combined facet pass returns exactly the separate single-facet counts.
+local function sameFacetCounts(left, right, label)
+	local seen = {};
+	for key, value in pairs(left) do
+		assert(right[key] == value, label .. " " .. tostring(key) .. ": " .. tostring(value)
+			.. " vs " .. tostring(right[key]));
+		seen[key] = true;
+	end
+	for key, value in pairs(right) do
+		assert(left[key] == value, label .. " " .. tostring(key) .. ": " .. tostring(value)
+			.. " vs " .. tostring(left[key]));
+	end
+end
+local function checkCombinedFacets(types, classes, rewards)
+	local filters = { types = types or {}, classes = classes or {}, rewards = rewards or {} };
+	local typeCounts, classCounts = {}, {};
+	M.Build(drecs, "", S, nil, {}, { kind = "deeds", deedFilters = filters,
+		facets = { { skip = "types", field = "ty", counts = typeCounts },
+			{ skip = "classes", field = "cl", counts = classCounts } } });
+	local singleType, singleClass = {}, {};
+	M.Build(drecs, "", S, nil, {}, { kind = "deeds", deedFilters = filters,
+		facet = { skip = "types", field = "ty", counts = singleType } });
+	M.Build(drecs, "", S, nil, {}, { kind = "deeds", deedFilters = filters,
+		facet = { skip = "classes", field = "cl", counts = singleClass } });
+	sameFacetCounts(typeCounts, singleType, "deed type facet");
+	sameFacetCounts(classCounts, singleClass, "deed class facet");
+end
+checkCombinedFacets({}, {});
+checkCombinedFacets({ ["class"] = true }, {});
+checkCombinedFacets({}, { Hunter = true });
+checkCombinedFacets({ ["class"] = true }, { Hunter = true });
+local probeTypes, probeClasses = {}, {};
+M.Build(drecs, "", S, nil, {}, { kind = "deeds",
+	deedFilters = { types = {}, classes = { Hunter = true }, rewards = {} },
+	facets = { { skip = "types", field = "ty", counts = probeTypes },
+		{ skip = "classes", field = "cl", counts = probeClasses } } });
+assert(probeTypes["class"] == 1 and probeTypes["slayer"] == nil, "class selection narrows type counts");
+assert(probeClasses.Hunter == 1 and probeClasses.Burglar == 1, "own class group is skipped");
+assert(M.Normalize("Kêr Izel") == "ker izel" and M.Normalize("ÄÖÜßéèêëîïíìçœæñ") == "aousseeeeiiiicoeaen",
+	"single-pass accent folding keeps search normalization exact")
 -- New detail fields come from the explicit structure keys.
 local anchor = M.Parts({ id = "700001DA", name = "Die Klingenkunde", l = 44, ml = 39,
 	ty = "class", cl = "Lore-master", dt = 9, dg = 7 }, S, {})

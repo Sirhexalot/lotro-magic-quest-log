@@ -1992,8 +1992,9 @@ assert(window.emptyLabel:IsVisible(), "without an area and a status the start hi
 print('PASS: a status without an area shows "'
 	.. MQL.strings.allareas .. "  ·  " .. MQL.strings.filterdone .. '" with ' .. tostring(globalHits) .. ' entries');
 
--- 3. Structure and filter stay apart: a filter only changes hit numbers and
--- dims/closes empty branches; nothing is hidden any more.
+-- 3. Structure and filter stay apart: the model keeps every area, while the
+-- tree shows only branches with hits under an active narrowing; the chosen
+-- area stays visible. No Hits-only control exists.
 window:ClearFilters();
 window.expanded = {};
 window.searchExpanded = {};
@@ -2002,35 +2003,33 @@ local allRows = #window.rows;
 local catalogText = window.countLabel:GetText();
 window:ApplyLevel("121", "121");
 local bright, dimmed, nested = 0, 0, false;
+local expectedRows = 0;
+for _, child in ipairs(window.root.order) do
+	if (child.hits ~= nil and child.hits.all or 0) > 0 then expectedRows = expectedRows + 1; end
+end
 for _, row in ipairs(window.rows) do
 	local text = row.control.count:GetText();
 	assert(tonumber(text) ~= nil, "while narrowing the counter is the hit count only: " .. tostring(text));
-	if row.control.dimmed then
-		dimmed = dimmed + 1;
-		assert(row.control.label.foreColor == window.dim, "a branch without hits is dimmed");
-		for _, other in ipairs(window.rows) do
-			if other.control.depth > row.control.depth
-				and string.sub(other.control.path, 1, #row.control.path) == row.control.path then
-				nested = true;
-			end
-		end
-	else
-		bright = bright + 1;
-		assert(tonumber(text) > 0, "a drawn branch has hits");
-	end
+	assert(not row.control.dimmed, "no unpicked branch without hits is drawn");
+	assert(tonumber(text) > 0, "a drawn branch has hits");
+	bright = bright + 1;
 	local bar = rawget(row.control, "bar");
 	assert(bar == nil or not bar:IsVisible(), "progress bars hide while a filter narrows");
 end
 assert(rawget(window, "onlyHits") == nil and rawget(window, "onlyHitsButton") == nil
 	and rawget(window, "SetOnlyHits") == nil, "the Hits-only control and its state are gone");
-assert(bright > 0 and dimmed > 0, "level 121 shows both hit branches and dimmed empty branches");
-assert(#window.rows == allRows, "no empty branch is hidden: all top-level branches stay visible");
-assert(not nested, "an empty branch stays collapsed");
+assert(dimmed == 0 and bright == expectedRows, "level 121 draws exactly the branches with hits: "
+	.. tostring(bright) .. " of " .. tostring(expectedRows));
+assert(#window.rows == expectedRows and #window.rows < allRows,
+	"empty branches are hidden automatically, not by a toggle: "
+	.. tostring(#window.rows) .. " of " .. tostring(allRows));
 assert(window.countLabel:GetText() == catalogText, "the footer catalog ignores the level band: "
 	.. tostring(window.countLabel:GetText()));
 -- A level band with no entry at all names the filter over the middle list.
 window:ApplyLevel("9999", "9999");
 assert(window.shownResults == 0, "level 9999 has no entries");
+assert(#window.rows == 0 and window.tree:GetItemCount() == 0,
+	"an empty tree invents no branches: " .. tostring(#window.rows));
 assert(string.find(window.emptyLabel:GetText(), window.strings.filterlevel, 1, true) ~= nil
 	and string.find(window.emptyLabel:GetText(), "9999", 1, true) ~= nil,
 	"the empty line names the filter: " .. tostring(window.emptyLabel:GetText()));
@@ -2045,7 +2044,7 @@ window:SetFilter("open");
 window:SetFilter("all");
 assert(builds == 0, "a status switch must not build the catalog again: " .. tostring(builds));
 MQL.Model.Build = originalBuild;
-print('PASS: level 121 keeps all branches visible, dimmed and collapsed when empty; the catalog total stays; a status switch builds nothing');
+print('PASS: level 121 hides empty branches automatically, keeps only hit branches; empty level 9999 leaves no invented branches; the catalog total stays; a status switch builds nothing');
 
 -- 4. Fixed detail header: 88 px for one- and two-line titles, title 44 px with
 -- at most two lines, meta line with the status, blocks starting 12 px below.
@@ -2358,20 +2357,19 @@ window.searchBox:SetText("bilbo");
 window:Search("bilbo");
 assert(window.query == "bilbo");
 assert(window.tree:GetItemCount() > 0, "a search keeps the branches that match");
-assert(window.tree:GetItemCount() == collapsedRows, "no branch is pruned; empty branches stay visible: "
+local searchExpected = 0;
+for _, child in ipairs(window.root.order) do
+	if (child.hits ~= nil and child.hits.all or 0) > 0 then searchExpected = searchExpected + 1; end
+end
+assert(window.tree:GetItemCount() == searchExpected and searchExpected < collapsedRows,
+	"a search hides empty branches automatically: "
 	.. tostring(window.tree:GetItemCount()) .. " of " .. tostring(collapsedRows));
-local emptyBranches = 0;
 for _, rowData in ipairs(window.rows) do
 	local row = rowData.control;
 	assert(row.count:GetText() == tostring(row.hitsAll),
 		"the counter is the hit count: " .. tostring(row.count:GetText()));
-	if row.hitsAll == 0 then
-		emptyBranches = emptyBranches + 1;
-		assert(row.dimmed and row.label.foreColor == window.dim, "an empty branch stays dimmed: "
-			.. tostring(row.label:GetText()));
-	else
-		assert(not row.dimmed, "a branch with hits stays bright: " .. tostring(row.label:GetText()));
-	end
+	assert(row.hitsAll > 0 and not row.dimmed, "only branches with hits are drawn: "
+		.. tostring(row.label:GetText()));
 	local bar = rawget(row, "bar");
 	if bar ~= nil then assert(not bar:IsVisible(), "progress bars hide during a search"); end
 end
@@ -2400,9 +2398,9 @@ for _, rowData in ipairs(window.rows) do
 	if bar ~= nil and bar:IsVisible() then bars = bars + 1; end
 end
 assert(bars > 0, "the full tree shows its progress bars again");
-assert(window.tree:GetItemCount() == collapsedRows, "all branches stay in the tree");
+assert(window.tree:GetItemCount() == collapsedRows, "all branches return after clearing the search");
 assert(window.areaPath ~= false, "the chosen branch stays selected after clearing");
-print('PASS: a search keeps all branches visible, dims empty ones and hides progress bars; a branch click keeps the search, and the X brings back the full tree with progress');
+print('PASS: a search hides empty branches and progress bars, keeps hit branches; a branch click keeps the search, and the X brings back the full tree with progress');
 
 -- 9. Geographic tree: region > zone > optional area; category nodes are gone.
 window:ClearFilters();
@@ -2735,6 +2733,12 @@ for _, row in ipairs(window.rows) do
 	if row.control.path == zonePath then keptRow = row.control; end
 end
 assert(keptRow ~= nil and keptRow.dimmed, "the chosen area stays visible and dimmed while the filter is active");
+for _, row in ipairs(window.rows) do
+	local control = row.control;
+	if not window:KeepsPath(control.path) then
+		assert(control.hits > 0, "an unpicked empty branch is hidden: " .. tostring(control.path));
+	end
+end
 local otherName, otherHits = window:BestOtherArea(window:HitStatus());
 assert(otherHits > 0, "level 121 has hits in another area");
 assert(string.find(window.emptyLabel:GetText(), otherName, 1, true) ~= nil,
@@ -2762,7 +2766,7 @@ window:Search("");
 assert(window.areaPath == zonePath, "clearing the search restores the chosen area");
 assert(window.shownResults > 0, "and its list");
 window:ClearFilters();
-print('PASS: a filter-empty area keeps its dimmed selection, names the area and the next chance, and both actions work');
+print('PASS: a filter-empty area keeps its dimmed selection and path, hides other empty branches, names the area and the next chance, and both actions work');
 
 -- 14. Free tree space means all areas; the tree foot expands and collapses.
 window:ClearFilters();
@@ -3727,6 +3731,183 @@ for _, language in ipairs({ "de", "en", "fr" }) do
 		assert(type(strings[key]) == "string" and strings[key] ~= "", "filter label " .. language .. " " .. key);
 	end
 end
+-- 0.8.2: filter interaction budget and exact combined facet counts.
+window:ClearFilters();
+window:SetKind("quests");
+window.areaPath = false;
+window.expanded = {};
+window.searchExpanded = {};
+window:Rebuild(true);
+local function sameCounts(left, right, label)
+	local seen = {};
+	for key, value in pairs(left) do
+		assert(right[key] == value, label .. " key " .. tostring(key) .. ": "
+			.. tostring(value) .. " vs " .. tostring(right[key]));
+		seen[key] = true;
+	end
+	for key, value in pairs(right) do
+		assert(left[key] == value, label .. " key " .. tostring(key) .. ": "
+			.. tostring(value) .. " vs " .. tostring(left[key]));
+	end
+end
+window.questFilterButton.Click();
+window.filterRows.topic.task.Click();
+window.questFilterChecks.mDaily:SetChecked(true);
+window.filterLevelFrom:SetText("10");
+window.filterLevelTo:SetText("60");
+local questState = window:DialogState();
+local questBoth = window:FacetCountsMany({ { skip = "topics", field = "tp" } }, questState)[1];
+local questSingle = window:FacetCounts("topics", "tp", questState);
+sameCounts(questBoth, questSingle, "quest topic counts");
+local topicRowTask = window.filterRows.topic.task;
+assert(topicRowTask:GetCount() == (questSingle.task or 0), "dialog row matches exact topic count");
+window.filterReset.Click();
+window.filterApply.Click();
+waitRebuild();
+window.filterReset.Click();
+window.filterApply.Click();
+waitRebuild();
+window:ClearFilters();
+window:SetKind("deeds");
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+window.questFilterButton.Click();
+window.filterRows.type["class"].Click();
+window.filterRows.class["Hunter"].Click();
+window.rewardChecks.v:SetChecked(true);
+window.filterLevelFrom:SetText("10");
+window.filterLevelTo:SetText("120");
+local deedState = window:DialogState();
+local deedBoth = window:FacetCountsMany({ { skip = "types", field = "ty" }, { skip = "classes", field = "cl" } }, deedState);
+local deedTypesSingle = window:FacetCounts("types", "ty", deedState);
+local deedClassesSingle = window:FacetCounts("classes", "cl", deedState);
+sameCounts(deedBoth[1], deedTypesSingle, "deed type counts");
+sameCounts(deedBoth[2], deedClassesSingle, "deed class counts");
+-- selected area scope must also match exactly
+local regionKey = "region:Eriador";
+local regionPath = "|0/" .. regionKey;
+window.areaPath = regionPath;
+window:Rebuild(true);
+window.areaPath = regionPath;
+local scopedBoth = window:FacetCountsMany({ { skip = "types", field = "ty" }, { skip = "classes", field = "cl" } }, window:DialogState());
+local scopedTypes = window:FacetCounts("types", "ty", window:DialogState());
+local scopedClasses = window:FacetCounts("classes", "cl", window:DialogState());
+sameCounts(scopedBoth[1], scopedTypes, "scoped deed type counts");
+sameCounts(scopedBoth[2], scopedClasses, "scoped deed class counts");
+window.areaPath = false;
+window.filterReset.Click();
+window.filterApply.Click();
+waitRebuild();
+window:ClearFilters();
+
+local buildCalls, treeBuilds, originalBuild = 0, 0, MQL.Model.Build;
+MQL.Model.Build = function(records, query, strings, completed, context, options)
+	buildCalls = buildCalls + 1;
+	if options ~= nil and (options.capture or options.navigation) then treeBuilds = treeBuilds + 1; end
+	return originalBuild(records, query, strings, completed, context, options);
+end;
+local function resetBuilds() buildCalls, treeBuilds = 0, 0; end
+-- Quest dialog: opening once, other controls at most one scan, topic toggles none.
+window:SetKind("quests");
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+resetBuilds();
+window.questFilterButton.Click();
+assert(buildCalls == 1 and treeBuilds == 0, "opening the quest dialog costs one facet scan, no tree pass: "
+	.. tostring(buildCalls) .. "/" .. tostring(treeBuilds));
+local taskRow = window.filterRows.topic.task;
+local beforeDaily = taskRow:GetCount();
+resetBuilds();
+taskRow.Click();
+assert(buildCalls == 0 and treeBuilds == 0, "toggling a quest topic needs no catalog pass");
+assert(taskRow:GetCount() == beforeDaily, "own topic group excluded from its count");
+resetBuilds();
+window.questFilterChecks.mDaily:SetChecked(true);
+assert(buildCalls <= 1 and treeBuilds == 0, "another quest control at most one facet scan: " .. tostring(buildCalls));
+local expectedDaily = window:FacetCounts("topics", "tp", window:DialogState());
+assert(taskRow:GetCount() == (expectedDaily.task or 0), "daily count stays exact");
+resetBuilds();
+window.filterReset.Click();
+assert(buildCalls <= 1 and treeBuilds == 0, "Reset at most one facet scan");
+resetBuilds();
+window.filterRows.topic.task.Click();
+window.filterApply.Click();
+waitRebuild();
+assert(treeBuilds == 1 and buildCalls == 1, "Apply does exactly one tree build and no count pass: "
+	.. tostring(buildCalls) .. "/" .. tostring(treeBuilds));
+-- Deed dialog: one combined pass for both groups; a group toggle updates only the other.
+window:SetKind("deeds");
+window:ClearFilters();
+window.areaPath = false;
+window:Rebuild(true);
+resetBuilds();
+window.questFilterButton.Click();
+assert(buildCalls == 1 and treeBuilds == 0, "deed dialog opens with one combined facet pass: "
+	.. tostring(buildCalls) .. "/" .. tostring(treeBuilds));
+local typeRow = window.filterRows.type["class"];
+local classRow = window.filterRows.class["Hunter"];
+local typeBefore, classBefore = typeRow:GetCount(), classRow:GetCount();
+resetBuilds();
+typeRow.Click();
+assert(buildCalls == 1 and treeBuilds == 0, "toggling a deed type updates only class counts in one pass");
+assert(typeRow:GetCount() == typeBefore, "own deed type group count unchanged");
+local expectedClassAfterType = window:FacetCounts("classes", "cl", window:DialogState());
+assert(classRow:GetCount() == (expectedClassAfterType.Hunter or 0), "class counts follow the draft type exactly");
+classBefore = classRow:GetCount();
+resetBuilds();
+classRow.Click();
+assert(buildCalls == 1 and treeBuilds == 0, "toggling a deed class updates only type counts in one pass");
+assert(classRow:GetCount() == classBefore, "own class group count unchanged");
+local expectedTypeAfterClass = window:FacetCounts("types", "ty", window:DialogState());
+assert(typeRow:GetCount() == (expectedTypeAfterClass["class"] or 0), "type counts follow the draft class exactly");
+resetBuilds();
+window.rewardChecks.i:SetChecked(true);
+assert(buildCalls == 1 and treeBuilds == 0, "reward change counts both deed groups in one combined pass: "
+	.. tostring(buildCalls));
+resetBuilds();
+window.filterReset.Click();
+assert(buildCalls <= 1 and treeBuilds == 0, "deed Reset at most one combined pass");
+window.filterRows.type["class"].Click();
+window.filterRows.class["Hunter"].Click();
+resetBuilds();
+window.filterApply.Click();
+waitRebuild();
+assert(treeBuilds == 1 and buildCalls == 1, "deed Apply one tree build, no extra count pass: "
+	.. tostring(buildCalls) .. "/" .. tostring(treeBuilds));
+MQL.Model.Build = originalBuild;
+-- Filtered deeds tree (Class: Hunter): only branches with hits remain, no zero nodes.
+assert(window.deedFilters.types["class"] == true and window.deedFilters.classes.Hunter == true,
+	"deed filter applied");
+local expectedVisible, expectedHits = 0, 0;
+for _, region in ipairs(window.root.order) do
+	local hits = (region.hits ~= nil and region.hits.all) or 0;
+	if hits > 0 then expectedVisible = expectedVisible + 1; expectedHits = expectedHits + hits; end
+end
+assert(expectedVisible > 0 and expectedHits > 0, "class filter has hit branches");
+local visibleNames = {};
+for _, rowData in ipairs(window.rows) do
+	local row = rowData.control;
+	assert(row.hits > 0 and not row.dimmed, "no empty branch in the filtered deed tree: "
+		.. tostring(row.label:GetText()));
+	visibleNames[row.label:GetText()] = true;
+end
+assert(#window.rows == expectedVisible, "filtered deed tree shows exactly the hit branches: "
+	.. tostring(#window.rows) .. " vs " .. tostring(expectedVisible));
+assert(visibleNames[window.root.children["section:other"].name] == true, "Weitere Taten stays visible with hits");
+for _, region in ipairs(window.root.order) do
+	local hits = (region.hits ~= nil and region.hits.all) or 0;
+	if hits == 0 then
+		assert(visibleNames[region.name] == nil, "zero-hit region hidden: " .. tostring(region.name));
+	end
+end
+for _, language in ipairs({ "de", "en", "fr" }) do
+	local strings = MQL.Strings[language];
+	assert(strings.onlyhits == nil, "no Hits-only string in " .. language);
+end
+assert(rawget(window, "onlyHits") == nil and rawget(window, "onlyHitsButton") == nil
+	and rawget(window, "SetOnlyHits") == nil, "no Hits-only toggle");
 window:ClearFilters();
 window:SetKind("quests");
 -- Schema 2 in the window: hidden areas never draw a node; persisted old area
@@ -3768,6 +3949,8 @@ assert(breeHasHiddenQuest, "quest with a hidden-area reference sits directly in 
 window.expanded = {};
 window:ClearFilters();
 print('PASS: one filter opener; one dialog holds topics/deed types/classes with live FacetCounts, Apply/Reset/chips, and localized labels');
+print('PASS: 0.8.2 filter budget: open/controls at most one lightweight facet scan, topic toggle none, Apply one tree build; combined counts equal single FacetCounts exactly');
+print('PASS: filtered deed tree (Class: Hunter) keeps only branches with hits; zero regions hidden; no Hits-only toggle');
 print('PASS: schema 2 window state resolves old area paths through aliases and never draws hidden area nodes');
 """)
     print('PASS: %s row clicks via list selection (same row stays clickable); nodes expand and collapse' % values['rows'])

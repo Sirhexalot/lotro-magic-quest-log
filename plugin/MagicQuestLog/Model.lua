@@ -12,12 +12,19 @@ local FOLDS = {
 	c = { "Ç","ç" }, ss = { "ß","ẞ" }, oe = { "Œ","œ" }, ae = { "Æ","æ" }, n = { "Ñ","ñ" },
 };
 
---- Case- and accent-insensitive form used for search only.
+local FOLD_MAP = {};
+for replacement, characters in pairs(FOLDS) do
+	for _, character in ipairs(characters) do FOLD_MAP[character] = replacement; end
+end
+
+--- Case- and accent-insensitive form used for search only. One pass over the
+--- UTF-8 sequences instead of one gsub per folded character (the old loop ran
+--- more than thirty gsubs on every name and path part).
 function M.Normalize(text)
 	text = tostring(text or "");
-	for replacement, characters in pairs(FOLDS) do
-		for _, character in ipairs(characters) do text = string.gsub(text, character, replacement); end
-	end
+	text = string.gsub(text, "[\128-\255][\128-\191]*", function(character)
+		return FOLD_MAP[character];
+	end);
 	return string.lower(text);
 end
 
@@ -167,8 +174,12 @@ end
 
 function M.QuestFilterMatch(record, filters)
 	filters = filters or {};
-	local group = M.QuestGroup(record);
-	local kind = M.QuestType(record);
+	-- Group and type depend only on the record's path; classify once per record
+	-- instead of re-normalizing every path part on each filter or tree pass.
+	local group = rawget(record, "_mqlGroup");
+	if group == nil then group = M.QuestGroup(record); record._mqlGroup = group; end
+	local kind = rawget(record, "_mqlType");
+	if kind == nil then kind = M.QuestType(record); record._mqlType = kind; end
 	-- Ticked group boxes mean "only these"; no tick means no narrowing.
 	local anyGroup = filters.groupNone == true or filters.groupSmall == true or filters.groupFellowship == true;
 	local groupAllowed = not anyGroup
@@ -633,6 +644,9 @@ function M.CanonicalPlaceKey(key, aliases)
 	return key;
 end
 
+M._placesDone = setmetatable({}, { __mode = "k" });
+M._metaDone = setmetatable({}, { __mode = "k" });
+
 function M.Build(records, query, strings, completed, context, options)
 	options = options or {};
 	local filter = options.filter or "all";
@@ -766,29 +780,43 @@ function M.Build(records, query, strings, completed, context, options)
 		return true;
 	end
 	local byId = {};
-	for _, record in ipairs(records or {}) do
-		-- Canonicalize persisted/legacy area keys through area_aliases and drop
-		-- hidden client test/placeholder areas: no hidden node may enter the tree.
-		for _, field in ipairs({ "rg", "zn", "ar" }) do
-			local values = record[field];
-			if type(values) == "table" then
-				local resolved, changed = {}, false;
-				for _, placeKey in ipairs(values) do
-					local canonical = M.CanonicalPlaceKey(placeKey, aliases);
-					if canonical ~= placeKey or hiddenPlaces[canonical] == true or hiddenPlaces[placeKey] == true then
-						changed = true;
+	-- Canonicalization and the derived content flags depend only on the loaded
+	-- catalogs and the structure table, never on search or filter state. They
+	-- are computed once per dataset instead of on every filter or tree pass.
+	local recordsTable = records or {};
+	local placesDone = records ~= nil and M._placesDone[recordsTable] or nil;
+	if records ~= nil and (placesDone == nil or placesDone.aliases ~= aliases
+		or placesDone.hidden ~= hiddenPlaces) then
+		for _, record in ipairs(recordsTable) do
+			-- Canonicalize persisted/legacy area keys through area_aliases and drop
+			-- hidden client test/placeholder areas: no hidden node may enter the tree.
+			for _, field in ipairs({ "rg", "zn", "ar" }) do
+				local values = record[field];
+				if type(values) == "table" then
+					local resolved, changed = {}, false;
+					for _, placeKey in ipairs(values) do
+						local canonical = M.CanonicalPlaceKey(placeKey, aliases);
+						if canonical ~= placeKey or hiddenPlaces[canonical] == true or hiddenPlaces[placeKey] == true then
+							changed = true;
+						end
+						if hiddenPlaces[canonical] ~= true and hiddenPlaces[placeKey] ~= true then
+							resolved[#resolved + 1] = canonical;
+						end
 					end
-					if hiddenPlaces[canonical] ~= true and hiddenPlaces[placeKey] ~= true then
-						resolved[#resolved + 1] = canonical;
-					end
+					if changed then record[field] = resolved; end
 				end
-				if changed then record[field] = resolved; end
 			end
 		end
-		-- One recorded flag, so the filters never have to inspect a translated label.
-		record.tb = M.IsTaskBoard(record) or nil;
-		record.epic = (pathHas(record, "theme:epic") or record.tp == "epic") or nil;
-		record.chronicle = M.IsChronicle(record) or nil;
+		M._placesDone[recordsTable] = { aliases = aliases, hidden = hiddenPlaces };
+	end
+	for _, record in ipairs(recordsTable) do
+		if not M._metaDone[record] then
+			-- One recorded flag, so the filters never have to inspect a translated label.
+			record.tb = M.IsTaskBoard(record) or nil;
+			record.epic = (pathHas(record, "theme:epic") or record.tp == "epic") or nil;
+			record.chronicle = M.IsChronicle(record) or nil;
+			M._metaDone[record] = true;
+		end
 		byId[record.id] = record;
 	end
 	-- The prologue order is a property of the catalogue, not of this pass: it is
@@ -810,13 +838,14 @@ function M.Build(records, query, strings, completed, context, options)
 		end
 	end
 
-	local skipTopics = facet ~= nil and facet.skip == "topics";
-	local skipTypes = facet ~= nil and facet.skip == "types";
-	local skipClasses = facet ~= nil and facet.skip == "classes";
-	local facetCounts = facet and (facet.counts or {}) or nil;
-	local function inScope(record)
-		if facet == nil or facet.scopeKey == nil then return true; end
-		local scopeKey = tostring(facet.scopeKey);
+	-- One facet (the original API) or several facet groups in one catalog pass
+	-- (the dialog needs deed types and classes together; one pass keeps every
+	-- toggle to a single lightweight scan).
+	local facets = options.facets;
+	if facets == nil and facet ~= nil then facets = { facet }; end
+	local function inScope(record, f)
+		if f == nil or f.scopeKey == nil then return true; end
+		local scopeKey = tostring(f.scopeKey);
 		local head = string.match(scopeKey, "^(%w+):");
 		if head == "region" then
 			for _, regionKey in ipairs(record.rg or {}) do if regionKey == scopeKey then return true; end end
@@ -919,19 +948,10 @@ function M.Build(records, query, strings, completed, context, options)
 		or (strings.otherQuests or strings.other or "Weitere Aufgaben");
 
 	local needle = M.Normalize(query or "");
-	for _, record in ipairs(records or {}) do
-		local name = display(record);
-		-- The state is worked out for every record, not only for the ones the
-		-- search keeps: a stale flag would otherwise be shown later.
-		local finished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
-		local counts = attainable(record, finished);
-		-- The footer names the whole catalog, never the filtered set. This tally
-		-- follows the same countable set as the per-node progress and ignores
-		-- search, level, facets and status.
-		if counts and record.replaced_by == nil then
-			root.catalogTotal = (root.catalogTotal or 0) + 1;
-			if finished then root.catalogDone = (root.catalogDone or 0) + 1; end
-		end
+	-- Shared matching for the tree and for facet counts, so both apply search,
+	-- group/merit filters, topics, deed type/class/reward filters and the level
+	-- band in exactly the same order. A facet count skips only its own group.
+	local function matchRecord(record, skipTopics, skipTypes, skipClasses)
 		local shown = needle == "" or string.find(record.searchText, needle, 1, true) ~= nil
 			or string.find(record.pathText, needle, 1, true) ~= nil
 			or (record.giverSearch and string.find(record.giverSearch, needle, 1, true) ~= nil);
@@ -974,70 +994,91 @@ function M.Build(records, query, strings, completed, context, options)
 				elseif high ~= nil and level > high then shown = false; end
 			end
 		end
-		local eligible = shown;
+		return shown;
+	end
+
+	for _, record in ipairs(recordsTable) do
+		local name = display(record);
+		-- The state is worked out for every record, not only for the ones the
+		-- search keeps: a stale flag would otherwise be shown later.
+		local finished = completed ~= nil and (completed[record.id] == true or aliasDone[record.id] == true);
+		local counts = attainable(record, finished);
+		-- The footer names the whole catalog, never the filtered set. This tally
+		-- follows the same countable set as the per-node progress and ignores
+		-- search, level, facets and status.
+		if counts and record.replaced_by == nil then
+			root.catalogTotal = (root.catalogTotal or 0) + 1;
+			if finished then root.catalogDone = (root.catalogDone or 0) + 1; end
+		end
 		local underway = running[record.id] ~= nil and not finished;
-		local flags = nil;
-		if capture and eligible then
-			flags = { all = true };
-			-- Side content: findable under "all", never under a status.
-			if not record.chronicle then
-				if finished then
-					flags.done = true;
-				elseif underway then
-					flags.running = true;
-				else
-					flags.open = true;
-					-- "Requirements met" is the expensive predicate over prerequisite
-					-- lists. It is only needed when that filter is on; every other
-					-- pass skips it instead of computing it for all 15k entries.
-					if counts and options.available == true
-						and M.Available(record, completed, options.level) then
-						flags.available = true;
+		if facets ~= nil then
+			for _, f in ipairs(facets) do
+				local shown = matchRecord(record, f.skip == "topics", f.skip == "types", f.skip == "classes");
+				local inList = shown;
+				if inList and filter ~= "all" then
+					if record.chronicle then inList = false;
+					elseif filter == "done" then inList = finished;
+					elseif filter == "running" then inList = underway;
+					elseif filter == "open" then inList = not finished and not underway;
+					elseif filter == "available" then
+						inList = not finished and not underway and counts and completed ~= nil
+							and M.Available(record, completed, options.level);
+					else inList = false; end
+				end
+				local target = f.counts or {};
+				if inList and inScope(record, f) then
+					local value = record[f.field or ""];
+					if type(value) == "string" and value ~= "" then
+						target[value] = (target[value] or 0) + 1;
 					end
 				end
 			end
-			addHit(root, flags, record);
-		elseif navigation and eligible then
-			root.hits.all = root.hits.all + 1;
-			if record.chronicle then
-				-- found under "all" only
-			elseif finished then root.hits.done = root.hits.done + 1;
-			elseif underway then root.hits.running = root.hits.running + 1;
-			elseif counts then root.hits.open = root.hits.open + 1; end
-		end
-		-- With capture the status is applied by the window from the stored lists,
-		-- so one pass serves every status button. A facet count follows the same
-		-- status buckets as those lists, so its numbers match the visible list.
-		if facet == nil and not capture and shown and filter ~= "all" then
-			if record.chronicle then shown = false;
-			elseif filter == "done" then shown = finished;
-			elseif filter == "open" then shown = counts and not finished and not underway;
-			elseif filter == "running" then shown = underway;
-			elseif filter == "available" and completed ~= nil then
-				shown = M.Available(record, completed, options.level);
-			elseif filter == "available" then shown = false; end
-		end
-		if facet ~= nil then
-			local inList = shown;
-			if inList and filter ~= "all" then
-				if record.chronicle then inList = false;
-				elseif filter == "done" then inList = finished;
-				elseif filter == "running" then inList = underway;
-				elseif filter == "open" then inList = not finished and not underway;
-				elseif filter == "available" then
-					inList = not finished and not underway and counts and completed ~= nil
-						and M.Available(record, completed, options.level);
-				else inList = false; end
-			end
-			if inList and facetCounts ~= nil and inScope(record) then
-				local value = record[facet.field or ""];
-				if type(value) == "string" and value ~= "" then
-					facetCounts[value] = (facetCounts[value] or 0) + 1;
+		else
+			local shown = matchRecord(record, false, false, false);
+			local eligible = shown;
+			local flags = nil;
+			if capture and eligible then
+				flags = { all = true };
+				-- Side content: findable under "all", never under a status.
+				if not record.chronicle then
+					if finished then
+						flags.done = true;
+					elseif underway then
+						flags.running = true;
+					else
+						flags.open = true;
+						-- "Requirements met" is the expensive predicate over prerequisite
+						-- lists. It is only needed when that filter is on; every other
+						-- pass skips it instead of computing it for all 15k entries.
+						if counts and options.available == true
+							and M.Available(record, completed, options.level) then
+							flags.available = true;
+						end
+					end
 				end
+				addHit(root, flags, record);
+			elseif navigation and eligible then
+				root.hits.all = root.hits.all + 1;
+				if record.chronicle then
+					-- found under "all" only
+				elseif finished then root.hits.done = root.hits.done + 1;
+				elseif underway then root.hits.running = root.hits.running + 1;
+				elseif counts then root.hits.open = root.hits.open + 1; end
 			end
-		elseif options.countOnly then
-			if shown then root.total = root.total + 1; end
-		elseif shown or (navigation and record.replaced_by == nil) then
+			-- With capture the status is applied by the window from the stored lists,
+			-- so one pass serves every status button.
+			if not capture and shown and filter ~= "all" then
+				if record.chronicle then shown = false;
+				elseif filter == "done" then shown = finished;
+				elseif filter == "open" then shown = counts and not finished and not underway;
+				elseif filter == "running" then shown = underway;
+				elseif filter == "available" and completed ~= nil then
+					shown = M.Available(record, completed, options.level);
+				elseif filter == "available" then shown = false; end
+			end
+			if options.countOnly then
+				if shown then root.total = root.total + 1; end
+			elseif shown or (navigation and record.replaced_by == nil) then
 			if shown and counts then
 				root.total = root.total + 1;
 				if finished then root.done = root.done + 1; end
@@ -1118,10 +1159,14 @@ function M.Build(records, query, strings, completed, context, options)
 				contribute(otherNode, record, shown, counts, finished, eligible, underway, flags);
 				if shown then addItem(otherNode, record); end
 			end
+			end
 		end
 	end
 	if options.countOnly then return root.total; end
-	if facet ~= nil then root.facetCounts = facetCounts or {}; return root; end
+	if facets ~= nil then
+		root.facetCounts = (facets[1] and facets[1].counts) or {};
+		return root;
+	end
 	-- Name the alternative that blocks an entry. It may itself be filtered out by
 	-- the search, so the record is looked up in the whole catalog.
 	for _, record in ipairs(records or {}) do
