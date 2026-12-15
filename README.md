@@ -34,26 +34,35 @@ Its **Progress** page also brings your older progress into the plugin (see below
   flat hit list and every hit names its area; clicking an area in the tree ends
   the search.
 - **Quick filters** with a hit count each: *not started*, *in progress*,
-  *completed* and *all*. The numbers follow search, level and dialog filters, not
-  the selected status. A level band (from/to) applies on Enter or after a typing
-  pause, and **Filters …** opens the dialog. *Requirements met* lives only there:
-  open quests whose level, earlier quests and one-of-several choice the character
-  satisfies. Group boxes are restrictive (none ticked means no narrowing), and
-  the properties the client records (daily, repeatable, instance, scaling) narrow
-  the same way. Beside the filter button, a compact **Topic: All ▾** / **Deed
-  type: All ▾** button opens a multi-select popup with current counts for quest
-  topics (`topic`) and deed types/classes (`type`, `class`); the task board is
-  the Topic option Task board. Active filters appear as removable chips. Bounds
-  are stored as whole numbers in text, so a German client's decimal comma cannot
-  break the settings file.
+  *completed* and *all* form one compact segmented group in the header. The
+  numbers follow search, level and dialog filters, not the selected status. The
+  header stays one row at the default width and in compact mode: narrow windows
+  use the short status words (Open/Started/Done/All) and the level band reads
+  **Level [ ]–[ ]**, without the from/to words. A level band in the header
+  applies on Enter or after a typing pause. The one **Filter …** button opens
+  the dialog; with active dialog filters its label names the count (for example
+  **Filter (2) …**); status quick switches do not count. *Requirements met* lives
+  only in the dialog: open quests whose level, earlier quests and one-of-several
+  choice the character satisfies. Group boxes are restrictive (none ticked means
+  no narrowing), and the properties the client records (daily, repeatable,
+  instance, scaling) narrow the same way. The dialog has two columns: general,
+  group size, properties and level on the left; for quests a multi-select
+  **Topic** list on the right, for deeds **Deed type** and **Class** multi-select
+  lists, each with live hit counts and **Clear all**. Counts follow the search,
+  status, level, other filters, chosen area and every group except the option's
+  own group; toggling in the dialog updates the numbers without rebuilding the
+  list. **Apply** commits and saves every dialog value (including topics, deed
+  filters, rewards, level band and requirements); **Reset** clears the dialog and
+  only takes effect on Apply. Active filters appear as removable chips that clear
+  one at a time immediately. Bounds are stored as whole numbers in text, so a
+  German client's decimal comma cannot break the settings file.
 - **Structure and filter stay apart.** The tree always keeps every area; a
   search, level band, dialog filter or a status other than *all* only changes the
   hit numbers: each branch then names its hits alone (no second number beside a
-  progress bar), empty branches are dimmed and closed, and **Hits only** (on by
-  default, beside *Filters …*) hides them altogether. The chosen area stays in
-  the tree even when it has no hits. **Expand all** and **Collapse all** under the
-  tree open or close every level; clicking the free space below the last branch
-  returns to *All areas*.
+  progress bar) and empty branches stay visible, dimmed and closed. Nothing is
+  hidden. The chosen area stays in the tree even when it has no hits. **Expand
+  all** and **Collapse all** under the tree open or close every level; clicking
+  the free space below the last branch returns to *All areas*.
 - Areas show their **level range** ("Level 9-25", the middle half of their quest
   levels); quests whose level follows the character read "~". Every entry shows
   its level, and names that occur twice show their quest giver.
@@ -627,6 +636,20 @@ down to the plugin's own loader. What a headless test cannot judge — row heigh
 how the list stacks rows — is checked in the game.
 
 ## Changes
+
+**0.8.1** — one filter opener and one dialog for quests and deeds. The separate
+Topic / Deed type header button and its popup are gone; the **Filter …** button
+now names how many dialog filters are active, and the dialog holds the quest
+topic list or the deed type and class lists with live hit counts, Clear all,
+Apply and Reset. The header stays one row at 1080 and in compact mode (segmented
+status group, short status words on narrow windows, `Level [ ]–[ ]`); **Hits
+only** is removed, so empty branches always stay visible, dimmed and closed.
+Catalogue data rebuilt from the published 2026-12-15 schema-2 build with the
+real area tree (638 area nodes, hidden test/placeholder nodes excluded, 21 old
+area keys resolved through `area_aliases` for saved state; 527 quests and 12
+deeds moved to their canonical places). Catalogue schema 2 is accepted by the
+rebuild tools and `verify_catalog.py`; area names repeated across zones are
+compared by key and parent, never split at a colon.
 
 **0.8.0** — the Deeds tab is visible again. Tree, filters and detail blocks use
 the catalogue's explicit structure fields (`regions`/`zones`/`areas`, deed

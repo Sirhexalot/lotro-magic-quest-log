@@ -21,6 +21,17 @@ Its catalog comes from the published build 2026-12-15 (15,128 quests and 5,530
 deeds per language, `Structure.lua` included). `Data/Progress.lua` is left out.
 The Deeds tab is visible again. Before any upload the public description
 (currently 0.6.0) needs a new version; nothing has been uploaded or published.
+
+The 0.8.1 archive is built, not uploaded (15 December 2026):
+`dist/MagicQuestLog-0.8.1.zip`, 113 files, 17.0 MiB (17,800,510 bytes), SHA-256
+`2c941981738b84f527d11684e3598f838d21fdf1f5a51f0e9eb30cd81524471c`.
+Its catalog comes from the published schema-2 build 2026-12-15 (15,128 quests
+and 5,530 deeds per language, 724 area-tree keys with 8 hidden client nodes
+filtered, 21 `area_aliases`; `Structure.lua` included). The filter redesign has
+one Filter button and one dialog with live topic/deed-type/class counts; Hits
+only is gone and empty branches stay dimmed and collapsed. `Data/Progress.lua`
+is left out. Nothing has been uploaded or published; the public description
+(currently 0.6.0) still needs a new version before any upload.
 The 0.5.5 BBCode file and the older Markdown below are historical, not the current upload source.
 On 7 November 2026 the description alone was updated with `fileaction=keep`:
 separate Companion, website and plugin steps, explicit Plugins/PluginData paths,

@@ -1,6 +1,6 @@
 # Aufbau des Plugins
 
-Stand: 15.12.2026, Version 0.8.0. Diese Seite sagt, welche Datei wofür
+Stand: 15.12.2026, Version 0.8.1. Diese Seite sagt, welche Datei wofür
 zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 
 ## Quelldateien in `plugin/MagicQuestLog/`
@@ -8,8 +8,8 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 | Datei | Aufgabe |
 |---|---|
 | `Main.lua` | Start, Client-Sprache, Katalogimport, `/mql`, Start-Icon, Fensteraufbau |
-| `Window.lua` | Fenster, Reiter Aufgaben und Taten (`SHOW_DEEDS = true`), Baum, Suche, Filterleiste mit Thema-/Taten-Typ-Popup und Chips, Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung |
-| `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, epische Reihenfolge, Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg` |
+| `Window.lua` | Fenster, Reiter Aufgaben und Taten (`SHOW_DEEDS = true`), Baum, Suche, einzeilige Filterleiste mit einem Filterknopf und Chips, ein Filterdialog (Allgemein/Stufe/Thema bzw. Belohnungen/Taten-Typ/Klasse mit Trefferzahlen), Trefferliste, Detailbereich, Charakter-Umschalter im Kopf (bei mehreren Charakteren), Textmessung, Auflösen alter Area-Pfade über `area_aliases` |
+| `Model.lua` | Katalogmodell: Baumaufbau aus `rg`/`zn`/`ar` (Region > Zone > optionales Untergebiet) plus eigener Epik-Zweig und flache Zweige „Weitere Taten/Aufgaben“, Suche, Themen-/Typ-/Klassen-/Belohnungsfilter, epische Reihenfolge, Detailblöcke mit `ml`, `ty`/`tp`, `cl`, `ev`, `dt`/`dg`; löst `area_aliases` auf und filtert `hidden`-Keys, Elternbeziehung statt Doppelpunkt-Zerlegung |
 | `Map.lua` | eigenes Kartenfenster: Client-Textur, Kartenrahmen, Markierungen, Eingangsbogen |
 | `Frame.lua` | gemeinsamer Fensterrahmen und flache Bedienelemente |
 | `Tooltip.lua` | Gegenstands- und Hinweis-Tooltips |
@@ -26,11 +26,12 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 `Data/` und `Resources/` liegen daneben:
 
 - `Data/` enthält den erzeugten Katalog (`Quests_*.lua`, `Deeds_*.lua`,
-  `QuestDetails_*.lua`), die Ortsnamen und Elternbeziehungen aus `area_tree`
-  (`Structure.lua`, erzeugt von `tools/build_structure_index.py`), `MapIndex.lua`,
-  `ItemIndex.lua`, `Landmarks.lua` und `manifest.json`. Der Ordner ist in git ausgenommen und gehört in das
-  Release-Archiv. `Data/Progress.lua` ist persönlicher Altbestand und wird nie
-  veröffentlicht oder überschrieben.
+  `QuestDetails_*.lua`), die Ortsnamen, Elternbeziehungen, `hidden`-Keys und
+  `aliases` aus `area_tree`/`area_aliases` (`Structure.lua`, erzeugt von
+  `tools/build_structure_index.py`), `MapIndex.lua`, `ItemIndex.lua`,
+  `Landmarks.lua` und `manifest.json`. Der Ordner ist in git ausgenommen und
+  gehört in das Release-Archiv. `Data/Progress.lua` ist persönlicher Altbestand
+  und wird nie veröffentlicht oder überschrieben.
 - `Resources/` enthält die mitgelieferten 32-Bit-TGA-Symbole und
   Kartenmarkierungen. Erzeugt werden sie aus `icon-sources/` mit
   `tools/build_icons.py` und `tools/build_markers.py`.
@@ -38,9 +39,55 @@ zuständig ist, damit eine Änderung an der richtigen Stelle landet.
 ## Erzeugung und Prüfung
 
 `tools/rebuild-from-catalogue.command` schreibt den Katalog aus dem
-veröffentlichten neutralen Katalog neu und erzeugt dabei auch `Structure.lua`. `tools/make_release.py` baut daraus das
-ZIP. Die sieben Suiten stehen im README unter „Checks“; sie brauchen die
-`lupa`-Umgebung unter `.venv/`.
+veröffentlichten neutralen Katalog (Schema 2) neu und erzeugt dabei auch
+`Structure.lua`. `tools/build_structure_index.py` akzeptiert Schema 2, lässt
+hidden Knoten aus `labels`/`parents` heraus und schreibt `hidden` und `aliases`
+in `Structure.lua`. `tools/verify_catalog.py` prüft das Schema-2-Manifest,
+hidden Keys außerhalb des sichtbaren Index, Alias-Ziele und Area-Eltern; es
+verlangt nicht mehr, dass Area- und Zonennamen global eindeutig sind.
+`tools/make_release.py` baut daraus das ZIP. Die sieben Suiten stehen im README
+unter „Checks“; sie brauchen die `lupa`-Umgebung unter `.venv/`.
+
+
+## Filterdialog (0.8.1)
+
+- Die Kopfzeile hat genau einen Filteröffner (`questFilterButton`): „Filter …“
+  bzw. „Filter (n) …“, wobei `n` aktive Dialogfilter zählt; Status-Schnellschalter
+  (Offen/Begonnen/Erledigt) zählen nicht. Der frühere Thema-/Taten-Typ-Knopf und
+  sein Popup sowie „Nur Treffer“ sind entfernt (`onlyHits` wird aus alten
+  Einstellungen ignoriert).
+- Status bilden eine zusammenhängende Segmentgruppe mit kleinen Zahlen; schmale
+  Fenster nutzen die kurzen Statuswörter. Stufe steht kompakt als
+  „Stufe [ ]–[ ]“ in derselben Zeile wie Status und Filterknopf; nur bei extrem
+  schmalem Fenster bricht die Zeile um.
+- `Window:BuildFilterWindow`, `PrepareFilterDialog`, `LayoutFilterDialog`,
+  `UpdateFilterCounts`, `DialogState` und `DialogFacetValues` bauen den einen
+  Dialog für Aufgaben und Taten. Thema (Aufgaben) bzw. Taten-Typ und Klasse
+  (Taten) sind zweispaltige Auswahlzeilen mit Kästchen und Trefferzahl; die
+  Zahlen nutzen `FacetCounts` mit Suchbegriff, Status, Stufe, übrigen Filtern,
+  Gebiet und ohne die eigene Gruppe. Umschalten berechnet nur die Zahlen neu;
+  erst Übernehmen wendet an und speichert, Zurücksetzen leert die
+  Dialogauswahl bis zum Übernehmen. Chips entfernen weiterhin sofort einzeln.
+- Leere Zweige bleiben bei aktivem Filter sichtbar, gedimmt und zugeklappt; das
+  gewählte Gebiet bleibt sichtbar.
+
+## Katalog-Schema 2 und Area-Migration (0.8.1)
+
+- Die generierten Lua-Daten stammen aus dem Schema-2-Build 2026-12-15 (638
+  sichtbare Area-Knoten plus 8 hidden Knoten in `area_tree`, 679 Client-Areas in
+  `areas.json`). Hidden Client-Test-/Platzhalter-Areas werden im Baum nicht
+  gezeichnet; Quest-Datensätze, die eine solche Area in `ar` nennen, fallen auf
+  ihre sichtbare Zone zurück.
+- 21 alte Area-Keys sind nicht mehr im Baum. `Structure.aliases` enthält die
+  Zuordnung aus `catalogue.area_aliases`; `Window:ResolveStateAliases` löst alte
+  Pfade in `areaPath`, `expanded` und `searchExpanded` vor dem Aufbau auf und
+  bildet den kanonischen Pfad aus der Elternkette. Alte Keys werden nie an
+  Doppelpunkten zerlegt; Zonennamen wie `Tales of Yore: Azanulbizar` bleiben
+  intakt, Mehrzonen-Areas hängen über `parents` an jeder Zone.
+- Das Plugin nutzt keine Area-Client-IDs und keine Area-Icons aus `areas.json`
+  oder `area_tree`: Baum und Detailansicht verwenden weiterhin nur die Keys
+  `rg`/`zn`/`ar` mit `Structure.labels`/`Structure.parents`; die Karte nutzt
+  `MapIndex.lua` aus den Map-Definitionen.
 
 ## Taten und Charakter-Umschalter (0.8.0)
 
