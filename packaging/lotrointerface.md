@@ -5,14 +5,13 @@ Author-only notes live in [publish-notes.md](publish-notes.md).
 
 The formatted text for 0.8.3 is [lotrointerface-0.8.3.bbcode](lotrointerface-0.8.3.bbcode);
 the current copy to paste is [lotrointerface.bbcode](lotrointerface.bbcode).
-The prepared 0.8.3 BBCode follows the 0.6.0 style in three clearly separated
-language blocks (English, Deutsch, Français), each with centered header, yellow
-headings, a compact feature paragraph, website links, numbered installation
-lines and a compact 0.8.x changelog. It is deliberately under the known form
-length limit (~4.7 KB): 4,570 characters (UTF-8 file 4,600 bytes, Latin-1
-4,570 bytes) in 58 lines. The UTF-8 file is fully encodable as Latin-1
-(ISO-8859-1) with normal German umlauts/ß and French accents; no characters
-outside Latin-1, no em dashes or typographic quotes.
+The final 0.8.3 BBCode is the text supplied by Adrian, saved unchanged ("so
+gespeichert"): three blocks English, Deutsch, Français with centered headers,
+yellow headings, [list] features, [list=1] installation and each block's own
+"What's new?" changelog. It is 6,912 characters (UTF-8 file 6,963 bytes,
+Latin-1 6,912 bytes) in 126 lines. The UTF-8 file is fully encodable as
+Latin-1 (ISO-8859-1); normal German umlauts/ß and French accents only (no
+characters outside Latin-1, no em dashes or typographic quotes).
 Older releases keep their own files (`lotrointerface-0.6.0.bbcode`,
 `lotrointerface-0.5.5.bbcode`, ...).
 

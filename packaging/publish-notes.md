@@ -61,10 +61,10 @@ is left out; its installed hash is unchanged
 The 0.8.3 LOTROInterface BBCode is prepared at
 `packaging/lotrointerface-0.8.3.bbcode` (mirrored as
 `packaging/lotrointerface.bbcode`), with `lotrointerface.md` updated to version
-0.8.3. The BBCode follows the 0.6.0 look in three blocks EN/DE/FR with centered
-headers, yellow headings, website links, numbered installation lines and compact
-0.8.x changelogs. It stays under the known form length limit (~4.7 KB):
-4,570 characters (UTF-8 file 4,600 bytes, Latin-1 4,570 bytes) / 58 lines.
+0.8.3. The final BBCode is the text supplied by Adrian, saved unchanged ("so
+gespeichert"): three blocks English, Deutsch, Français with centered headers,
+yellow headings, [list] features, [list=1] installation and changelogs. It is
+6,912 characters (UTF-8 file 6,963 bytes, Latin-1 6,912 bytes) / 126 lines.
 Fully Latin-1/ISO-8859-1 encodable with normal German umlauts/ß and French
 accents (no characters outside Latin-1, no em dashes/typographic quotes). The
 archive remains built, not uploaded; nothing has been uploaded or published.
